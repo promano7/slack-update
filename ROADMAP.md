@@ -51,13 +51,15 @@ Goal: a clean test machine, checked facts, and an empty project that builds.
       result in [docs/verified-facts.md](docs/verified-facts.md)
 - [ ] Check the remaining claims, listed under "Not yet verified" in that file,
       on the clone, and record each result there
-- [ ] Settle open decisions D1 to D3
-- [ ] Add `COPYING` (GPLv3)
-- [ ] Add `README.md` (what the project is, its status, how to install and run)
-- [ ] Add `BUILD.md` (how to build and how to run the tests)
-- [ ] Add the build system and source layout chosen in D2, with an empty
+- [x] Settle open decisions D1 to D3
+- [x] Add `COPYING` (GPLv3)
+- [x] Add `README.md` (what the project is, its status, how to install and run)
+- [x] Add `BUILD.md` (how to build and how to run the tests)
+- [x] Add the build system and source layout chosen in D2, with an empty
       program that builds and installs into a staging directory
-- [ ] Add the lint and test tooling chosen in D3, with one passing test
+- [x] Add the lint and test tooling chosen in D3, with one passing test
+- [ ] Add the C build and C test rules to the Makefile when the first C source
+      is added (Milestone 1b or Milestone 3)
 
 Exit criteria: the three machine fixes are verified; every claim in the
 verification list has a recorded result; a fresh checkout builds and its test
@@ -306,9 +308,6 @@ brackets are the question numbers in the concept brief.
 
 | # | Needed by | Decision |
 | --- | --- | --- |
-| D1 | M0 | Does "stock packages only" also apply to developer tooling such as shellcheck? [6] |
-| D2 | M0 | Build system, source layout and install paths [12] |
-| D3 | M0 | Lint and test tooling for Bash and for C |
 | D4 | M1 | Does the checker stay an `ldd` script or become a C helper? [5] |
 | D5 | M1 | Which checks are in scope beyond missing libraries and interpreter directories: typelibs, Python imports, kernel modules? [29] |
 | D6 | M1 | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries third-party files need? [3] |
@@ -345,3 +344,7 @@ brackets are the question numbers in the concept brief.
 | 2026-11-10 | The tool never downgrades a package and never changes its source automatically. This replaces the earlier "csb wins" rule. |
 | 2026-11-10 | The breakage check has no Perl directory rule: Perl's module directory carries no version, so the rule could never match. |
 | 2026-11-10 | The update check reads slackpkg's output, not only its exit code: a failed check also exits 0. |
+| 2026-11-10 | D1: "stock packages only" applies to building and running. Developer tools such as shellcheck are used when installed and skipped when not. |
+| 2026-11-10 | D2: the build system is a plain `Makefile`. Sources are in `src/`, tests in `tests/`, and the default prefix is `/usr`. |
+| 2026-11-10 | D3: `make check` runs a shell test runner written for this project. C test programs are added with the first C source. |
+| 2026-11-10 | A wrong command line exits 64, so it cannot be confused with the low exit codes that commands use for their results. |

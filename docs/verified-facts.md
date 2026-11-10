@@ -122,7 +122,7 @@ stock script.
 | 46 | `sbotools` is on SBo. Its README says it does reverse dependency rebuilds and checks for missing shared object dependencies. It is prior art for the breakage check. | run |
 | 47 | csb `master` has a `BUILD_ORDER` file with 39 entries. Each entry is a package name. | web |
 | 48 | `nemo-fileroller` is not in csb's `BUILD_ORDER`; SBo is its only source. | web, run |
-| 49 | Installed `_csb` packages that are not in today's `BUILD_ORDER`: `caribou`, `clutter`, `cogl`, `pytz`, `zenity`. In `BUILD_ORDER` but not installed: `gtk4-layer-shell`. | web, run |
+| 49 | The 39 installed `_csb` packages match the 39 entries of `BUILD_ORDER` exactly. Earlier the same day five leftovers from older csb versions were installed (`caribou`, `clutter`, `cogl`, `pytz`, `zenity`) and `gtk4-layer-shell` was missing: csb does not remove packages it has dropped. | web, run |
 | 50 | The SlackBuilds.org guidelines say `REQUIRES` lists other SlackBuilds.org packages and must not list anything that is part of Slackware. Dependencies on other SBo packages are therefore allowed. | web |
 
 ## Not yet verified

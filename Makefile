@@ -1,0 +1,66 @@
+# slack-update - update helper for Slackware
+#
+# Copyright (C) 2026 promano7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+VERSION = 0.0.1
+
+PREFIX  = /usr
+BINDIR  = $(PREFIX)/bin
+DESTDIR =
+
+BUILD_DIR = build
+
+SCRIPTS = $(BUILD_DIR)/slack-update
+
+# Every shell file in the repository, for the syntax check and the linter.
+SHELL_SOURCES = src/slack-update.in tests/run-tests.sh tests/lib.sh \
+	$(wildcard tests/test-*.sh)
+
+.PHONY: all check lint install uninstall clean
+
+all: $(SCRIPTS)
+
+$(BUILD_DIR)/slack-update: src/slack-update.in Makefile
+	mkdir -p $(BUILD_DIR)
+	sed 's|@VERSION@|$(VERSION)|g' $< > $@
+	chmod 755 $@
+
+check: all lint
+	SLACK_UPDATE=$(CURDIR)/$(BUILD_DIR)/slack-update \
+	EXPECTED_VERSION=$(VERSION) \
+	bash tests/run-tests.sh
+
+# bash -n always runs. shellcheck is not part of stock Slackware, so it runs
+# only when it is installed.
+lint:
+	@for file in $(SHELL_SOURCES); do \
+		bash -n "$$file" || exit 1; \
+	done
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		shellcheck --shell=bash $(SHELL_SOURCES); \
+	else \
+		echo "lint: shellcheck is not installed, only the syntax was checked"; \
+	fi
+
+install: all
+	install -d $(DESTDIR)$(BINDIR)
+	install -m 755 $(BUILD_DIR)/slack-update $(DESTDIR)$(BINDIR)/slack-update
+
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/slack-update
+
+clean:
+	rm -rf $(BUILD_DIR)
