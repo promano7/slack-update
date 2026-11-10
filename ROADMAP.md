@@ -47,9 +47,10 @@ Goal: a clean test machine, checked facts, and an empty project that builds.
       third-party package matches a blacklist line; `slackpkg check-updates`
       runs as a normal user; no Cinnamon package is left with the `_SBo` tag)
 - [ ] Clone the virtual machine and write down the clone and restore procedure
-- [ ] Check every item under "Claims to verify on the target machine" in the
-      concept brief, on the clone, and record each result in
-      `docs/verified-facts.md`
+- [x] Check the claims in the concept brief that need no root, and record each
+      result in [docs/verified-facts.md](docs/verified-facts.md)
+- [ ] Check the remaining claims, listed under "Not yet verified" in that file,
+      on the clone, and record each result there
 - [ ] Settle open decisions D1 to D3
 - [ ] Add `COPYING` (GPLv3)
 - [ ] Add `README.md` (what the project is, its status, how to install and run)
@@ -76,7 +77,6 @@ is noticed late".
       every third-party package and lists libraries that do not resolve
 - [ ] Add a check for files installed under a versioned Python directory that no
       longer matches the system interpreter
-- [ ] Add the same check for Perl, if the verified directory layout is versioned
 - [ ] Run the prototype on the test machine today and record every finding and
       every false positive
 - [ ] Run the prototype before and after each real system upgrade, for at least
@@ -110,9 +110,11 @@ one real breakage, or a replayed one on a clone.
 Goal: without root, know whether updates exist and tell the user once. No tray
 icon yet.
 
-- [ ] Measure the exit code and output of `slackpkg check-updates` in every case
-      listed in the concept brief (no updates, updates, pending
-      `slackpkg.conf.new`, network down, no mirror, lock held, missing GPG key)
+- [x] Measure the exit code and output of `slackpkg check-updates` with no
+      updates, with an unreachable mirror, with a lock held and with an outdated
+      `slackpkg.conf` (all exit 0; only the output tells them apart)
+- [ ] Measure the same with real updates pending, with no mirror selected and
+      with the GPG key missing
 - [ ] Settle open decisions D7 to D10
 - [ ] Define the state of each source: unknown, up to date, updates available,
       check failed (with reason), run in progress, run incomplete
@@ -181,9 +183,11 @@ first milestone that runs as root.
 - [ ] Compare the slackpkg configuration files after `.new` handling with the
       copy from the start, and report lost blacklist lines
 - [ ] Detect a kernel change from the package database before and after
-- [ ] Implement the bootloader step chosen in D14: a stored setting asked once,
-      GRUB run with confirmation and checked afterwards, lilo and elilo as a
-      blocking acknowledgement that shows the exact command
+- [ ] Implement the bootloader step chosen in D14: a stored setting asked once;
+      for GRUB, check that `grub.cfg` names the new kernel (stock Slackware
+      already runs `update-grub` after a kernel upgrade) and run `update-grub`
+      with confirmation only if the check fails; for lilo and elilo, a blocking
+      acknowledgement that shows the exact command
 - [ ] Evaluate the kernel change and the bootloader step even when an earlier
       step failed
 - [ ] Keep the run alive when the terminal or the session closes, as chosen in
@@ -339,3 +343,5 @@ brackets are the question numbers in the concept brief.
 | 2026-11-10 | The tool acts only on tested configurations and is advisory elsewhere. |
 | 2026-11-10 | csb is the last milestone and is not in the first public version. |
 | 2026-11-10 | The tool never downgrades a package and never changes its source automatically. This replaces the earlier "csb wins" rule. |
+| 2026-11-10 | The breakage check has no Perl directory rule: Perl's module directory carries no version, so the rule could never match. |
+| 2026-11-10 | The update check reads slackpkg's output, not only its exit code: a failed check also exits 0. |

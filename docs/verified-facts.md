@@ -1,0 +1,145 @@
+# Verified facts
+
+This file records what was checked on the test machine, so that design decisions
+rest on observed behaviour and not on memory. Each fact says how it was checked:
+
+- **run**: a command was run and its result observed.
+- **source**: the installed script was read; the behaviour was not triggered.
+- **web**: read from the upstream page on the date shown.
+
+Checked on 2026-11-10, as a normal user, without root, on Slackware64 -current
+(kernel 6.18.45, slackpkg 16.0.1, pkgtools 15.1, sbopkg 0.38.3).
+
+Facts that need root, a clone of the machine or a graphical test are listed at
+the end as not yet verified.
+
+## slackpkg: the update check
+
+| # | Fact | How |
+| --- | --- | --- |
+| 1 | `slackpkg check-updates` with no updates exits 0 and prints `Slackpkg: No updated packages since last check.` on stdout. | run |
+| 2 | With updates it prints `Slackpkg: Updated packages are available since last check.` on stderr and exits 100. | source |
+| 3 | With an unreachable mirror it exits 0 and prints nothing but an empty line. | run |
+| 4 | With a lock file present it exits 0 and prints "Another instance of slackpkg is running". | run |
+| 5 | With a `slackpkg.conf` older than the installed slackpkg it exits 0 and prints "Your slackpkg.conf is outdated". | source, and seen earlier the same day |
+| 6 | It downloads one file, `CHECKSUMS.md5.asc` (232 bytes), and compares it with the copy stored by the last `slackpkg update`. It does not download the ChangeLog. | source |
+| 7 | Commands allowed without root: `check-updates`, `search`, `file-search`, `show-changelog`, `info`, `help`. | source |
+| 8 | Every file in `/var/lib/slackpkg` is world-readable, including `ChangeLog.txt`, `PACKAGES.TXT`, `CHECKSUMS.md5` and `pkglist`. | run |
+
+Consequence: exit code 0 does not mean "no updates". Only the exact line in
+fact 1 means that. Exit 100 means updates. Anything else is a failed check.
+
+## slackpkg: locks and signals
+
+| # | Fact | How |
+| --- | --- | --- |
+| 9 | The lock is a file `/var/lock/slackpkg.<pid>`. `/var/lock` is world-writable with the sticky bit. | source, run |
+| 10 | Any user can create a file matching `/var/lock/slackpkg.*`. While it exists, every slackpkg command except `search`, `file-search` and `help` exits 0 with a message and does nothing. | source, run |
+| 11 | `check-updates` run by a normal user creates the lock for its duration and removes it on exit. | source, run |
+| 12 | slackpkg cleans up on SIGINT, SIGALRM and SIGTERM only. SIGHUP is not trapped, so a closed terminal leaves the lock file and the temporary directory behind. | source |
+
+Consequence: a timed check can make a root run exit with "another instance", and
+a stale lock makes every later check look like "no updates" unless the output is
+read.
+
+## slackpkg: exit codes and prompts
+
+| # | Fact | How |
+| --- | --- | --- |
+| 13 | Exit 20 means "nothing to do" for `install`, `reinstall`, `upgrade`, `download`, `remove`, `clean-system`, `upgrade-all` and `install-new`. | source |
+| 14 | Exit 50 means slackpkg upgraded itself during `upgrade-all` and stopped; the command must be run again. | source |
+| 15 | Exit 1 means an error was logged during the run. Any other end is exit 0, including a refusal at a prompt. | source |
+| 16 | With `DIALOG=on`, every list is a checklist with all entries preselected. This includes the `clean-system` removal list. | source |
+| 17 | Cancel or Esc in the dialog is reported as "DIALOG ERROR" and exits 1. Confirming with nothing selected exits 0. | source |
+| 18 | With `DIALOG=off`, slackpkg prints the list and asks `(Y/n)`. With `-batch=on` the answer is `DEFAULT_ANSWER`. So `slackpkg -dialog=off -batch=on -default_answer=n clean-system` should print the candidates and remove nothing. | source |
+| 19 | At the `.new` prompt, "Overwrite" replaces all old files at once. The old files are kept with the suffix `.orig` when `ORIG_BACKUPS` is on. | source, and seen on this machine |
+| 20 | `upgrade-all` upgrades slackpkg first, then `sed`, `readline`, `aaa_elflibs`, `aaa_libraries`, `glibc-solibs`, `aaa_glibc-solibs` and `pkgtools`, and `kernel-generic` last. | source |
+| 21 | After a kernel upgrade slackpkg prints a message about lilo or "your boot manager (like GRUB)". It runs nothing. | source |
+
+## slackpkg: mirrors and test options
+
+| # | Fact | How |
+| --- | --- | --- |
+| 22 | Mirrors starting with `file://`, `cdrom://` or `local://` are treated as local paths. | source |
+| 23 | The mirror can be set on the command line with `-mirror=<url>`. | source, run |
+| 24 | The `ROOT` environment variable is honoured for the configuration directory, the work directory and the package database. | source |
+| 25 | `slackpkg download` fetches packages without installing them. | source |
+
+## Package database
+
+| # | Fact | How |
+| --- | --- | --- |
+| 26 | Installed packages are in `/var/lib/pkgtools/packages`; `/var/log/packages` is a symlink to it. | run |
+| 27 | Replaced and removed packages are in `/var/log/pkgtools/removed_packages`, world-readable. Entries are named `<package>-upgraded-<date>,<time>`. There were 856 entries. | run |
+| 28 | Stock packages have no tag after the build number. The installed tags were `_SBo`, `_csb` and `_wsr`. | run |
+| 29 | `_wsr` is the tag of the `sbopkg` package downloaded from sbopkg.org. It is not a repository. | run |
+
+## Stock tools and libraries
+
+| # | Fact | How |
+| --- | --- | --- |
+| 30 | These are stock packages: `screen`, `tmux`, `efibootmgr`, `meson`, `binutils` (`readelf`), `elfutils` (libelf), `util-linux` (`script`), `dialog`, `xterm`. | run |
+| 31 | `lilo`, `elilo` and `grub` are all installed as stock packages on a full install. The presence of a package or of its files in `/boot` does not show which bootloader is in use. | run |
+| 32 | Development files are present for gtk+-3.0 3.24.52, appindicator3-0.1 12.10.0, libnotify 0.8.8, libelf 0.196 and dbusmenu-gtk3. ayatana-appindicator is not present. | run |
+| 33 | In the Cinnamon session the setting `org.cinnamon enable-indicators` is false. | run |
+
+## Interpreters and libraries
+
+| # | Fact | How |
+| --- | --- | --- |
+| 34 | Perl's vendor directory is `/usr/lib64/perl5/vendor_perl`, with no version in the path. A path check cannot detect a Perl version change. | run |
+| 35 | Python's module directories carry the version: `/usr/lib64/python3.12/site-packages` and `/usr/lib/python3.12/site-packages`. | run |
+| 36 | `aaa_libraries` keeps older library versions next to current ones, for example `libreadline.so.6` and `.so.7` next to `.so.8`. A package linked to an old version can keep working after the upgrade. | run |
+| 37 | The ChangeLog uses fixed phrases: "Shared library .so-version bump." (280 times in the stored file), "Recompiled against" (1795 times) and "Removed." (137 times). | run |
+
+## Kernel and bootloader
+
+| # | Fact | How |
+| --- | --- | --- |
+| 38 | The install script of `kernel-generic` runs `/usr/sbin/geninitrd`. | source |
+| 39 | `geninitrd` calls `/var/lib/pkgtools/setup/setup.01.mkinitrd`, which generates the initrd, removes orphaned initrds, and runs `/usr/sbin/update-grub` when `AUTO_UPDATE_GRUB` is true. | source |
+| 40 | `AUTO_UPDATE_GRUB` defaults to true and is true in `/etc/default/geninitrd` on this machine. | source, run |
+| 41 | `update-grub` is a two-line script: `exec grub-mkconfig -o /boot/grub/grub.cfg`. | source |
+| 42 | This machine boots through EFI with GRUB (`/boot/efi/EFI/GRUB`). There is no `/etc/lilo.conf` and no elilo configuration on the EFI partition. | run |
+
+Consequence: on -current with GRUB, a kernel upgrade already regenerates the
+initrd and `grub.cfg`. The tool's bootloader step should check the result and
+run `update-grub` only if the check fails. lilo and elilo are not updated by any
+stock script.
+
+## Privilege
+
+| # | Fact | How |
+| --- | --- | --- |
+| 43 | `/etc/login.defs` sets `ENV_SUPATH` with `/sbin` and `/usr/sbin`, and `ENV_PATH` without them. `ALWAYS_SET_PATH` is not set. | run |
+| 44 | The test user is in the `sudo` group and sudo asks for a password. | run |
+
+## SBo and csb
+
+| # | Fact | How |
+| --- | --- | --- |
+| 45 | The SBo repository (branch `current`) carries `cinnamon-desktop`, `libgnomekbd`, `xapp`, `nemo` and `nemo-fileroller`, but not `cinnamon`, `muffin` or `cjs`. Cinnamon cannot be installed from SBo alone. | run |
+| 46 | `sbotools` is on SBo. Its README says it does reverse dependency rebuilds and checks for missing shared object dependencies. It is prior art for the breakage check. | run |
+| 47 | csb `master` has a `BUILD_ORDER` file with 39 entries. Each entry is a package name. | web |
+| 48 | `nemo-fileroller` is not in csb's `BUILD_ORDER`; SBo is its only source. | web, run |
+| 49 | Installed `_csb` packages that are not in today's `BUILD_ORDER`: `caribou`, `clutter`, `cogl`, `pytz`, `zenity`. In `BUILD_ORDER` but not installed: `gtk4-layer-shell`. | web, run |
+| 50 | The SlackBuilds.org guidelines say `REQUIRES` lists other SlackBuilds.org packages and must not list anything that is part of Slackware. Dependencies on other SBo packages are therefore allowed. | web |
+
+## Not yet verified
+
+These need root, a clone of the machine, or a graphical test.
+
+- `check-updates` with real updates pending, with no mirror selected, and with
+  the GPG key missing.
+- Fact 18 on a clone: that the batch `clean-system` lists and removes nothing.
+- Whether slackpkg completes a full cycle with `ROOT=` set and a `file://`
+  mirror of dummy packages.
+- The `PATH` given by `su -c` without a login shell, and how `pkexec` behaves in
+  a terminal.
+- Whether the entries in `removed_packages` keep the full file list of the
+  replaced package.
+- The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled.
+- The false-positive rate of an `ldd` scan of the installed third-party
+  packages (part of Milestone 1).
+- Which Slackware version SlackBuilds.org accepts submissions for, and its rule
+  on network access during a build. The guidelines page states neither.
