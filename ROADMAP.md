@@ -38,14 +38,14 @@ Goal: a clean test machine, checked facts, and an empty project that builds.
 - [x] Create the local git repository with the author identity
 - [x] Write the concept brief and run the design review
 - [x] Agree the milestone order and the publication rule
-- [ ] Author: restore `[0-9]+_SBo` and `[0-9]+_csb` in
-      `/etc/slackpkg/blacklist` (checked 2026-11-10: the edited file was replaced
-      by the stock one when the `.new` files were overwritten; the edit survives
-      in `blacklist.orig`)
+- [x] Author: restore `[0-9]+_SBo` and `[0-9]+_csb` in
+      `/etc/slackpkg/blacklist` and cover the `_wsr` tag
 - [x] Author: resolve the pending `slackpkg.conf.new`
-- [ ] Author: unify the installed Cinnamon under csb (no `_SBo` build of a
-      package that csb ships; checked 2026-11-10: only `libgnomekbd` is left)
-- [ ] Verify the three fixes above on the machine
+- [x] Author: unify the installed Cinnamon under csb (no `_SBo` build of a
+      package that csb ships)
+- [x] Verify the three fixes above on the machine (2026-11-10: every installed
+      third-party package matches a blacklist line; `slackpkg check-updates`
+      runs as a normal user; no Cinnamon package is left with the `_SBo` tag)
 - [ ] Clone the virtual machine and write down the clone and restore procedure
 - [ ] Check every item under "Claims to verify on the target machine" in the
       concept brief, on the clone, and record each result in
