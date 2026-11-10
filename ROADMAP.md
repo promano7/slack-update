@@ -73,17 +73,19 @@ is noticed late".
 
 ### 1a - Prototype and evidence
 
-- [ ] List third-party packages by comparing the installed package database with
+- [x] List third-party packages by comparing the installed package database with
       the stock package list
-- [ ] Write a report-only prototype script that runs `ldd` over the ELF files of
+- [x] Write a report-only prototype script that runs `ldd` over the ELF files of
       every third-party package and lists libraries that do not resolve
-- [ ] Add a check for files installed under a versioned Python directory that no
+      (`prototype/check-broken.sh`)
+- [x] Add a check for files installed under a versioned Python directory that no
       longer matches the system interpreter
-- [ ] Run the prototype on the test machine today and record every finding and
-      every false positive
+- [x] Run the prototype on the test machine today and record every finding and
+      every false positive in
+      [docs/breakage-journal.md](docs/breakage-journal.md)
 - [ ] Run the prototype before and after each real system upgrade, for at least
-      five upgrades, and keep a journal: packages changed, findings before,
-      findings after
+      five upgrades, and keep the journal: packages changed, findings before,
+      findings after (0 of 5 recorded)
 - [ ] For each real breakage seen in that period, record whether the prototype
       reported it
 - [ ] Settle open decisions D4 to D6 from this evidence

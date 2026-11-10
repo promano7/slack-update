@@ -71,6 +71,8 @@ read.
 | --- | --- | --- |
 | 26 | Installed packages are in `/var/lib/pkgtools/packages`; `/var/log/packages` is a symlink to it. | run |
 | 27 | Replaced and removed packages are in `/var/log/pkgtools/removed_packages`, world-readable. Entries are named `<package>-upgraded-<date>,<time>`. There were 856 entries. | run |
+| 27b | Each entry in `removed_packages` keeps the full file list of the replaced package, including its libraries. The library a replaced package used to ship can be read from there. | run |
+| 27c | 53 installed packages have a name that is not in the stock list `/var/lib/slackpkg/pkglist`: the 52 tagged ones and `grantlee`, an untagged former stock package. | run |
 | 28 | Stock packages have no tag after the build number. The installed tags were `_SBo`, `_csb` and `_wsr`. | run |
 | 29 | `_wsr` is the tag of the `sbopkg` package downloaded from sbopkg.org. It is not a repository. | run |
 
@@ -136,8 +138,6 @@ These need root, a clone of the machine, or a graphical test.
   mirror of dummy packages.
 - The `PATH` given by `su -c` without a login shell, and how `pkexec` behaves in
   a terminal.
-- Whether the entries in `removed_packages` keep the full file list of the
-  replaced package.
 - The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled.
 - The false-positive rate of an `ldd` scan of the installed third-party
   packages (part of Milestone 1).

@@ -86,6 +86,7 @@ make clean
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |
 | `tests/test-*.sh` | Test files, one per area. |
+| `prototype/` | Throwaway scripts used to collect evidence. They are not installed and have no tests; `make lint` checks their syntax. |
 | `docs/` | Project documents. |
 
 ## Adding a test
