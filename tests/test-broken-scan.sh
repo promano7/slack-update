@@ -194,4 +194,43 @@ else
 	pass "real ldd test skipped"
 fi
 
+# A findings file that cannot be written in the middle of the scan stops the
+# check; it never turns into a clean result.
+new_case
+fixture_package wr-1.0-x86_64-1_SBo usr/bin/one usr/bin/two
+fixture_elf usr/bin/one
+fixture_elf usr/bin/two
+# The write fails for the first file only; the file is writable again by
+# the time the findings are sorted, so only the lost line shows the fault.
+fixture_ldd_hook usr/bin/one 'chmod a-w "${TMPDIR}"/tmp.*/findings'
+fixture_ldd usr/bin/one $'\tlibnope.so.1 => not found'
+fixture_ldd_hook usr/bin/two 'chmod u+w "${TMPDIR}"/tmp.*/findings'
+run_broken
+assert_equal "unwritable findings exits 2" 2 "${STATUS}"
+assert_contains "unwritable findings says not completed" "${not_completed}" "${ERR}"
+assert_equal "unwritable findings prints no report" "" "${OUT}"
+
+# A blank line in a file list is ignored.
+new_case
+fixture_package blank-1.0-x86_64-1_SBo usr/lib64/python3.11/site-packages/b.py
+printf '\n' >>"${FIXTURE}/packages/blank-1.0-x86_64-1_SBo"
+run_broken --tsv
+assert_equal "blank line in a file list" \
+	"python-dir${tab}blank-1.0-x86_64-1_SBo${tab}/usr/lib64/python3.11${tab}python=3.12${tab}-${tab}unknown" \
+	"${OUT}"
+
+# An unreadable third-party record stops the check.
+new_case
+fixture_package secret-1.0-x86_64-1_SBo usr/share/secret/data
+chmod 000 "${FIXTURE}/packages/secret-1.0-x86_64-1_SBo"
+run_broken --tsv
+assert_equal "unreadable record exits 2" 2 "${STATUS}"
+assert_contains "unreadable record is named" "secret-1.0-x86_64-1_SBo" "${ERR}"
+
+# A temporary directory that cannot be created stops the check.
+new_case
+TMPDIR="${FIXTURE}/none" run_broken --tsv
+assert_equal "no temporary directory exits 2" 2 "${STATUS}"
+assert_contains "no temporary directory says not completed" "${not_completed}" "${ERR}"
+
 finish

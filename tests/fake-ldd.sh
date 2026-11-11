@@ -25,6 +25,9 @@ set -u
 key=${1//\//_}
 dir=${FAKE_LDD_DIR:?FAKE_LDD_DIR must be set}
 
+# A test can run a script first, to change the world in the middle of a scan.
+[ -f "${dir}/${key}.run" ] && bash "${dir}/${key}.run"
+
 if [ -f "${dir}/${key}.out" ]; then
 	cat "${dir}/${key}.out"
 else

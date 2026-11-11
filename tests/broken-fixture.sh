@@ -24,6 +24,9 @@
 FIXTURE_TESTS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 FIXTURE=""
 FIXTURE_ALL=()
+# Fixtures are created here; each fixture sets TMPDIR to a directory of its
+# own for the command, so it cannot be used for the next fixture.
+FIXTURE_BASE_TMP=${TMPDIR:-/tmp}
 
 fixture_cleanup() {
 	local dir
@@ -36,10 +39,11 @@ trap fixture_cleanup EXIT
 
 # fixture_new - start a new, empty fixture and point the command at it.
 fixture_new() {
-	FIXTURE=$(mktemp -d) || exit 1
+	FIXTURE=$(mktemp -d -p "${FIXTURE_BASE_TMP}") || exit 1
 	FIXTURE_ALL+=("${FIXTURE}")
 	mkdir -p "${FIXTURE}/root" "${FIXTURE}/packages" "${FIXTURE}/removed" \
-		"${FIXTURE}/state" "${FIXTURE}/ldd" "${FIXTURE}/home"
+		"${FIXTURE}/state" "${FIXTURE}/ldd" "${FIXTURE}/home" "${FIXTURE}/tmp"
+	export TMPDIR="${FIXTURE}/tmp"
 	: >"${FIXTURE}/pkglist"
 	printf '#!/bin/sh\necho 3.12\n' >"${FIXTURE}/python3"
 	chmod 755 "${FIXTURE}/python3"
@@ -105,6 +109,15 @@ fixture_ldd() {
 	key=${key//\//_}
 	printf '%s\n' "$2" >"${FAKE_LDD_DIR}/${key}.out"
 	printf '%s\n' "${3:-0}" >"${FAKE_LDD_DIR}/${key}.status"
+}
+
+# fixture_ldd_hook PATH SCRIPT - a shell script the fake ldd runs before it
+# answers for a file. The command's temporary directory is under
+# $FIXTURE/tmp, which fixture_new makes the TMPDIR.
+fixture_ldd_hook() {
+	local key="${FIXTURE}/root/$1"
+	key=${key//\//_}
+	printf '%s\n' "$2" >"${FAKE_LDD_DIR}/${key}.run"
 }
 
 # fixture_removed RECORD ENTRY... - add a record of a removed package.

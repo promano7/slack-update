@@ -197,7 +197,7 @@ broken_scan() {
 				[ "${entry}" = "FILE LIST:" ] && in_list=1
 				continue
 			fi
-			[ "${entry: -1}" = "/" ] && continue
+			[ -z "${entry}" ] || [ "${entry: -1}" = "/" ] && continue
 			BROKEN_PACKAGE_FILES["${entry##*/}"]=1
 		done <"${record}"
 
@@ -218,7 +218,8 @@ broken_scan() {
 					[ -z "${seen_python_dirs["${dir}"]:-}" ]; then
 					seen_python_dirs["${dir}"]=1
 					printf 'python-dir\t%s\t/%s\tpython=%s\n' "${full}" \
-						"${dir}" "${BROKEN_PYTHON_VERSION}" >>"${findings}"
+						"${dir}" "${BROKEN_PYTHON_VERSION}" >>"${findings}" ||
+						broken_fail "cannot write the findings to ${findings}"
 				fi
 			fi
 
@@ -241,7 +242,8 @@ broken_scan() {
 				kind=missing-lib
 				broken_ships_library "${library}" && kind=bundled-lib
 				printf '%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${shown}" \
-					"${library}" >>"${findings}"
+					"${library}" >>"${findings}" ||
+					broken_fail "cannot write the findings to ${findings}"
 			done <<<"${ldd_output}"
 		done <"${record}"
 	done
@@ -383,6 +385,7 @@ broken_state_prepare() {
 	[ -n "${BROKEN_REFERENCE_FROM}" ] || return 0
 
 	while IFS= read -r line; do
+		[ -n "${line}" ] || continue
 		BROKEN_REFERENCE_KEYS["${line}"]=1
 	done < <(broken_state_section "${BROKEN_REFERENCE_FROM}" findings)
 	stamp=$(sed -n 's/^date=//p' "${BROKEN_REFERENCE_FROM}" | head -n 1)
@@ -452,7 +455,8 @@ broken_report_text() {
 	local -A package_mark=()
 
 	{ grep -E '^(missing-lib|python-dir)'$'\t' "${enriched}" || true; } |
-		sort -t $'\t' -k2,2 -k3,3 >"${broken}"
+		sort -t $'\t' -k2,2 -k3,3 >"${broken}" ||
+		broken_fail "cannot write ${broken}"
 	while IFS=$'\t' read -r kind full path detail origin mark; do
 		if [ -z "${package_mark["${full}"]:-}" ]; then
 			count=$((count + 1))
@@ -594,17 +598,19 @@ broken_main() {
 		fi
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${path}" \
 			"${detail}" "${origin:--}" \
-			"$(broken_mark "${kind}" "${full}" "${path}" "${detail}")"
+			"$(broken_mark "${kind}" "${full}" "${path}" "${detail}")" ||
+			broken_fail "cannot write ${enriched}"
 	done <"${findings}" >"${enriched}" ||
 		broken_fail "cannot write ${enriched}"
-
-	broken_state_update "${packages}" "${findings}"
 
 	if [ "${BROKEN_TSV}" -eq 1 ]; then
 		broken_report_tsv "${enriched}"
 	else
 		broken_report_text "${enriched}"
 	fi
+
+	# Written last: a check that stops with exit 2 never touches the state.
+	broken_state_update "${packages}" "${findings}"
 
 	if grep -q -E '^(missing-lib|python-dir)'$'\t' "${findings}"; then
 		exit "${EXIT_BROKEN}"

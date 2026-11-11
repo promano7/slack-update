@@ -103,4 +103,36 @@ assert_contains "one broken package" \
 assert_contains "a removed package is named with its removal date" \
 	"it was shipped by oldlib-1.0-x86_64-2, removed on 2026-10-01" "${OUT}"
 
+# A report that cannot be built stops the check and leaves the state alone.
+fixture_new
+fixture_stock bash
+fixture_package foo-1.0-x86_64-1_SBo usr/bin/foo
+fixture_elf usr/bin/foo
+fixture_ldd usr/bin/foo $'\tlibnope.so.1 => not found'
+fixture_ldd_hook usr/bin/foo \
+	'for dir in "${TMPDIR}"/tmp.*; do mkdir "${dir}/broken-lines"; done'
+run_broken
+assert_equal "unwritable report file exits 2" 2 "${STATUS}"
+case "${OUT}" in
+*"No breakage"*) fail "unwritable report file never says clean" "${OUT}" ;;
+*) pass "unwritable report file never says clean" ;;
+esac
+assert_equal "unwritable report file leaves no state" "no" \
+	"$([ -e "${FIXTURE}/state/slack-update/broken-last" ] && echo yes || echo no)"
+
+# A record without a file list is counted, and a path with a space is
+# printed whole in the report for people.
+fixture_new
+fixture_stock bash
+printf 'PACKAGE NAME:     empty-1.0-x86_64-1_SBo\n' \
+	>"${FIXTURE}/packages/empty-1.0-x86_64-1_SBo"
+fixture_package spaced-1.0-x86_64-1_SBo "usr/lib64/foo bar/plug.so"
+fixture_elf "usr/lib64/foo bar/plug.so"
+fixture_ldd "usr/lib64/foo bar/plug.so" $'\tlibnope.so.1 => not found'
+run_broken
+assert_contains "record without file list is counted" \
+	"Checked: 2 third-party packages, 1 ELF file." "${OUT}"
+assert_contains "path with a space in the report" \
+	"  /usr/lib64/foo bar/plug.so needs libnope.so.1: not found" "${OUT}"
+
 finish

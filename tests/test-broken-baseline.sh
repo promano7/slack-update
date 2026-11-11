@@ -120,4 +120,31 @@ XDG_STATE_HOME=relative run_broken --tsv
 assert_equal "relative XDG_STATE_HOME uses HOME" "yes" \
 	"$([ -e "${FIXTURE}/home/.local/state/slack-update/broken-last" ] && echo yes || echo no)"
 
+# A reference with a valid header and a blank line in its findings works.
+new_case
+run_broken --tsv
+fixture_package other-1.0-x86_64-1_SBo usr/share/other/data
+run_broken --tsv
+printf '\n' >>"${STATE}/broken-reference"
+run_broken --tsv
+assert_equal "blank line in the reference keeps exit 1" 1 "${STATUS}"
+assert_equal "blank line in the reference keeps the mark" "known" \
+	"$(mark_of foo)"
+run_broken --tsv
+assert_equal "blank line in the reference: next run works" 1 "${STATUS}"
+
+# An old format and a corrupt broken-last are ignored.
+new_case
+run_broken --tsv
+sed -i '1s/.*/slack-update broken state 0/' "${STATE}/broken-last"
+run_broken --tsv
+assert_equal "old format keeps exit 1" 1 "${STATUS}"
+assert_contains "old format warns" "warning" "${ERR}"
+assert_equal "old format is replaced" "slack-update broken state 1" \
+	"$(head -n 1 "${STATE}/broken-last")"
+printf 'garbage\n' >"${STATE}/broken-last"
+run_broken --tsv
+assert_equal "corrupt broken-last keeps exit 1" 1 "${STATUS}"
+assert_equal "corrupt broken-last gives unknown" "unknown" "$(mark_of foo)"
+
 finish
