@@ -27,6 +27,7 @@ SCRIPTS = $(BUILD_DIR)/slack-update
 
 # Every shell file in the repository, for the syntax check and the linter.
 SHELL_SOURCES = src/slack-update.in tests/run-tests.sh tests/lib.sh \
+	tests/broken-fixture.sh tests/fake-ldd.sh \
 	$(wildcard tests/test-*.sh) $(wildcard prototype/*.sh)
 
 .PHONY: all check lint install uninstall clean

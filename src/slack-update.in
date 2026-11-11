@@ -22,20 +22,127 @@ set -u
 readonly PROGRAM_NAME="slack-update"
 readonly PROGRAM_VERSION="@VERSION@"
 
+# Exit codes of the commands.
+readonly EXIT_CLEAN=0
+readonly EXIT_BROKEN=1
+readonly EXIT_FAILED=2
+
 # Exit code for a wrong command line. It is kept apart from the low exit
 # codes, which commands use to report their own results.
 readonly EXIT_USAGE=64
 
 usage() {
 	cat <<EOF
-Usage: ${PROGRAM_NAME} [OPTION]
+Usage: ${PROGRAM_NAME} COMMAND
+       ${PROGRAM_NAME} [OPTION]
+
+Commands:
+  broken [--tsv]  report third-party packages that an upgrade has broken
 
 Options:
   -h, --help     show this help and exit
   -V, --version  show the version and exit
 
-This version has no commands yet. See ROADMAP.md for the plan.
+Exit status of "broken": 0 no broken package found, 1 at least one broken
+package, 2 the check was not completed, 64 wrong command line.
 EOF
+}
+
+# ---------------------------------------------------------------------------
+# broken: the read-only breakage check (Milestone 1b). Its contract is in
+# docs/design/milestone-1b-breakage-command.md.
+# ---------------------------------------------------------------------------
+
+# broken_fail MESSAGE - say why the check stopped, and exit 2. The command
+# never reports a clean result for a check it could not finish.
+broken_fail() {
+	printf '%s: %s\n' "${PROGRAM_NAME}" "$1" >&2
+	printf '%s: The breakage check was not completed.\n' "${PROGRAM_NAME}" >&2
+	exit "${EXIT_FAILED}"
+}
+
+# broken_warn MESSAGE - print a warning that does not stop the check.
+broken_warn() {
+	printf '%s: warning: %s\n' "${PROGRAM_NAME}" "$1" >&2
+}
+
+# broken_config - read the paths and commands, which the tests override
+# through the environment. The breakage check never runs as root, so
+# honouring these variables cannot raise anyone's privileges.
+broken_config() {
+	BROKEN_ROOT=${SLACK_UPDATE_ROOT:-/}
+	BROKEN_ROOT=${BROKEN_ROOT%/}
+	BROKEN_PKG_DB=${SLACK_UPDATE_PKG_DB:-/var/lib/pkgtools/packages}
+	BROKEN_STOCK_LIST=${SLACK_UPDATE_STOCK_LIST:-/var/lib/slackpkg/pkglist}
+	BROKEN_REMOVED_DB=${SLACK_UPDATE_REMOVED_DB:-/var/log/pkgtools/removed_packages}
+	BROKEN_LDD=${SLACK_UPDATE_LDD:-ldd}
+	BROKEN_PYTHON=${SLACK_UPDATE_PYTHON:-python3}
+}
+
+# broken_preflight - check everything the scan needs before it starts. Sets
+# BROKEN_STOCK_NAMES and BROKEN_PYTHON_VERSION.
+broken_preflight() {
+	if [ "${EUID}" -eq 0 ]; then
+		broken_fail "the breakage check never runs as root; run it as a normal user"
+	fi
+	if [ ! -d "${BROKEN_PKG_DB}" ] || [ ! -r "${BROKEN_PKG_DB}" ] ||
+		[ ! -x "${BROKEN_PKG_DB}" ]; then
+		broken_fail "cannot list the package database: ${BROKEN_PKG_DB}"
+	fi
+	if [ ! -f "${BROKEN_STOCK_LIST}" ] || [ ! -r "${BROKEN_STOCK_LIST}" ]; then
+		broken_fail "cannot read the stock package list: ${BROKEN_STOCK_LIST} (run 'slackpkg update' as root first)"
+	fi
+
+	declare -gA BROKEN_STOCK_NAMES=()
+	local name
+	while read -r _ name _; do
+		[ -n "${name}" ] && BROKEN_STOCK_NAMES["${name}"]=1
+	done <"${BROKEN_STOCK_LIST}"
+	if [ "${#BROKEN_STOCK_NAMES[@]}" -eq 0 ]; then
+		broken_fail "the stock package list is empty: ${BROKEN_STOCK_LIST} (run 'slackpkg update' as root first)"
+	fi
+
+	command -v "${BROKEN_LDD}" >/dev/null 2>&1 ||
+		broken_fail "ldd not found: ${BROKEN_LDD}"
+	command -v "${BROKEN_PYTHON}" >/dev/null 2>&1 ||
+		broken_fail "python3 not found: ${BROKEN_PYTHON}"
+	BROKEN_PYTHON_VERSION=$("${BROKEN_PYTHON}" -c \
+		'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) ||
+		BROKEN_PYTHON_VERSION=""
+	if [[ ! "${BROKEN_PYTHON_VERSION}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+		broken_fail "cannot read the version of ${BROKEN_PYTHON}"
+	fi
+}
+
+# broken_usage_error MESSAGE - report a wrong command line and exit 64.
+broken_usage_error() {
+	printf '%s: broken: %s\n' "${PROGRAM_NAME}" "$1" >&2
+	usage >&2
+	exit "${EXIT_USAGE}"
+}
+
+# broken_main ARGS... - the "broken" command.
+broken_main() {
+	BROKEN_TSV=0
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		--tsv)
+			[ "${BROKEN_TSV}" -eq 0 ] || broken_usage_error "--tsv given twice"
+			BROKEN_TSV=1
+			;;
+		*)
+			broken_usage_error "unknown argument: $1"
+			;;
+		esac
+		shift
+	done
+
+	# The output of ldd is parsed, so it must not be translated.
+	export LC_ALL=C
+
+	broken_config
+	broken_preflight
+	exit "${EXIT_CLEAN}"
 }
 
 # The whole program runs from this function, called on the last line, so
@@ -52,6 +159,10 @@ main() {
 		;;
 	-V | --version)
 		printf '%s %s\n' "${PROGRAM_NAME}" "${PROGRAM_VERSION}"
+		;;
+	broken)
+		shift
+		broken_main "$@"
 		;;
 	*)
 		printf '%s: unknown argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
