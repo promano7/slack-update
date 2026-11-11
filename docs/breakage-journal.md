@@ -97,13 +97,12 @@ working by an old library that a later upgrade would remove.
 The machine was restarted into kernel 7.3.4 after the snapshots and the Cinnamon
 session started.
 
-Breakage noticed by the user: not yet stated. Until the author confirms that
-nothing stopped working, this entry shows only that the prototype reported
-nothing, not that nothing broke.
+Breakage noticed by the user: none. The author confirmed that everything works
+after the upgrade and the restart.
 
 What this entry does and does not show: a very large upgrade, with a new glibc,
-a new compiler and a library version change in icu4c, produced no finding. That
-is evidence against false alarms. It is not evidence that the prototype detects
-real breakage, because no breakage is known to have happened.
+a new compiler and a library version change in icu4c, broke nothing and produced
+no finding. The prototype agreed with reality and raised no false alarm. It is
+not evidence that the prototype detects real breakage, because none happened.
 
 Upgrades recorded so far: 1 of the 5 the roadmap asks for.
