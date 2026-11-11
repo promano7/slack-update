@@ -427,6 +427,102 @@ broken_mark() {
 	fi
 }
 
+# broken_tag FULL - the tag of a full package name: the build field without
+# its leading digits. Empty for a package without a tag.
+broken_tag() {
+	local build=${1##*-}
+	[[ "${build}" =~ ^[0-9]*(.*)$ ]]
+	printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+# broken_plural COUNT ONE MANY - "COUNT ONE" or "COUNT MANY".
+broken_plural() {
+	if [ "$1" -eq 1 ]; then
+		printf '%s %s' "$1" "$2"
+	else
+		printf '%s %s' "$1" "$3"
+	fi
+}
+
+# broken_report_text ENRICHED - the report for people.
+broken_report_text() {
+	local enriched=$1 broken="${BROKEN_TMP}/broken-lines"
+	local kind full path detail origin mark current="" tag label
+	local origin_name origin_date origin_kind count=0 bundled
+	local -A package_mark=()
+
+	{ grep -E '^(missing-lib|python-dir)'$'\t' "${enriched}" || true; } |
+		sort -t $'\t' -k2,2 -k3,3 >"${broken}"
+	while IFS=$'\t' read -r kind full path detail origin mark; do
+		if [ -z "${package_mark["${full}"]:-}" ]; then
+			count=$((count + 1))
+			package_mark["${full}"]=${mark}
+		elif [ "${mark}" = "new" ]; then
+			package_mark["${full}"]=new
+		fi
+	done <"${broken}"
+
+	if [ "${count}" -eq 0 ]; then
+		printf 'No breakage detected by these checks.\n'
+	else
+		printf '%s: %s\n' "${PROGRAM_NAME}" "$(broken_plural "${count}" \
+			"broken third-party package" "broken third-party packages")"
+	fi
+
+	while IFS=$'\t' read -r kind full path detail origin mark; do
+		if [ "${full}" != "${current}" ]; then
+			[ -n "${current}" ] || printf '\n'
+			current=${full}
+			tag=$(broken_tag "${full}")
+			if [ -n "${tag}" ]; then
+				tag="tag ${tag}"
+			else
+				tag="no tag"
+			fi
+			case "${package_mark["${full}"]}" in
+			new) label="new since the check of ${BROKEN_REFERENCE_DATE}" ;;
+			known) label="already broken at the check of ${BROKEN_REFERENCE_DATE}" ;;
+			*) label="no earlier check to compare with" ;;
+			esac
+			printf '%s (%s) - %s\n' "${full}" "${tag}" "${label}"
+		fi
+		if [ "${kind}" = "python-dir" ]; then
+			printf '  %s: files for Python %s; the system has Python %s\n' \
+				"${path}" "${path##*/python}" "${detail#python=}"
+			continue
+		fi
+		printf '  %s needs %s: not found\n' "${path}" "${detail}"
+		[ "${origin}" != "-" ] || continue
+		IFS=$'\t' read -r origin_name origin_date origin_kind \
+			<<<"$(broken_origin "${detail}")"
+		[ -n "${origin_name}" ] || continue
+		if [ "${origin_kind}" = "upgraded" ]; then
+			origin_kind="replaced"
+		fi
+		printf '    it was shipped by %s, %s on %s\n' "${origin_name}" \
+			"${origin_kind}" "${origin_date}"
+	done <"${broken}"
+
+	bundled=$(grep -c '^bundled-lib'$'\t' "${enriched}")
+	if [ "${bundled}" -gt 0 ]; then
+		printf '\nNot counted as broken: %s shipped inside its own package\n' \
+			"$(broken_plural "${bundled}" library libraries)"
+		while IFS=$'\t' read -r kind full path detail origin mark; do
+			[ "${kind}" = "bundled-lib" ] || continue
+			printf '  %s: %s needs %s\n' "${full}" "${path}" "${detail}"
+		done <"${enriched}"
+	fi
+
+	printf '\nChecked: %s, %s.\n' \
+		"$(broken_plural "${BROKEN_COUNT_PACKAGES}" "third-party package" "third-party packages")" \
+		"$(broken_plural "${BROKEN_COUNT_ELF}" "ELF file" "ELF files")"
+	cat <<'EOF'
+Not checked: libraries opened by name at run time, symbols removed from a
+library whose name did not change, GObject introspection files, Python
+imports, kernel modules.
+EOF
+}
+
 # broken_report_tsv ENRICHED - the report for programs: the six-field lines.
 broken_report_tsv() {
 	cat "$1"
@@ -504,7 +600,11 @@ broken_main() {
 
 	broken_state_update "${packages}" "${findings}"
 
-	broken_report_tsv "${enriched}"
+	if [ "${BROKEN_TSV}" -eq 1 ]; then
+		broken_report_tsv "${enriched}"
+	else
+		broken_report_text "${enriched}"
+	fi
 
 	if grep -q -E '^(missing-lib|python-dir)'$'\t' "${findings}"; then
 		exit "${EXIT_BROKEN}"
