@@ -9,10 +9,9 @@ This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
 **Status (2026-11-11):** Milestone 0 is closed. Milestone 1 is in progress: part
-1a is done, part 1b is in progress (D25 is settled; the command is being
-built), and 1 of the 5
-real upgrades of part 1c is recorded. Milestones 2 to 8 are not started; a few
-measurements for them were made early and are already ticked.
+1a is done, part 1b is in progress (D25 is settled; the command is being built),
+and 1 of the 5 real upgrades of part 1c is recorded. Milestones 2 to 8 are not
+started; a few measurements for them were made early and are already ticked.
 
 ## How to read this file
 
