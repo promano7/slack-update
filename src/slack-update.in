@@ -250,6 +250,63 @@ broken_scan() {
 		broken_fail "cannot sort the findings"
 }
 
+# broken_origin LIBRARY - the untagged package that used to ship LIBRARY,
+# from the removed-packages records (facts 27 and 27b). Prints
+# "FULLNAME<TAB>YYYY-MM-DD<TAB>upgraded|removed", or nothing when no record
+# matches. When several match, the record modified last wins. Records are
+# named "<full name>-upgraded-<date>,<time>" or just "<full name>".
+broken_origin() {
+	local library=$1
+	local record base full entry in_list matched date kind
+	local best="" best_time=-1 record_time
+	local -a candidates=()
+
+	# A quick filter first: only records that mention the library name.
+	mapfile -t candidates < <(grep -l -F -e "/${library}" -- \
+		"${BROKEN_REMOVED_DB}"/* 2>/dev/null)
+
+	for record in "${candidates[@]}"; do
+		base=${record##*/}
+		full=${base%-upgraded-*}
+		[[ "${full##*-}" =~ ^[0-9]+$ ]] || continue
+
+		matched=0
+		in_list=0
+		while IFS= read -r entry; do
+			if [ "${in_list}" -eq 0 ]; then
+				[ "${entry}" = "FILE LIST:" ] && in_list=1
+				continue
+			fi
+			entry=${entry##*/}
+			if [ "${entry}" = "${library}" ] ||
+				[[ "${entry}" == "${library}".* ]]; then
+				matched=1
+				break
+			fi
+		done <"${record}"
+		[ "${matched}" -eq 1 ] || continue
+
+		record_time=$(stat -c %Y -- "${record}" 2>/dev/null) || continue
+		if [ "${record_time}" -gt "${best_time}" ]; then
+			best_time=${record_time}
+			best=${record}
+		fi
+	done
+
+	[ -n "${best}" ] || return 0
+	base=${best##*/}
+	full=${base%-upgraded-*}
+	if [ "${full}" != "${base}" ]; then
+		date=${base##*-upgraded-}
+		date=${date%%,*}
+		kind=upgraded
+	else
+		date=$(date -r "${best}" +%F)
+		kind=removed
+	fi
+	printf '%s\t%s\t%s\n' "${full}" "${date}" "${kind}"
+}
+
 # broken_report_tsv ENRICHED - the report for programs: the six-field lines.
 broken_report_tsv() {
 	cat "$1"
@@ -294,10 +351,25 @@ broken_main() {
 
 	broken_scan "${findings}"
 
-	local kind full path detail
+	# The origin of a missing library is optional information: without the
+	# removed-packages directory the check is still complete.
+	BROKEN_ORIGIN_OK=1
+	if grep -q '^missing-lib'$'\t' "${findings}" &&
+		{ [ ! -d "${BROKEN_REMOVED_DB}" ] || [ ! -r "${BROKEN_REMOVED_DB}" ] ||
+			[ ! -x "${BROKEN_REMOVED_DB}" ]; }; then
+		broken_warn "cannot read ${BROKEN_REMOVED_DB}; the packages that shipped the missing libraries are not named"
+		BROKEN_ORIGIN_OK=0
+	fi
+
+	local kind full path detail origin
 	while IFS=$'\t' read -r kind full path detail; do
+		origin=""
+		if [ "${kind}" = "missing-lib" ] && [ "${BROKEN_ORIGIN_OK}" -eq 1 ]; then
+			origin=$(broken_origin "${detail}")
+			origin=${origin%%$'\t'*}
+		fi
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${path}" \
-			"${detail}" "-" "unknown"
+			"${detail}" "${origin:--}" "unknown"
 	done <"${findings}" >"${enriched}" ||
 		broken_fail "cannot write ${enriched}"
 
