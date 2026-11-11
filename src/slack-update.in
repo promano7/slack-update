@@ -307,6 +307,126 @@ broken_origin() {
 	printf '%s\t%s\t%s\n' "${full}" "${date}" "${kind}"
 }
 
+# The first line of a state file: its name and format version.
+readonly BROKEN_STATE_HEADER="slack-update broken state 1"
+
+# broken_state_dir - the directory of the state files (D9).
+broken_state_dir() {
+	if [[ "${XDG_STATE_HOME:-}" == /* ]]; then
+		printf '%s/slack-update\n' "${XDG_STATE_HOME}"
+	else
+		printf '%s/.local/state/slack-update\n' "${HOME}"
+	fi
+}
+
+# broken_state_valid FILE - true when FILE is a readable state file of the
+# current format. A file that exists but is not valid gets a warning.
+broken_state_valid() {
+	local first=""
+	[ -e "$1" ] || return 1
+	if [ -f "$1" ] && [ -r "$1" ]; then
+		IFS= read -r first <"$1"
+		[ "${first}" = "${BROKEN_STATE_HEADER}" ] && return 0
+	fi
+	broken_warn "ignoring $1: not a state file of this version"
+	return 1
+}
+
+# broken_state_section FILE NAME - the lines of section [NAME] of FILE.
+broken_state_section() {
+	awk -v section="[$2]" '
+		/^\[/ { inside = ($0 == section); next }
+		inside { print }
+	' "$1"
+}
+
+# broken_state_write FILE PACKAGES FINDINGS - write a state file through a
+# temporary name. FINDINGS holds the four-field scan lines; the state keeps
+# the package name instead of the full name.
+broken_state_write() {
+	local file=$1 tmp="$1.tmp.$$" kind full path detail
+	{
+		printf '%s\n' "${BROKEN_STATE_HEADER}"
+		printf 'date=%s\n' "$(date -Iseconds)"
+		printf '[packages]\n'
+		cat "$2"
+		printf '[findings]\n'
+		while IFS=$'\t' read -r kind full path detail; do
+			printf '%s\t%s\t%s\t%s\n' "${kind}" \
+				"$(broken_package_name "${full}")" "${path}" "${detail}"
+		done <"$3"
+	} >"${tmp}" 2>/dev/null && mv -f "${tmp}" "${file}" 2>/dev/null && return 0
+	rm -f "${tmp}" 2>/dev/null
+	return 1
+}
+
+# broken_state_prepare PACKAGES - choose the reference that findings are
+# compared with, and load it. The reference moves to the last check when
+# the installed packages have changed since it. Sets BROKEN_STATE,
+# BROKEN_REFERENCE_FROM (the file the reference comes from, or empty),
+# BROKEN_REFERENCE_KEYS and BROKEN_REFERENCE_DATE.
+broken_state_prepare() {
+	local packages=$1 last reference line stamp
+	BROKEN_STATE=$(broken_state_dir)
+	last="${BROKEN_STATE}/broken-last"
+	reference="${BROKEN_STATE}/broken-reference"
+	BROKEN_REFERENCE_FROM=""
+	BROKEN_REFERENCE_DATE=""
+	declare -gA BROKEN_REFERENCE_KEYS=()
+
+	if broken_state_valid "${last}" &&
+		! cmp -s "${packages}" <(broken_state_section "${last}" packages); then
+		BROKEN_REFERENCE_FROM=${last}
+	elif broken_state_valid "${reference}"; then
+		BROKEN_REFERENCE_FROM=${reference}
+	fi
+	[ -n "${BROKEN_REFERENCE_FROM}" ] || return 0
+
+	while IFS= read -r line; do
+		BROKEN_REFERENCE_KEYS["${line}"]=1
+	done < <(broken_state_section "${BROKEN_REFERENCE_FROM}" findings)
+	stamp=$(sed -n 's/^date=//p' "${BROKEN_REFERENCE_FROM}" | head -n 1)
+	BROKEN_REFERENCE_DATE="${stamp:0:10} ${stamp:11:5}"
+}
+
+# broken_state_update PACKAGES FINDINGS - after a check that finished: move
+# the reference if broken_state_prepare chose the last check, then write the
+# current check as the last one. A failure is a warning: the check itself
+# is complete, and the state only marks findings as new or known.
+broken_state_update() {
+	local last="${BROKEN_STATE}/broken-last"
+	local reference="${BROKEN_STATE}/broken-reference"
+	if ! mkdir -p -m 700 "${BROKEN_STATE}" 2>/dev/null; then
+		broken_warn "cannot create ${BROKEN_STATE}; the baseline was not saved"
+		return 0
+	fi
+	if [ "${BROKEN_REFERENCE_FROM}" = "${last}" ]; then
+		if ! { cp -f "${last}" "${reference}.tmp.$$" 2>/dev/null &&
+			mv -f "${reference}.tmp.$$" "${reference}" 2>/dev/null; }; then
+			rm -f "${reference}.tmp.$$" 2>/dev/null
+			broken_warn "cannot write ${reference}; the baseline was not saved"
+			return 0
+		fi
+	fi
+	broken_state_write "${last}" "$1" "$2" ||
+		broken_warn "cannot write ${last}; the baseline was not saved"
+}
+
+# broken_mark KIND FULL PATH DETAIL - new, known or unknown.
+broken_mark() {
+	[ -n "${BROKEN_REFERENCE_FROM}" ] || {
+		printf 'unknown\n'
+		return
+	}
+	local key
+	key=$(printf '%s\t%s\t%s\t%s' "$1" "$(broken_package_name "$2")" "$3" "$4")
+	if [ -n "${BROKEN_REFERENCE_KEYS["${key}"]:-}" ]; then
+		printf 'known\n'
+	else
+		printf 'new\n'
+	fi
+}
+
 # broken_report_tsv ENRICHED - the report for programs: the six-field lines.
 broken_report_tsv() {
 	cat "$1"
@@ -361,6 +481,14 @@ broken_main() {
 		BROKEN_ORIGIN_OK=0
 	fi
 
+	# The installed packages, stock and third-party: any install, upgrade
+	# or removal changes this list, and that moves the baseline.
+	local packages="${BROKEN_TMP}/packages"
+	find "${BROKEN_PKG_DB}" -mindepth 1 -maxdepth 1 -printf '%f\n' \
+		>"${packages}" && sort -o "${packages}" "${packages}" ||
+		broken_fail "cannot list the package database: ${BROKEN_PKG_DB}"
+	broken_state_prepare "${packages}"
+
 	local kind full path detail origin
 	while IFS=$'\t' read -r kind full path detail; do
 		origin=""
@@ -369,9 +497,12 @@ broken_main() {
 			origin=${origin%%$'\t'*}
 		fi
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${path}" \
-			"${detail}" "${origin:--}" "unknown"
+			"${detail}" "${origin:--}" \
+			"$(broken_mark "${kind}" "${full}" "${path}" "${detail}")"
 	done <"${findings}" >"${enriched}" ||
 		broken_fail "cannot write ${enriched}"
+
+	broken_state_update "${packages}" "${findings}"
 
 	broken_report_tsv "${enriched}"
 
