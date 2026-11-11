@@ -46,11 +46,13 @@ Goal: a clean test machine, checked facts, and an empty project that builds.
 - [x] Verify the three fixes above on the machine (2026-11-10: every installed
       third-party package matches a blacklist line; `slackpkg check-updates`
       runs as a normal user; no Cinnamon package is left with the `_SBo` tag)
-- [ ] Clone the virtual machine and write down the clone and restore procedure
+- [x] Clone the virtual machine (2026-11-11)
+- [ ] Author: write down the clone and restore procedure in `BUILD.md`
 - [x] Check the claims in the concept brief that need no root, and record each
       result in [docs/verified-facts.md](docs/verified-facts.md)
-- [ ] Check the remaining claims, listed under "Not yet verified" in that file,
-      on the clone, and record each result there
+- [x] Check the claims that need root, on the clone, and record each result
+      there (what is still open is listed under "Not yet verified" in that file
+      and belongs to later milestones)
 - [x] Settle open decisions D1 to D3
 - [x] Add `COPYING` (GPLv3)
 - [x] Add `README.md` (what the project is, its status, how to install and run)
@@ -117,8 +119,8 @@ icon yet.
 - [x] Measure the exit code and output of `slackpkg check-updates` with no
       updates, with an unreachable mirror, with a lock held and with an outdated
       `slackpkg.conf` (all exit 0; only the output tells them apart)
-- [ ] Measure the same with real updates pending, with no mirror selected and
-      with the GPG key missing
+- [x] Measure the same with real updates pending (exit 100), with no mirror
+      selected (exit 0 with a message) and with the GPG key missing (no effect)
 - [ ] Settle open decisions D7 to D10
 - [ ] Define the state of each source: unknown, up to date, updates available,
       check failed (with reason), run in progress, run incomplete
@@ -169,8 +171,10 @@ first milestone that runs as root.
 - [ ] Build the test seam: every external command resolved through one table, a
       fake `slackpkg` with programmable exit codes, and a test mode that is
       ignored when running as root from the environment
-- [ ] Test whether slackpkg can run against a local mirror of dummy packages in
-      a separate root, and use it for cycle tests if it can
+- [x] Test whether slackpkg can run against a local mirror of dummy packages in
+      a separate root (it can; see `prototype/make-slackpkg-fixture.sh`)
+- [ ] Turn that fixture into the cycle tests: more packages, a `.new` file, a
+      fake kernel package, a slackpkg self-upgrade and a third-party tag
 - [ ] Implement the privilege model chosen in D12: an unprivileged front end and
       one root phase with a fixed command set, its own `PATH`, and a root-owned
       configuration that is parsed and never sourced
@@ -182,8 +186,9 @@ first milestone that runs as root.
 - [ ] Handle each slackpkg exit code from the verified table, including
       "nothing to do" and "slackpkg upgraded itself, run again"
 - [ ] Guard `clean-system` at the point of use: get the removal candidates
-      without acting, and skip the step if any candidate is not a stock package,
-      naming the missing blacklist line
+      without acting (`-dialog=off -batch=on -default_answer=n`, checked on the
+      clone), and skip the step if any candidate is not a stock package, naming
+      the missing blacklist line
 - [ ] Compare the slackpkg configuration files after `.new` handling with the
       copy from the start, and report lost blacklist lines
 - [ ] Detect a kernel change from the package database before and after

@@ -10,21 +10,27 @@ rest on observed behaviour and not on memory. Each fact says how it was checked:
 Checked on 2026-11-10, as a normal user, without root, on Slackware64 -current
 (kernel 6.18.45, slackpkg 16.0.1, pkgtools 15.1, sbopkg 0.38.3).
 
-Facts that need root, a clone of the machine or a graphical test are listed at
-the end as not yet verified.
+Facts marked **run (clone)** were checked on 2026-11-11 in a clone of that
+machine, with root.
+
+Facts that still need a graphical test or an outside source are listed at the
+end as not yet verified.
 
 ## slackpkg: the update check
 
 | # | Fact | How |
 | --- | --- | --- |
 | 1 | `slackpkg check-updates` with no updates exits 0 and prints `Slackpkg: No updated packages since last check.` on stdout. | run |
-| 2 | With updates it prints `Slackpkg: Updated packages are available since last check.` on stderr and exits 100. | source |
+| 2 | With updates it prints `Slackpkg: Updated packages are available since last check.` on stderr, prints nothing on stdout, and exits 100. The same as root and as a normal user. | run (clone) |
 | 3 | With an unreachable mirror it exits 0 and prints nothing but an empty line. | run |
 | 4 | With a lock file present it exits 0 and prints "Another instance of slackpkg is running". | run |
 | 5 | With a `slackpkg.conf` older than the installed slackpkg it exits 0 and prints "Your slackpkg.conf is outdated". | source, and seen earlier the same day |
 | 6 | It downloads one file, `CHECKSUMS.md5.asc` (232 bytes), and compares it with the copy stored by the last `slackpkg update`. It does not download the ChangeLog. | source |
 | 7 | Commands allowed without root: `check-updates`, `search`, `file-search`, `show-changelog`, `info`, `help`. | source |
 | 8 | Every file in `/var/lib/slackpkg` is world-readable, including `ChangeLog.txt`, `PACKAGES.TXT`, `CHECKSUMS.md5` and `pkglist`. | run |
+| 8b | With no mirror selected it exits 0 and prints "You do not have any mirror selected" on stdout. With two mirrors selected it exits 0 and prints "Slackpkg only works with ONE mirror selected". | run (clone) |
+| 8c | A missing Slackware GPG key does not affect `check-updates`: with an empty keyring it still reports updates and exits 100. A normal user's keyring does not hold the key. | run (clone) |
+| 8d | The configuration directory can be replaced with the `CONF` environment variable, also for a normal user. | run (clone) |
 
 Consequence: exit code 0 does not mean "no updates". Only the exact line in
 fact 1 means that. Exit 100 means updates. Anything else is a failed check.
@@ -46,12 +52,14 @@ read.
 
 | # | Fact | How |
 | --- | --- | --- |
-| 13 | Exit 20 means "nothing to do" for `install`, `reinstall`, `upgrade`, `download`, `remove`, `clean-system`, `upgrade-all` and `install-new`. | source |
+| 13 | Exit 20 means "nothing to do" for `install`, `reinstall`, `upgrade`, `download`, `remove`, `clean-system`, `upgrade-all` and `install-new`. Seen for `install-new`, `upgrade-all` and `clean-system`; each also exits 0 after doing its work. | source, run (clone) |
 | 14 | Exit 50 means slackpkg upgraded itself during `upgrade-all` and stopped; the command must be run again. | source |
 | 15 | Exit 1 means an error was logged during the run. Any other end is exit 0, including a refusal at a prompt. | source |
 | 16 | With `DIALOG=on`, every list is a checklist with all entries preselected. This includes the `clean-system` removal list. | source |
 | 17 | Cancel or Esc in the dialog is reported as "DIALOG ERROR" and exits 1. Confirming with nothing selected exits 0. | source |
-| 18 | With `DIALOG=off`, slackpkg prints the list and asks `(Y/n)`. With `-batch=on` the answer is `DEFAULT_ANSWER`. So `slackpkg -dialog=off -batch=on -default_answer=n clean-system` should print the candidates and remove nothing. | source |
+| 18 | With `DIALOG=off`, slackpkg prints the list and asks `(Y/n)`. With `-batch=on` the answer is `DEFAULT_ANSWER`. `slackpkg -dialog=off -batch=on -default_answer=n clean-system` prints the candidates, one per line between "Looking for packages to remove" and "Total package(s): N", removes nothing and exits 0. | run (clone) |
+| 18b | With the real configuration that command listed one candidate, `grantlee`. With a copy of the configuration whose blacklist lacked `_csb`, it listed 40: the 39 `_csb` packages and `grantlee`. The package database was unchanged after both runs. | run (clone) |
+| 18c | The same list-only form works for `install-new` and `upgrade-all`. | run (clone) |
 | 19 | At the `.new` prompt, "Overwrite" replaces all old files at once. The old files are kept with the suffix `.orig` when `ORIG_BACKUPS` is on. | source, and seen on this machine |
 | 20 | `upgrade-all` upgrades slackpkg first, then `sed`, `readline`, `aaa_elflibs`, `aaa_libraries`, `glibc-solibs`, `aaa_glibc-solibs` and `pkgtools`, and `kernel-generic` last. | source |
 | 21 | After a kernel upgrade slackpkg prints a message about lilo or "your boot manager (like GRUB)". It runs nothing. | source |
@@ -64,6 +72,9 @@ read.
 | 23 | The mirror can be set on the command line with `-mirror=<url>`. | source, run |
 | 24 | The `ROOT` environment variable is honoured for the configuration directory, the work directory and the package database. | source |
 | 25 | `slackpkg download` fetches packages without installing them. | source |
+| 25b | slackpkg completes a whole cycle with `ROOT` set to a separate directory and a `file://` mirror of dummy packages: `update`, `install-new` (installed the package marked "Added." in the ChangeLog), `upgrade-all` (1.0 to 2.0) and `clean-system` (removed the package absent from the mirror). The real package database and `/var/lib/slackpkg` were unchanged. | run (clone) |
+| 25c | A mirror needs these files for `update` to succeed: `ChangeLog.txt`, `FILELIST.TXT` (first line a date in the C locale), `CHECKSUMS.md5`, `CHECKSUMS.md5.asc` (any text containing "PGP" when run with `-checkgpg=off`), and per package set `MANIFEST.bz2` and `PACKAGES.TXT`. `prototype/make-slackpkg-fixture.sh` builds such a mirror. | run (clone) |
+| 25d | The lock in `/var/lock` is not affected by `ROOT`: a run in a separate root still blocks, and is blocked by, a run on the real system. | source |
 
 ## Package database
 
@@ -115,6 +126,11 @@ stock script.
 | --- | --- | --- |
 | 43 | `/etc/login.defs` sets `ENV_SUPATH` with `/sbin` and `/usr/sbin`, and `ENV_PATH` without them. `ALWAYS_SET_PATH` is not set. | run |
 | 44 | The test user is in the `sudo` group and sudo asks for a password. | run |
+| 44b | `su` is the one from the `shadow` package. `su root -c COMMAND`, without a login shell, sets `PATH` to `ENV_SUPATH`, which includes `/sbin` and `/usr/sbin`, whatever the caller's `PATH` was. It keeps the caller's other variables. Checked with root as the caller. | run (clone) |
+| 44c | `su - root -c COMMAND` gives the full login environment of root and drops the caller's variables. | run (clone) |
+| 44d | `sudo` sets `PATH` from `secure_path`, which includes `/sbin` and `/usr/sbin`, sets `SUDO_USER`, and keeps `DISPLAY`. | run (clone) |
+| 44e | `pkexec` (polkit 127) gives the command a fixed `PATH` with `/usr/sbin` and `/sbin`, sets `PKEXEC_UID`, keeps `TERM`, and drops `DISPLAY` and other caller variables. | run (clone) |
+| 44f | `pkexec` run by a normal user with a graphical session waits for the session's polkit agent to ask for a password. | run (clone) |
 
 ## SBo and csb
 
@@ -129,17 +145,17 @@ stock script.
 
 ## Not yet verified
 
-These need root, a clone of the machine, or a graphical test.
+These need a password typed by the user, a real upgrade, a graphical test or an
+outside source.
 
-- `check-updates` with real updates pending, with no mirror selected, and with
-  the GPG key missing.
-- Fact 18 on a clone: that the batch `clean-system` lists and removes nothing.
-- Whether slackpkg completes a full cycle with `ROOT=` set and a `file://`
-  mirror of dummy packages.
-- The `PATH` given by `su -c` without a login shell, and how `pkexec` behaves in
-  a terminal.
-- The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled.
-- The false-positive rate of an `ldd` scan of the installed third-party
-  packages (part of Milestone 1).
+- `su -c` called by a normal user who types the root password. Fact 44b was
+  checked with root as the caller; the environment handling is the same code,
+  but the password step was not exercised.
+- `pkexec` answered through a text prompt in a terminal with no graphical
+  agent.
+- A real `upgrade-all` on a full system observed end to end: the `.new` prompt,
+  a kernel upgrade, and exit code 50 when slackpkg upgrades itself.
+- The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled
+  (Milestone 3).
 - Which Slackware version SlackBuilds.org accepts submissions for, and its rule
   on network access during a build. The guidelines page states neither.
