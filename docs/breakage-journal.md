@@ -65,4 +65,45 @@ JavaScript modules, or kernel modules.
 - Informational: 1 (`bundled-lib`, the `muffin` plugin described above).
 - Breakage noticed by the user: none reported.
 
-Upgrades recorded so far: 0 of the 5 the roadmap asks for.
+### 2026-11-11 - upgrade 1
+
+Snapshots: `2026-11-11T18-12-27` (before), `2026-11-11T20-07-37` (after the
+slackpkg cycle), `2026-11-11T20-11-53` (after one SBo upgrade and a flatpak
+update). A fourth snapshot taken a minute later is identical to the third.
+
+Stock upgrade (`update`, `install-new`, `upgrade-all`, `clean-system`):
+
+- 1854 stock packages were replaced; 30 stayed as they were.
+- Among them: glibc 2.42 to 2.44, gcc 15.3.0 to 16.2.0, glib2 2.88.3 to 2.90.1,
+  icu4c 78.3 to 79.1, mozjs140 140.14.0esr to 140.17.0esr, openssl 3.5.7 to
+  3.5.9, aaa_libraries 15.1 to 16.0, kernel-generic 6.18.45 to 7.3.4.
+- Python stayed at 3.12 and Perl at 5.44.0; both were rebuilt.
+- `clean-system` removed `grantlee`. Third-party packages went from 53 to 52
+  and ELF files checked from 156 to 150.
+- The slackpkg blacklist still had its three lines after the run.
+- Findings that appeared: none. Findings that went away: none.
+- Informational: unchanged (the `muffin` plugin).
+
+SBo and flatpak step:
+
+- `claude-desktop` 4.23118.1 to 5.1231.2. Flatpak updates do not show in the
+  package database.
+- Findings that appeared: none.
+
+Extra check made by hand after the upgrade: no third-party ELF file resolves a
+library that only `aaa_libraries` still ships. So no package is being kept
+working by an old library that a later upgrade would remove.
+
+The machine was restarted into kernel 7.3.4 after the snapshots and the Cinnamon
+session started.
+
+Breakage noticed by the user: not yet stated. Until the author confirms that
+nothing stopped working, this entry shows only that the prototype reported
+nothing, not that nothing broke.
+
+What this entry does and does not show: a very large upgrade, with a new glibc,
+a new compiler and a library version change in icu4c, produced no finding. That
+is evidence against false alarms. It is not evidence that the prototype detects
+real breakage, because no breakage is known to have happened.
+
+Upgrades recorded so far: 1 of the 5 the roadmap asks for.

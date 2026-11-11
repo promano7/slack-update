@@ -87,7 +87,7 @@ is noticed late".
       [docs/breakage-journal.md](docs/breakage-journal.md)
 - [ ] Run the prototype before and after each real system upgrade, for at least
       five upgrades, and keep the journal: packages changed, findings before,
-      findings after (0 of 5 recorded)
+      findings after (1 of 5 recorded)
 - [ ] For each real breakage seen in that period, record whether the prototype
       reported it
 - [ ] Settle open decisions D4 to D6 from this evidence
