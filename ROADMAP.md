@@ -9,7 +9,8 @@ This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
 **Status (2026-11-11):** Milestone 0 is closed. Milestone 1 is in progress: part
-1a is done, part 1b is next (its first task is to settle D25), and 1 of the 5
+1a is done, part 1b is in progress (D25 is settled; the command is being
+built), and 1 of the 5
 real upgrades of part 1c is recorded. Milestones 2 to 8 are not started; a few
 measurements for them were made early and are already ticked.
 
@@ -122,7 +123,8 @@ directory of a Python version the system no longer has.
 
 This part does not wait for part 1c.
 
-- [ ] Settle D25, the contract of the command
+- [x] Settle D25, the contract of the command
+      ([docs/design/milestone-1b-breakage-command.md](docs/design/milestone-1b-breakage-command.md))
 - [ ] Move the prototype's checks into the `slack-update` command as D25
       defines (`src/slack-update.in`, with tests in `tests/`)
 - [ ] Make the check fail closed: if the stock list is missing, a file cannot be
@@ -395,7 +397,7 @@ settled decision moves to the decision log.
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
 | D8 | M2 | Check interval, start delay, retry and notification policy, and how the timer runs in the user's session before the tray exists |
-| D9 | M1b for the baseline, M2 for the rest | Location and format of the state files: baseline, status file, logs |
+| D9 | M2 | Location and format of the state files: status file, logs. The baseline part is settled (see the decision log). |
 | D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
 | D12 | M3 | How root is obtained: once or per step, and with which command |
 | D13 | M3 | The pre-flight list, with block, warn or info per item. It includes slackpkg set to answer by itself (`BATCH`, `DEFAULT_ANSWER`). |
@@ -410,7 +412,6 @@ settled decision moves to the decision log.
 | D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files |
 | D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot |
 | D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild |
-| D25 | M1b | Contract of the breakage check: command name, output format, exit codes, and what the baseline changes |
 | D26 | M3 | The exact evidence that makes a package former stock: which ChangeLog record, and what happens when the record is missing |
 | D27 | M3 | Contract between the unprivileged check and the root cycle: who writes which state file, and the tool's own lock |
 
@@ -445,3 +446,6 @@ settled decision moves to the decision log.
 | 2026-11-11 | Milestone 2 covers stock updates only. Flatpak and SBo join the update check in Milestones 5 and 6. The configuration file and the diagnostic command are dropped from it. |
 | 2026-11-11 | Milestone 6 acts only on packages with the `_SBo` tag. Milestone 7 gives the rebuild command and does not run it. |
 | 2026-11-11 | The first public version contains Milestones 1 to 3. The SlackBuilds.org submission waits for a test on Slackware 16.0, because SlackBuilds.org does not support -current. |
+| 2026-11-11 | D25: the breakage command is `slack-update broken [--tsv]`. It lists every broken third-party package on each run, new or known; exit 0 none, 1 at least one, 2 check not completed, 64 usage. The baseline only marks findings as new or known and never changes the exit code. Full contract in `docs/design/milestone-1b-breakage-command.md`. |
+| 2026-11-11 | D9, baseline part: the baseline lives in `$XDG_STATE_HOME/slack-update/` (default `~/.local/state/slack-update/`) as `broken-last` and `broken-reference`, plain text with a format number. The reference moves only when the installed package list has changed since the last check. |
+| 2026-11-11 | Offering a rebuild stays in Milestones 7 and 8; the breakage command of 1b only reports. |
