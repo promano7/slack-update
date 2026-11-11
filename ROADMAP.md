@@ -8,10 +8,10 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-11):** Milestone 0 is closed. Milestone 1 is in progress: part
-1a is done, part 1b is in progress (D25 is settled; the command is being built),
-and 1 of the 5 real upgrades of part 1c is recorded. Milestones 2 to 8 are not
-started; a few measurements for them were made early and are already ticked.
+**Status (2026-11-11):** Milestone 0 is closed. Milestone 1 is in progress:
+parts 1a and 1b are done (the command `slack-update broken` exists), and 1 of
+the 5 real upgrades of part 1c is recorded. Milestones 2 to 8 are not started;
+a few measurements for them were made early and are already ticked.
 
 ## How to read this file
 
@@ -124,23 +124,23 @@ This part does not wait for part 1c.
 
 - [x] Settle D25, the contract of the command
       ([docs/design/milestone-1b-breakage-command.md](docs/design/milestone-1b-breakage-command.md))
-- [ ] Move the prototype's checks into the `slack-update` command as D25
+- [x] Move the prototype's checks into the `slack-update` command as D25
       defines (`src/slack-update.in`, with tests in `tests/`)
-- [ ] Make the check fail closed: if the stock list is missing, a file cannot be
+- [x] Make the check fail closed: if the stock list is missing, a file cannot be
       read, or `ldd` fails for any reason other than "not a dynamic executable",
       the command exits 2 and says the check was not completed. It never reports
       a clean result for a check it could not finish.
-- [ ] Report each finding with the package, the file and the missing library.
+- [x] Report each finding with the package, the file and the missing library.
       When a record in `/var/log/pkgtools/removed_packages` shows which stock
       package used to ship that library, name it (fact 27b).
-- [ ] Store a baseline. The exit code reflects the current findings; the
+- [x] Store a baseline. The exit code reflects the current findings; the
       difference from the baseline is shown as information.
-- [ ] Word a clean result as "no breakage detected by these checks" and list
+- [x] Word a clean result as "no breakage detected by these checks" and list
       what is not checked
-- [ ] Make the package database and stock list paths overridable, and test the
+- [x] Make the package database and stock list paths overridable, and test the
       package classes and the report against fixture files. The `ldd` step runs
       on real files and is covered by the exit criteria, not by fixtures.
-- [ ] Document the command in `README.md`
+- [x] Document the command in `README.md`
 
 ### 1c - Evidence
 

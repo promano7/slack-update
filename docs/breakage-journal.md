@@ -107,3 +107,25 @@ no finding. The prototype agreed with reality and raised no false alarm. It is
 not evidence that the prototype detects real breakage, because none happened.
 
 Upgrades recorded so far: 1 of the 5 the roadmap asks for.
+
+### 2026-11-11 - first run of the command
+
+No upgrade was run for this entry. The command `slack-update broken` of
+Milestone 1b was run on the test machine, as the normal user, right after it
+was built, and compared with the prototype on the same system.
+
+- Command: exit 0, "No breakage detected by these checks.", 52 third-party
+  packages and 150 ELF files checked, the `muffin` plugin listed under "Not
+  counted as broken". The scan took about 10 seconds.
+- Prototype: 52 third-party packages, 150 ELF files, 0 findings, 1
+  informational, 0 files not readable. The two agree.
+- `ldd` exited non-zero for 3 files, all static programs of `claude-desktop`
+  reported as "not a dynamic executable"; the command does not count them as a
+  failure.
+- A second run with no package change left the baseline reference unset, as
+  designed.
+- The refusal to run as root was checked by reading the code only: it is the
+  first test of the preflight, and neither the tests nor this run use root.
+
+The prototype stays in use for the procedure above until part 1c decides
+otherwise.
