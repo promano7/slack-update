@@ -114,6 +114,147 @@ broken_preflight() {
 	fi
 }
 
+# Directories that hold no programs or libraries. Entries under them are not
+# opened, which keeps the scan of icon and theme packages short. The Python
+# check still sees them.
+readonly BROKEN_SKIP_PREFIXES='^(install/|usr/doc/|usr/man/|usr/info/|usr/include/|usr/share/(icons|themes|locale|help|man|doc|pixmaps|sounds|backgrounds|fonts)/)'
+
+# broken_package_name FULL - the package name of a full package name, which
+# is the full name without its version, arch and build fields.
+broken_package_name() {
+	printf '%s\n' "${1%-*-*-*}"
+}
+
+# broken_is_elf FILE - true when FILE starts with the ELF magic number.
+broken_is_elf() {
+	local magic=""
+	IFS= read -r -N 4 magic <"$1" 2>/dev/null || true
+	[ "${magic}" = $'\x7fELF' ]
+}
+
+# broken_ships_library LIBRARY - true when the package being scanned ships
+# LIBRARY. Uses BROKEN_PACKAGE_FILES. A package lists the real file
+# (libfoo.so.1.2.3) while the needed name (libfoo.so.1) is a symlink made
+# by its install script, so a file name that extends LIBRARY also counts.
+broken_ships_library() {
+	local shipped
+	[ -n "${BROKEN_PACKAGE_FILES["$1"]:-}" ] && return 0
+	for shipped in "${!BROKEN_PACKAGE_FILES[@]}"; do
+		[[ "${shipped}" == "$1".* ]] && return 0
+	done
+	return 1
+}
+
+# broken_file_to_check PATH SHOWN - true when PATH is a regular file to open.
+# Symlinks, other file types and files missing from the disk are skipped. A
+# file that exists but cannot be read, or whose existence cannot be known
+# because a directory above it cannot be searched, stops the check. SHOWN is
+# the path as the report prints it.
+broken_file_to_check() {
+	local path=$1 shown=$2 dir
+	[ -L "${path}" ] && return 1
+	if [ -e "${path}" ]; then
+		[ -f "${path}" ] || return 1
+		[ -r "${path}" ] || broken_fail "cannot read ${shown}"
+		return 0
+	fi
+	dir=${path%/*}
+	while [ -n "${dir}" ] && [ ! -e "${dir}" ]; do
+		dir=${dir%/*}
+	done
+	if [ -n "${dir}" ] && [ ! -x "${dir}" ]; then
+		broken_fail "cannot tell whether ${shown} exists: cannot search ${dir#"${BROKEN_ROOT}"}"
+	fi
+	return 1
+}
+
+# broken_scan FINDINGS - check every third-party package and write one line
+# per finding to FINDINGS: KIND, full package name, path, detail, separated
+# by tabs. Sets BROKEN_COUNT_PACKAGES and BROKEN_COUNT_ELF.
+broken_scan() {
+	local findings=$1
+	local record full entry shown path in_list dir version
+	local ldd_output ldd_status line library kind
+	local -A seen_python_dirs
+	declare -gA BROKEN_PACKAGE_FILES
+	BROKEN_COUNT_PACKAGES=0
+	BROKEN_COUNT_ELF=0
+
+	for record in "${BROKEN_PKG_DB}"/*; do
+		[ -f "${record}" ] || continue
+		full=${record##*/}
+		[ -n "${BROKEN_STOCK_NAMES["$(broken_package_name "${full}")"]:-}" ] &&
+			continue
+		[ -r "${record}" ] || broken_fail "cannot read the package record ${record}"
+		BROKEN_COUNT_PACKAGES=$((BROKEN_COUNT_PACKAGES + 1))
+
+		# First pass: the base names of the files the package ships, to
+		# tell a bundled library from a missing one.
+		BROKEN_PACKAGE_FILES=()
+		in_list=0
+		while IFS= read -r entry; do
+			if [ "${in_list}" -eq 0 ]; then
+				[ "${entry}" = "FILE LIST:" ] && in_list=1
+				continue
+			fi
+			[ "${entry: -1}" = "/" ] && continue
+			BROKEN_PACKAGE_FILES["${entry##*/}"]=1
+		done <"${record}"
+
+		# Second pass: the checks.
+		seen_python_dirs=()
+		in_list=0
+		while IFS= read -r entry; do
+			if [ "${in_list}" -eq 0 ]; then
+				[ "${entry}" = "FILE LIST:" ] && in_list=1
+				continue
+			fi
+			[ -z "${entry}" ] || [ "${entry: -1}" = "/" ] && continue
+
+			if [[ "${entry}" =~ ^(usr/lib(64)?/python([0-9]+\.[0-9]+))/ ]]; then
+				dir=${BASH_REMATCH[1]}
+				version=${BASH_REMATCH[3]}
+				if [ "${version}" != "${BROKEN_PYTHON_VERSION}" ] &&
+					[ -z "${seen_python_dirs["${dir}"]:-}" ]; then
+					seen_python_dirs["${dir}"]=1
+					printf 'python-dir\t%s\t/%s\tpython=%s\n' "${full}" \
+						"${dir}" "${BROKEN_PYTHON_VERSION}" >>"${findings}"
+				fi
+			fi
+
+			[[ "${entry}" =~ ${BROKEN_SKIP_PREFIXES} ]] && continue
+			shown="/${entry}"
+			path="${BROKEN_ROOT}${shown}"
+			broken_file_to_check "${path}" "${shown}" || continue
+			broken_is_elf "${path}" || continue
+			BROKEN_COUNT_ELF=$((BROKEN_COUNT_ELF + 1))
+
+			ldd_output=$("${BROKEN_LDD}" "${path}" 2>&1)
+			ldd_status=$?
+			if [ "${ldd_status}" -ne 0 ]; then
+				[[ "${ldd_output}" == *"not a dynamic executable"* ]] && continue
+				broken_fail "ldd failed on ${shown} (exit ${ldd_status}): ${ldd_output%%$'\n'*}"
+			fi
+			while IFS= read -r line; do
+				[[ "${line}" == *"=> not found"* ]] || continue
+				read -r library _ <<<"${line}"
+				kind=missing-lib
+				broken_ships_library "${library}" && kind=bundled-lib
+				printf '%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${shown}" \
+					"${library}" >>"${findings}"
+			done <<<"${ldd_output}"
+		done <"${record}"
+	done
+
+	sort -u -o "${findings}" "${findings}" ||
+		broken_fail "cannot sort the findings"
+}
+
+# broken_report_tsv ENRICHED - the report for programs: the six-field lines.
+broken_report_tsv() {
+	cat "$1"
+}
+
 # broken_usage_error MESSAGE - report a wrong command line and exit 64.
 broken_usage_error() {
 	printf '%s: broken: %s\n' "${PROGRAM_NAME}" "$1" >&2
@@ -142,6 +283,29 @@ broken_main() {
 
 	broken_config
 	broken_preflight
+
+	BROKEN_TMP=$(mktemp -d) ||
+		broken_fail "cannot create a temporary directory"
+	# shellcheck disable=SC2064
+	trap "rm -rf '${BROKEN_TMP}'" EXIT
+	local findings="${BROKEN_TMP}/findings"
+	local enriched="${BROKEN_TMP}/enriched"
+	: >"${findings}" || broken_fail "cannot write ${findings}"
+
+	broken_scan "${findings}"
+
+	local kind full path detail
+	while IFS=$'\t' read -r kind full path detail; do
+		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${path}" \
+			"${detail}" "-" "unknown"
+	done <"${findings}" >"${enriched}" ||
+		broken_fail "cannot write ${enriched}"
+
+	broken_report_tsv "${enriched}"
+
+	if grep -q -E '^(missing-lib|python-dir)'$'\t' "${findings}"; then
+		exit "${EXIT_BROKEN}"
+	fi
 	exit "${EXIT_CLEAN}"
 }
 
