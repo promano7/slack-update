@@ -143,19 +143,37 @@ stock script.
 | 49 | The 39 installed `_csb` packages match the 39 entries of `BUILD_ORDER` exactly. Earlier the same day five leftovers from older csb versions were installed (`caribou`, `clutter`, `cogl`, `pytz`, `zenity`) and `gtk4-layer-shell` was missing: csb does not remove packages it has dropped. | web, run |
 | 50 | The SlackBuilds.org guidelines say `REQUIRES` lists other SlackBuilds.org packages and must not list anything that is part of Slackware. Dependencies on other SBo packages are therefore allowed. | web |
 
+## Checked for the roadmap review
+
+Checked on 2026-11-11 on the test machine, as a normal user.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 51 | On 2026-11-10 every installed package with a tag matched one of the three lines of `/etc/slackpkg/blacklist` (`[0-9]+_SBo`, `[0-9]+_csb`, `[0-9]+_wsr`). One other non-stock package matched no line: `grantlee`, which has no tag and is former stock. `clean-system` removed it on 2026-11-11. | run |
+| 52 | With no pending `slackpkg.conf.new`, `slackpkg check-updates` runs as a normal user and prints the "no updated packages" line. | run |
+| 53 | No package named in csb's `BUILD_ORDER` is installed with the `_SBo` tag. | run, web |
+| 54 | The local copy of the SBo repository (branch `current`) has no entry named `slack-update`, and the stock package list has none either. The closest names on SBo are `slackpkg-update-notify` and `slackupdr`. Other places, such as GitHub, were not searched. | run |
+| 55 | The SlackBuilds.org FAQ says its scripts are written for the most recently released Slackware version, tested on a full install with the latest patches, and that -current is not supported. | web |
+| 56 | `libgirepository` is shipped by the stock packages `glib2` and `gobject-introspection`. | run |
+| 57 | No installed `_SBo` package ships a file under a Perl module directory, so where SBo Perl modules are installed could not be observed here. | run |
+| 58 | The csb README says its packages can be built one at a time in the order of `BUILD_ORDER`, as an alternative to `build-cinnamon.sh`. Each package has its own directory. | web (2026-11-10) |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
-outside source.
+outside source. Each names the milestone of the roadmap that will check it.
 
 - `su -c` called by a normal user who types the root password. Fact 44b was
   checked with root as the caller; the environment handling is the same code,
-  but the password step was not exercised.
+  but the password step was not exercised. (Milestone 3)
 - `pkexec` answered through a text prompt in a terminal with no graphical
-  agent.
+  agent. (Milestone 3)
 - A real `upgrade-all` on a full system observed end to end: the `.new` prompt,
-  a kernel upgrade, and exit code 50 when slackpkg upgrades itself.
-- The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled
-  (Milestone 3).
-- Which Slackware version SlackBuilds.org accepts submissions for, and its rule
-  on network access during a build. The guidelines page states neither.
+  a kernel upgrade, exit code 50 when slackpkg upgrades itself, and whether the
+  kernel package ran `update-grub` by itself. The upgrade of 2026-11-11 included
+  a kernel upgrade and the machine restarted, but these points were not
+  observed. (Milestone 3)
+- The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled.
+  (Milestone 4)
+- The SlackBuilds.org rule on network access during a build. Neither the
+  guidelines page nor the FAQ states it. (Publication)

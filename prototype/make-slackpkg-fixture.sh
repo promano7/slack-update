@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# make-slackpkg-fixture.sh - spike for the cycle test seam (Milestone 4)
+# make-slackpkg-fixture.sh - spike for the cycle test seam (Milestone 3)
 #
 # Builds a dummy Slackware mirror with test packages and a separate root
 # directory, so that slackpkg can run a whole cycle without touching the real

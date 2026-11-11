@@ -21,8 +21,9 @@ version and help text. **It does not check for or install any update yet.**
   [Cinnamon SlackBuilds](https://github.com/CinnamonSlackBuilds/csb), when it is
   installed.
 
-It targets Slackware -current and Slackware 16.0. It depends only on packages
-that are part of Slackware.
+It is developed and tested on Slackware -current. Slackware 16.0 is a target
+that is not tested yet; the support matrix in [ROADMAP.md](ROADMAP.md) shows
+what has been tested. It depends only on packages that are part of Slackware.
 
 ## Install
 

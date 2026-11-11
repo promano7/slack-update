@@ -1,6 +1,7 @@
 # Breakage journal
 
-This journal collects evidence for Milestone 1a of the [roadmap](../ROADMAP.md).
+This journal collects evidence for Milestone 1 (part 1c) of the
+[roadmap](../ROADMAP.md).
 The prototype `prototype/check-broken.sh` is run before and after each real
 system upgrade. Each run is recorded here, together with any breakage the user
 noticed, whether or not the prototype reported it. The final breakage check is

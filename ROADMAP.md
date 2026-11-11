@@ -1,39 +1,76 @@
 # slack-update roadmap
 
-This file is the ordered plan for slack-update. It records what is done and what
-comes next. The reasoning behind the plan is in
-[concepts_brief.md](concepts_brief.md).
+slack-update is an update helper for Slackware: it tells the user when updates
+exist, runs the update steps in order with safety checks, and reports
+third-party packages that an update has broken. [README.md](README.md) describes
+it.
+
+This file is the ordered plan. It records what is done and what comes next. It
+is written for a reader who administers a Slackware system.
+
+**Status (2026-11-11):** Milestone 0 is closed. Milestone 1 is in progress: part
+1a is done, part 1b is next (its first task is to settle D25), and 1 of the 5
+real upgrades of part 1c is recorded. Milestones 2 to 8 are not started; a few
+measurements for them were made early and are already ticked.
 
 ## How to read this file
 
-- Milestones are worked in order. A milestone starts only when the previous one
-  has met its exit criteria and the open decisions listed for it are settled.
-- A box is ticked only when the step is done and its result was checked on a
-  real machine or by a test.
-- Steps of later milestones are less detailed on purpose. Each milestone's task
-  list is revised when the milestone before it closes.
-- "Third-party package" means an installed package that is not in the stock
-  Slackware package list, whatever its tag (`_SBo`, `_csb`, `_wsr`, or other).
+- Milestones are published in order. A waiting period inside one milestone, such
+  as "five real upgrades", does not block building the next one.
+- A decision is settled by the author before the first task that depends on it.
+  It then moves from "Open decisions" to the "Decision log".
+- A box is ticked only when the task is done and its result is recorded: in a
+  test, in [docs/verified-facts.md](docs/verified-facts.md), in
+  [docs/breakage-journal.md](docs/breakage-journal.md), or in the decision log.
+- A task that starts with "Author:" needs the author in person. Any other task
+  can be done by the author or by an assistant working in the repository.
+- Tasks of later milestones are less detailed on purpose. A milestone's task
+  list is revised, and its design written under `docs/design/`, when that
+  milestone starts.
+- Where this file and [concepts_brief.md](concepts_brief.md) differ, this file
+  is right. The brief records the design review that came before the plan.
+
+Terms used by the rules:
+
+- A **tag** is the suffix after a package's build number that names where the
+  package came from: `_SBo` for SlackBuilds.org (SBo), `_csb` for Cinnamon
+  SlackBuilds (csb). Stock Slackware packages have no tag.
+- A **stock** package is in Slackware's current package list. A **former stock**
+  package has no tag, is not in that list, and is recorded as removed in
+  Slackware's ChangeLog. Every other installed package is **third-party**.
+- A **configuration** is one row of the [support matrix](#support-matrix).
+- A milestone is **tested** on a configuration when it has met its exit criteria
+  there.
+- A version is **published** when it is tagged and pushed to the public
+  repository.
 
 ## Rules that apply to every milestone
 
-- Nothing destructive runs without the user's confirmation.
-- Any result the tool does not positively recognise is treated as a failure, not
-  as "nothing to do".
-- The tool acts only on configurations listed as tested in the
-  [support matrix](#support-matrix). On any other configuration it reports and
-  prints the command, and does not run it.
-- The tool never downgrades a package and never changes the source a package
-  comes from (SBo, csb) on its own.
-- The tool never edits `/etc/slackpkg/blacklist` or resolves `.new` files on its
-  own.
-- Dependencies at build time and run time are stock Slackware packages only.
-- A milestone is published only after it has met its exit criteria on a tested
-  configuration.
+- No command that changes installed packages or boot files runs without the
+  user's confirmation. slackpkg's own prompt counts as that confirmation, unless
+  slackpkg is set to answer by itself.
+- A result the tool does not positively recognise is a failure, not "nothing to
+  do". For slackpkg, exit code 0 is not proof that a step did anything; its
+  output is read as well (facts 1 to 5 and 15).
+- The tool runs commands as root only on a configuration where that milestone is
+  tested. Anywhere else it refuses and says why. The unprivileged checks and the
+  notification work on any configuration.
+- The tool itself never downgrades a package, never changes the source a
+  package comes from, never edits `/etc/slackpkg/blacklist` and never resolves a
+  `.new` file. What the user chooses in slackpkg's own prompts is the user's
+  action.
+- The breakage check never runs as root.
+- Tests that need root run only on a clone of the test machine or in a separate
+  root directory, never on the test machine itself.
+- Required dependencies, at build time and at run time, are stock Slackware
+  packages. Other tools (sbopkg, flatpak) are used only when they are installed.
+- A published version contains only milestones that have met their exit
+  criteria, and its support table lists only the configurations where they did.
 
 ## Milestone 0 - Groundwork
 
 Goal: a clean test machine, checked facts, and an empty project that builds.
+Closed on 2026-11-11.
 
 - [x] Create the local git repository with the author identity
 - [x] Write the concept brief and run the design review
@@ -41,140 +78,137 @@ Goal: a clean test machine, checked facts, and an empty project that builds.
 - [x] Author: restore `[0-9]+_SBo` and `[0-9]+_csb` in
       `/etc/slackpkg/blacklist` and cover the `_wsr` tag
 - [x] Author: resolve the pending `slackpkg.conf.new`
-- [x] Author: unify the installed Cinnamon under csb (no `_SBo` build of a
-      package that csb ships)
-- [x] Verify the three fixes above on the machine (2026-11-10: every installed
-      third-party package matches a blacklist line; `slackpkg check-updates`
-      runs as a normal user; no Cinnamon package is left with the `_SBo` tag)
+- [x] Author: unify the installed Cinnamon under csb
+- [x] Verify the three fixes above on the machine (facts 51 to 53: every tagged
+      package matches a blacklist line; `slackpkg check-updates` runs as a
+      normal user; no package in csb's `BUILD_ORDER` is installed with the
+      `_SBo` tag)
 - [x] Clone the virtual machine (2026-11-11)
-- [ ] Author: write down the clone and restore procedure in `BUILD.md`
-- [x] Check the claims in the concept brief that need no root, and record each
-      result in [docs/verified-facts.md](docs/verified-facts.md)
-- [x] Check the claims that need root, on the clone, and record each result
-      there (what is still open is listed under "Not yet verified" in that file
-      and belongs to later milestones)
-- [x] Settle open decisions D1 to D3
-- [x] Add `COPYING` (GPLv3)
-- [x] Add `README.md` (what the project is, its status, how to install and run)
-- [x] Add `BUILD.md` (how to build and how to run the tests)
-- [x] Add the build system and source layout chosen in D2, with an empty
-      program that builds and installs into a staging directory
-- [x] Add the lint and test tooling chosen in D3, with one passing test
-- [ ] Add the C build and C test rules to the Makefile when the first C source
-      is added (Milestone 1b or Milestone 3)
+- [x] Check the claims listed under "Claims to verify on the target machine" in
+      the concept brief, and record each result in
+      [docs/verified-facts.md](docs/verified-facts.md). Claims that could not be
+      checked yet are listed there under "Not yet verified", each with the
+      milestone that will check it.
+- [x] Settle decisions D1 to D3
+- [x] Add `COPYING` (GPLv3), `README.md` and `BUILD.md`
+- [x] Add the build system and source layout, with an empty program that builds
+      and installs into a staging directory
+- [x] Add the lint and test tooling, with one passing test
 
-Exit criteria: the three machine fixes are verified; every claim in the
-verification list has a recorded result; a fresh checkout builds and its test
-passes by following `BUILD.md` only.
+Exit criteria, all met: the three machine fixes are verified; every claim in the
+brief's list has a recorded result or is listed under "Not yet verified"; a
+fresh checkout builds and its tests pass by following `BUILD.md` only.
 
 ## Milestone 1 - Read-only breakage check
 
-Goal: a command, run without root, that reports which third-party packages are
-broken and changes nothing. This is the part of the project aimed at "breakage
-is noticed late".
+Goal: a command, run without root, that reports which third-party packages an
+upgrade has broken, and changes nothing. A package is broken when one of its
+programs needs a library that no longer exists, or when its files sit in the
+directory of a Python version the system no longer has.
 
-### 1a - Prototype and evidence
+### 1a - Prototype
 
 - [x] List third-party packages by comparing the installed package database with
       the stock package list
-- [x] Write a report-only prototype script that runs `ldd` over the ELF files of
-      every third-party package and lists libraries that do not resolve
+- [x] Write a report-only prototype that runs `ldd` over the ELF files of every
+      third-party package and lists libraries that do not resolve
       (`prototype/check-broken.sh`)
 - [x] Add a check for files installed under a versioned Python directory that no
       longer matches the system interpreter
-- [x] Run the prototype on the test machine today and record every finding and
-      every false positive in
-      [docs/breakage-journal.md](docs/breakage-journal.md)
-- [ ] Run the prototype before and after each real system upgrade, for at least
-      five upgrades, and keep the journal: packages changed, findings before,
-      findings after (1 of 5 recorded)
-- [ ] For each real breakage seen in that period, record whether the prototype
-      reported it
-- [ ] Settle open decisions D4 to D6 from this evidence
+- [x] Run the prototype on the test machine and record every finding and every
+      false positive in [docs/breakage-journal.md](docs/breakage-journal.md)
 
 ### 1b - The command
 
-- [ ] Implement the check as a command with exit codes: 0 no breakage found,
-      1 breakage found, 2 the check itself failed
-- [ ] Report each finding with the package, the file, what is missing, and the
-      stock package that used to provide it
-- [ ] Store a baseline and report the difference from it, so old findings are not
-      blamed on the latest upgrade
-- [ ] Add an ignore file for findings the user accepts
+This part does not wait for part 1c.
+
+- [ ] Settle D25, the contract of the command
+- [ ] Move the prototype's checks into the `slack-update` command as D25
+      defines (`src/slack-update.in`, with tests in `tests/`)
+- [ ] Make the check fail closed: if the stock list is missing, a file cannot be
+      read, or `ldd` fails for any reason other than "not a dynamic executable",
+      the command exits 2 and says the check was not completed. It never reports
+      a clean result for a check it could not finish.
+- [ ] Report each finding with the package, the file and the missing library.
+      When a record in `/var/log/pkgtools/removed_packages` shows which stock
+      package used to ship that library, name it (fact 27b).
+- [ ] Store a baseline. The exit code reflects the current findings; the
+      difference from the baseline is shown as information.
 - [ ] Word a clean result as "no breakage detected by these checks" and list
       what is not checked
-- [ ] Make every path overridable by a root prefix, and test the command against
-      fixture directory trees
+- [ ] Make the package database and stock list paths overridable, and test the
+      package classes and the report against fixture files. The `ldd` step runs
+      on real files and is covered by the exit criteria, not by fixtures.
 - [ ] Document the command in `README.md`
 
-Exit criteria: the command agrees with `ldd` on every third-party ELF file on the
-test machine; it has no unexplained false positive there; it reported at least
-one real breakage, or a replayed one on a clone.
+### 1c - Evidence
+
+- [ ] Run the check before and after each real system upgrade, for at least five
+      upgrades, and record each in the breakage journal: packages changed,
+      findings before, findings after (1 of 5 recorded). Use the prototype until
+      the command exists.
+- [ ] For each upgrade, record whether anything stopped working, and whether the
+      check reported it. A breakage that the check missed adds a check for that
+      kind of breakage (see the decision log, D5).
+- [ ] On a clone, remove a library that a third-party program needs, and confirm
+      that the command reports that program and that library
+
+Exit criteria: on the test machine every finding of the command is either a real
+breakage or explained in the breakage journal; a check that cannot finish exits
+2, shown by a test; the removed library on the clone was reported; five real
+upgrades are recorded in the breakage journal.
 
 ## Milestone 2 - Update check and notification
 
-Goal: without root, know whether updates exist and tell the user once. No tray
-icon yet.
+Goal: without root, know whether stock updates exist and tell the user once.
 
 - [x] Measure the exit code and output of `slackpkg check-updates` with no
       updates, with an unreachable mirror, with a lock held and with an outdated
       `slackpkg.conf` (all exit 0; only the output tells them apart)
 - [x] Measure the same with real updates pending (exit 100), with no mirror
-      selected (exit 0 with a message) and with the GPG key missing (no effect)
-- [ ] Settle open decisions D7 to D10
-- [ ] Define the state of each source: unknown, up to date, updates available,
-      check failed (with reason), run in progress, run incomplete
+      selected (exit 0 with a message) and with the GPG key missing (no change
+      in exit code or output)
+- [ ] Settle D8 and D9
+- [ ] Write a fake `slackpkg` with programmable output and exit codes, for the
+      tests of this milestone and of Milestone 3
+- [ ] Define the states: unknown, no new updates, updates available, check
+      failed (with the reason)
+- [ ] Word the "no new updates" state as "no new ChangeLog entries since the
+      last `slackpkg update`". It does not mean every package is up to date.
 - [ ] Implement a check command that writes a versioned status file, written to
       a temporary name and then renamed
-- [ ] Implement a status command that prints the state of each source
-- [ ] Check the stock source (slackpkg)
-- [ ] Check the flatpak source when flatpak is installed
-- [ ] Show SBo and csb as "unknown" until their milestones define a data source
+- [ ] Handle slackpkg's lock: the check holds it while it runs, and reports
+      "check failed: slackpkg is running" when another process holds it (facts 4
+      and 9 to 11)
+- [ ] Implement a status command that prints the state
 - [ ] Send one desktop notification per change of state, not one per check
-- [ ] Run the check on a timer inside the user's session, with a start delay,
-      a jittered interval, and backoff after a failure
-- [ ] Add the configuration file with the format and location chosen in D9
-- [ ] Add a diagnostic command that prints versions, session type, mirror and
-      settings, for bug reports
-- [ ] Test the check logic without a graphical session
+- [ ] Run the check on a timer inside the user's session, as D8 defines
+- [ ] Test the check logic with the fake `slackpkg`, without a graphical session
 
-Exit criteria: over two weeks of use the reported state matched the real state
-in every check, including at least one failed check that was reported as failed.
+Exit criteria: each of these was produced on the test machine, reported with the
+right state, and recorded in `docs/verified-facts.md`: no updates; real updates,
+with exactly one notification; an unreachable mirror; a lock held by another
+process; an outdated `slackpkg.conf`.
 
-## Milestone 3 - Tray icon
-
-Goal: show the state from Milestone 2 as an icon. The icon only displays; it
-holds no check logic.
-
-- [ ] Test a minimal libappindicator icon on Cinnamon with indicators off and
-      on, and record the result in the support matrix
-- [ ] Test the same icon on KDE Plasma and on Xfce when those machines exist
-- [ ] Settle open decision D11
-- [ ] Implement the tray program in C: read the status file, show one icon per
-      overall state, with a status line as the first menu entry
-- [ ] Add menu entries for "Check now" and for showing the status
-- [ ] Enforce a single instance per user
-- [ ] Define and implement the behaviour when no tray host exists
-- [ ] Add the XDG autostart entry, as chosen in D11
-- [ ] Add the icon set
-
-Exit criteria: the icon showed the right state for two weeks on each
-configuration that is marked tested for the tray.
-
-## Milestone 4 - slackpkg cycle in a terminal
+## Milestone 3 - slackpkg cycle in a terminal
 
 Goal: run `slackpkg update`, `install-new`, `upgrade-all` and `clean-system` in
 order, in a terminal, with guards. slackpkg keeps its own dialogs. This is the
 first milestone that runs as root.
 
-- [ ] Settle open decisions D12 to D19
-- [ ] Build the test seam: every external command resolved through one table, a
-      fake `slackpkg` with programmable exit codes, and a test mode that is
-      ignored when running as root from the environment
+- [ ] Author: write down the clone and restore procedure in `BUILD.md`
+- [ ] Settle D12 to D16, D18, D19, D26 and D27
+- [ ] Build the gate for the root rule: read the configuration (Slackware
+      release, bootloader, slackpkg variant), compare it with the table shipped
+      with the tool, and refuse to run commands as root when no row matches
+- [ ] Build the test seam: every external command resolved through one table,
+      and a test mode that a root run never takes from its environment. Cycle
+      tests run as root only in a separate root directory or on a clone.
 - [x] Test whether slackpkg can run against a local mirror of dummy packages in
       a separate root (it can; see `prototype/make-slackpkg-fixture.sh`)
 - [ ] Turn that fixture into the cycle tests: more packages, a `.new` file, a
-      fake kernel package, a slackpkg self-upgrade and a third-party tag
+      fake kernel package, a slackpkg self-upgrade, a tagged package and a
+      former stock package
 - [ ] Implement the privilege model chosen in D12: an unprivileged front end and
       one root phase with a fixed command set, its own `PATH`, and a root-owned
       configuration that is parsed and never sourced
@@ -183,159 +217,202 @@ first milestone that runs as root.
 - [ ] Record the installed package list and the slackpkg configuration files
       before the run
 - [ ] Show the new ChangeLog entries after `slackpkg update` and ask to continue
-- [ ] Handle each slackpkg exit code from the verified table, including
-      "nothing to do" and "slackpkg upgraded itself, run again"
+- [ ] Handle each slackpkg exit code listed in facts 13 to 15, including
+      "nothing to do" (20) and "slackpkg upgraded itself, run again" (50)
 - [ ] Guard `clean-system` at the point of use: get the removal candidates
-      without acting (`-dialog=off -batch=on -default_answer=n`, checked on the
-      clone), and skip the step if any candidate is not a stock package, naming
-      the missing blacklist line
+      without acting (`-dialog=off -batch=on -default_answer=n`, fact 18b), and
+      run the step only if every candidate is former stock. Otherwise skip it,
+      name the candidates that are not, and name the blacklist line that would
+      cover them.
 - [ ] Compare the slackpkg configuration files after `.new` handling with the
       copy from the start, and report lost blacklist lines
 - [ ] Detect a kernel change from the package database before and after
-- [ ] Implement the bootloader step chosen in D14: a stored setting asked once;
-      for GRUB, check that `grub.cfg` names the new kernel (stock Slackware
-      already runs `update-grub` after a kernel upgrade) and run `update-grub`
-      with confirmation only if the check fails; for lilo and elilo, a blocking
-      acknowledgement that shows the exact command
-- [ ] Evaluate the kernel change and the bootloader step even when an earlier
+- [ ] After a kernel change with GRUB, check that `grub.cfg` names the new
+      kernel and that its module directory exists
+- [ ] Run `update-grub`, with confirmation, only if that check fails. Stock
+      -current already runs it from the kernel package when `AUTO_UPDATE_GRUB`
+      is true (facts 38 to 40, read from the scripts and not yet observed).
+- [ ] Evaluate the kernel change and the bootloader check even when an earlier
       step failed
 - [ ] Keep the run alive when the terminal or the session closes, as chosen in
       D15, and support running from a plain console without a graphical session
-- [ ] Write a lock and the "run in progress" and "run incomplete at step X"
-      states to the status file
-- [ ] Refuse the automated cycle when the installed release and the mirror
-      target disagree or have changed since the last run
-- [ ] Apply the defaults for -current or stable chosen in D16
-- [ ] Run the breakage check from Milestone 1 before and after the upgrade and
-      report only the difference
-- [ ] Write a journal for each run: step, command, exit code, duration, packages
-      changed
+- [ ] Write the lock and the states "run in progress" and "run incomplete at
+      step X" as D27 defines
+- [ ] Refuse the cycle when the installed release and the mirror target disagree
+      or have changed since the last run
+- [ ] Run the breakage check from Milestone 1 before and after the upgrade, as
+      the invoking user, and report only the difference
+- [ ] Write a run journal for each run: step, command, exit code, duration,
+      packages changed
 - [ ] End each run with a summary: each step done, skipped (with reason) or
-      failed; leftover `.new` files; next action; journal path
-- [ ] Add the "Update" entry to the tray menu, launching a terminal as chosen in
-      D17
+      failed; leftover `.new` files; next action; run journal path
 - [ ] Make the script safe against being replaced while it runs
-- [ ] Document every command the tool runs as root in `README.md`
+- [ ] Document in `README.md` every command the tool runs as root and every
+      action it asks confirmation for
 
-Exit criteria: ten complete cycles on the test machine, which together include a
-kernel upgrade, a `.new` prompt, a slackpkg self-upgrade, a failed step and a
-cancelled run, each ending in the expected state; the `clean-system` guard was
-shown to refuse on a clone with a third-party tag missing from the blacklist.
+Exit criteria: each guard gets its own criterion; the full list is written when
+the decisions above are settled. It includes at least these. Ten runs, recorded
+in run journals, that together include a kernel upgrade, a `.new` prompt, a
+slackpkg self-upgrade, a failed step and a cancelled run, each ending in the
+expected state. On a clone, the `clean-system` guard refused a run with a tagged
+candidate, and allowed a run whose only candidate was former stock. On a clone
+or in a separate root, the gate refused a configuration that is not in the
+table.
+
+## Milestone 4 - Tray icon
+
+Goal: show the state from Milestone 2 as an icon, and start the cycle of
+Milestone 3 from its menu. The icon only displays; it holds no check logic.
+
+- [ ] Settle D11 and D17
+- [ ] Name the source files and add the C build and C test rules to the
+      `Makefile`
+- [ ] Test a minimal libappindicator icon on Cinnamon with its indicator support
+      off and on, and record the result in `docs/verified-facts.md`
+- [ ] Test the same icon on KDE Plasma and on Xfce when those machines exist
+- [ ] Implement the tray program in C: read the status file, show one icon per
+      state, with a status line as the first menu entry
+- [ ] Add menu entries for "Check now", for showing the status, and for
+      "Update", which opens a terminal that runs the cycle
+- [ ] Enforce a single instance per user
+- [ ] Define and implement the behaviour when the desktop shows no tray
+- [ ] Add the XDG autostart entry, as chosen in D11
+- [ ] Add the icon set
+
+Exit criteria: on each desktop listed in the support matrix for this milestone,
+the icon showed each state of Milestone 2 at least once, and "Update" started
+the cycle.
 
 ## Milestone 5 - Flatpak updates
 
-- [ ] Settle open decision D20
+Goal: update flatpak applications at the end of the cycle, and include flatpak
+in the update check.
+
+- [ ] Settle D20
+- [ ] Measure how flatpak reports pending updates without root, and add flatpak
+      to the update check when it is installed
 - [ ] Update the system installation
 - [ ] Update each user installation as that user, not as root
 - [ ] Add the step to the cycle, after the slackpkg steps
-- [ ] Record the result in the journal and the summary
+- [ ] Record the result in the run journal and the summary
 
-Exit criteria: five cycles with real flatpak updates, with system and user
+Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.
 
 ## Milestone 6 - SBo upgrades
 
-- [ ] Settle open decisions D21 and D22
+Goal: upgrade installed SlackBuilds.org packages through sbopkg, and include SBo
+in the update check.
+
+- [ ] Settle D21 and D22
 - [ ] Check that the sbopkg repository branch matches the system
-- [ ] Obtain the list of installed SBo packages with a newer version available
-- [ ] Skip, and report as a conflict, any package that is installed from another
-      source or that another source also ships
+- [ ] Obtain the list of installed packages with the `_SBo` tag that have a
+      newer version available. Packages with any other tag are left alone.
 - [ ] Upgrade one package per sbopkg invocation, so a failure maps to a package
-- [ ] Report packages whose sources need a manual download instead of failing
-- [ ] Record each build result in the journal and the summary
+- [ ] Report packages whose source archives need a manual download instead of
+      failing
+- [ ] Record each build result in the run journal and the summary
 
-Exit criteria: five cycles with real SBo upgrades, including one failed build
-that was reported with the package name and left the rest of the run intact.
+Exit criteria: five runs with real SBo upgrades, including one failed build that
+was reported with the package name and left the rest of the run intact.
 
-## Milestone 7 - Rebuild offers for broken packages
+## Milestone 7 - Rebuild advice for broken packages
 
-- [ ] Settle open decision D23
-- [ ] After the cycle, offer to rebuild each SBo package the breakage check
-      reports, with the choices now, later and never
-- [ ] Show an estimate or a warning of the build time before starting
-- [ ] Keep a "rebuild pending" state and show it until it is resolved
-- [ ] Run the breakage check again after the rebuilds and report what remains
+Goal: when the breakage check reports a broken SBo package, tell the user the
+exact command that rebuilds it.
 
-Exit criteria: one real breakage, or one replayed on a clone, repaired through
-the offer; one declined offer that stayed visible as pending.
+- [ ] Settle D23
+- [ ] After the cycle, list each broken package with the `_SBo` tag and the
+      command that rebuilds it
+- [ ] Run the breakage check again when the user asks, and report what remains
+- [ ] Add an offer to run the rebuild only if the breakage journal shows
+      repeated breakage
+
+Exit criteria: one real breakage, or one made on a clone as in Milestone 1c,
+listed with a command that repaired it when the user ran it.
 
 ## Milestone 8 - Cinnamon SlackBuilds (csb)
 
-This milestone is not part of the first public version.
+Goal: tell the user when csb has newer packages or when installed csb packages
+are broken, and rebuild Cinnamon on request.
 
-- [ ] Settle open decision D24
+- [ ] Settle D24
 - [ ] Keep a root-owned checkout of the csb repository in a fixed location, and
       record the commit that was last built
 - [ ] Detect upstream changes by comparing package versions and build numbers,
       not commits
 - [ ] Show the upstream changes and ask for confirmation before building
 - [ ] Offer a rebuild when the breakage check reports csb packages
-- [ ] Report a package that exists in both SBo and csb with different versions
-      as a conflict, without changing it
+- [ ] Report a conflict, without changing anything: a package installed with one
+      tag that another source ships at a different version
 
 Exit criteria: one upstream csb update and one breakage-driven rebuild completed
-through the tool on the test machine, from a console outside the Cinnamon
-session.
+through the tool on the test machine, from a text console. A rebuild replaces
+the desktop, so it cannot run from a terminal inside that desktop.
 
 ## Publication
 
-The first public version can be made once Milestone 4 has met its exit criteria.
-Later milestones are added to the published version one at a time.
+The first public version contains Milestones 1, 2 and 3. It has no tray icon.
+Milestones 4 to 8 are added to later versions one at a time.
 
-- [ ] Check that the name `slack-update` is free on SlackBuilds.org and in stock
-      Slackware
+- [x] Check that the name `slack-update` is free on SlackBuilds.org and in stock
+      Slackware (fact 54)
+- [x] Read the SlackBuilds.org rules on the Slackware version that submissions
+      target (fact 55: the latest stable release; -current is not supported)
 - [ ] Choose the version scheme (0.x until all milestones are published)
 - [ ] Fill the support matrix with dated results
-- [ ] Complete `README.md`: support matrix, what the tool guarantees and what it
-      does not, uninstall, troubleshooting
+- [ ] Complete `README.md`: support matrix, glossary, what the tool guarantees
+      and what it does not, uninstall, troubleshooting
 - [ ] Write the man page
-- [ ] Write the SlackBuild, `slack-desc` and `.info` files
 - [ ] Write the release procedure and a changelog
-- [ ] Add a remote and push to GitHub (author's decision and action)
+- [ ] Author: add a remote and push to GitHub
+- [ ] Test Milestones 1 to 3 on Slackware 16.0. This needs the 16.0 release and
+      a second machine, and it comes before the SlackBuilds.org submission.
+- [ ] Read the SlackBuilds.org rule on network access during a build
+- [ ] Write the SlackBuild, `slack-desc` and `.info` files
 - [ ] Submit to SlackBuilds.org
 
 ## Support matrix
 
-A configuration is "tested" only after a milestone met its exit criteria on it.
-No configuration is tested yet. The first target is the author's machine.
+The table has one row per configuration. The last column lists the milestones
+tested there. A configuration that matches no row is untested: the tool refuses
+to run commands as root on it.
 
-| Slackware | Desktop | Bootloader | slackpkg | Status |
+| Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | Cinnamon (X11) | GRUB (EFI) | plain | first target, not tested yet |
-| 16.0 | any | any | any | not tested, advisory only |
-| any | KDE Plasma | any | any | not tested, advisory only |
-| any | Xfce | any | any | not tested, advisory only |
-| any | any | lilo or elilo | any | not tested, advisory only |
-| any | any | any | slackpkg+ | not tested, advisory only |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | none yet (Milestone 1 is under test) |
+
+The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
+matters only for Milestone 4. Planned rows, not started: Slackware 16.0; KDE
+Plasma; Xfce; slackpkg+.
 
 ## Open decisions
 
-Each decision is settled before the milestone that needs it. The numbers in
-brackets are the question numbers in the concept brief.
+The author settles each decision before the first task that depends on it. A
+settled decision moves to the decision log.
 
 | # | Needed by | Decision |
 | --- | --- | --- |
-| D4 | M1 | Does the checker stay an `ldd` script or become a C helper? [5] |
-| D5 | M1 | Which checks are in scope beyond missing libraries and interpreter directories: typelibs, Python imports, kernel modules? [29] |
-| D6 | M1 | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries third-party files need? [3] |
-| D7 | M2 | Source of the stock check: `slackpkg check-updates` or a direct ChangeLog fetch [9] |
-| D8 | M2 | Check interval, start delay, retry and notification policy; one default or one each for -current and stable [13] |
-| D9 | M2 | Location and format of configuration, state and logs [12] |
-| D10 | M2 | How the timer runs before the tray exists |
-| D11 | M3 | Tray backend, behaviour with no tray host, autostart system-wide or per user [10] |
-| D12 | M4 | How root is obtained: once or per step; order of sudo, `su` and `pkexec` [16] |
-| D13 | M4 | The pre-flight list, with block, warn or info per item [20] |
-| D14 | M4 | Bootloader setting, kernel-change rule, initrd policy, handling of an `update-grub` failure [18] |
-| D15 | M4 | How the run survives a closed terminal: `screen` or `tmux`, ignoring hang-up, or a documented risk [19] |
-| D16 | M4 | Rule for telling -current from stable, the defaults for each, and whether `clean-system` is on by default [17, 24] |
-| D17 | M4 | Which terminal emulator is launched and how [26] |
-| D18 | M4 | Exit-code table for each step and for the run [21] |
-| D19 | M4 | Handling of slackpkg+ [24] |
-| D20 | M5 | Flatpak system updates as root or through polkit; whether runtime updates count [27] |
-| D21 | M6 | Data source for SBo updates without root, or SBo checked only inside the cycle [14] |
-| D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files [28] |
-| D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot [30] |
-| D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild [31] |
+| D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
+| D8 | M2 | Check interval, start delay, retry and notification policy, and how the timer runs in the user's session before the tray exists |
+| D9 | M1b for the baseline, M2 for the rest | Location and format of the state files: baseline, status file, logs |
+| D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
+| D12 | M3 | How root is obtained: once or per step, and with which command |
+| D13 | M3 | The pre-flight list, with block, warn or info per item. It includes slackpkg set to answer by itself (`BATCH`, `DEFAULT_ANSWER`). |
+| D14 | M3 | Where the bootloader setting is stored, the kernel-change rule, and what to do when `update-grub` fails |
+| D15 | M3 | How the run survives a closed terminal: `screen`, `tmux`, or ignoring the hang-up signal |
+| D16 | M3 | How the Slackware release is read from the system, and whether `clean-system` is on by default |
+| D17 | M4 | Which terminal emulator the tray launches and how |
+| D18 | M3 | Table of results for each step and for the run: exit code and the output that confirms it |
+| D19 | M3 | Handling of slackpkg+ |
+| D20 | M5 | Flatpak system updates as root or through polkit; whether runtime updates count |
+| D21 | M6 | Data source for SBo updates without root, or SBo checked only inside the cycle |
+| D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files |
+| D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot |
+| D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild |
+| D25 | M1b | Contract of the breakage check: command name, output format, exit codes, and what the baseline changes |
+| D26 | M3 | The exact evidence that makes a package former stock: which ChangeLog record, and what happens when the record is missing |
+| D27 | M3 | Contract between the unprivileged check and the root cycle: who writes which state file, and the tool's own lock |
 
 ## Decision log
 
@@ -346,12 +423,25 @@ brackets are the question numbers in the concept brief.
 | 2026-11-10 | slackpkg keeps its own dialogs; the tool has no window of its own. |
 | 2026-11-10 | Rebuilds are offered and never forced. |
 | 2026-11-10 | The read-only breakage check is built first; the first version has no tray icon. |
-| 2026-11-10 | The tool acts only on tested configurations and is advisory elsewhere. |
+| 2026-11-10 | The tool acts only on tested configurations and is advisory elsewhere. Replaced on 2026-11-11: it refuses instead. |
 | 2026-11-10 | csb is the last milestone and is not in the first public version. |
-| 2026-11-10 | The tool never downgrades a package and never changes its source automatically. This replaces the earlier "csb wins" rule. |
-| 2026-11-10 | The breakage check has no Perl directory rule: Perl's module directory carries no version, so the rule could never match. |
+| 2026-11-10 | The tool never downgrades a package and never changes its source automatically. This replaces an earlier rule that csb won over SBo for a package both ship. |
+| 2026-11-10 | The breakage check does not look at Perl module directories: they carry no version, so a version change cannot be seen there. |
 | 2026-11-10 | The update check reads slackpkg's output, not only its exit code: a failed check also exits 0. |
 | 2026-11-10 | D1: "stock packages only" applies to building and running. Developer tools such as shellcheck are used when installed and skipped when not. |
 | 2026-11-10 | D2: the build system is a plain `Makefile`. Sources are in `src/`, tests in `tests/`, and the default prefix is `/usr`. |
 | 2026-11-10 | D3: `make check` runs a shell test runner written for this project. C test programs are added with the first C source. |
 | 2026-11-10 | A wrong command line exits 64, so it cannot be confused with the low exit codes that commands use for their results. |
+| 2026-11-11 | The roadmap went through a five-stage review and was revised. The entries below record what changed. |
+| 2026-11-11 | The tray icon moves after the slackpkg cycle. The cycle is now Milestone 3 and the tray is Milestone 4. |
+| 2026-11-11 | On a configuration where a milestone is not tested, the tool refuses to run commands as root and says why. It does not print the command for the user to run. |
+| 2026-11-11 | The breakage command (1b) is built now and does not wait for the five real upgrades, which become an exit criterion. |
+| 2026-11-11 | D4: the breakage check stays a Bash script that calls `ldd`. No C helper. |
+| 2026-11-11 | D5: the check covers missing libraries and Python directories. Another kind of check is added only after a real breakage of that kind was missed. |
+| 2026-11-11 | D7: the stock update check uses `slackpkg check-updates`. |
+| 2026-11-11 | D10 is merged into D8. |
+| 2026-11-11 | Packages are classed as stock, former stock or third-party. The `clean-system` guard allows only former stock candidates. |
+| 2026-11-11 | "Tested" is recorded per milestone and per configuration. A published version lists only the configurations where its milestones are tested. |
+| 2026-11-11 | Milestone 2 covers stock updates only. Flatpak and SBo join the update check in Milestones 5 and 6. The configuration file and the diagnostic command are dropped from it. |
+| 2026-11-11 | Milestone 6 acts only on packages with the `_SBo` tag. Milestone 7 gives the rebuild command and does not run it. |
+| 2026-11-11 | The first public version contains Milestones 1 to 3. The SlackBuilds.org submission waits for a test on Slackware 16.0, because SlackBuilds.org does not support -current. |
