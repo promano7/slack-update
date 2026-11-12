@@ -881,6 +881,7 @@ update_config() {
 	UPD_SLEEP=${SLACK_UPDATE_SLEEP:-sleep}
 	UPD_LOCK_DIR=${SLACK_UPDATE_LOCK_DIR:-/var/lock}
 	UPD_TIMEOUT=${SLACK_UPDATE_TIMEOUT:-120}
+	UPD_WATCH_LOCK_WAIT=${SLACK_UPDATE_WATCH_LOCK_WAIT:-450}
 }
 
 # update_now - print the current time in seconds since the epoch.
@@ -1270,7 +1271,9 @@ watch_main() {
 		printf '%s: cannot open the lock %s/watch.lock\n' "${PROGRAM_NAME}" "${dir}" >&2
 		exit "${EXIT_FAILED}"
 	fi
-	if ! flock -n 8; then
+	# The watch of a session that has just ended can hold the lock until its
+	# next wake, or until its check ends: wait for one wake and one check.
+	if ! flock -w "${UPD_WATCH_LOCK_WAIT}" 8; then
 		printf '%s: another watch is already running\n' "${PROGRAM_NAME}" >&2
 		exit 0
 	fi

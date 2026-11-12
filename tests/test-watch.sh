@@ -117,18 +117,43 @@ assert_equal "no bus: exit 2" 2 "${STATUS}"
 assert_contains "no bus: says why" "session bus" "${ERR}"
 assert_equal "no bus: no check" "" "$(check_times)"
 
-# Another watch holds the lock.
+# Another watch holds the lock for longer than the wait.
 update_fixture_new
 slackpkg_no_updates
 printf '5\n' >"${FAKE_BUS_ANSWERS}"
 mkdir -p -m 700 "${XDG_STATE_HOME}/slack-update"
 exec 8>"${XDG_STATE_HOME}/slack-update/watch.lock"
 flock 8
-run_update watch
+SLACK_UPDATE_WATCH_LOCK_WAIT=1 run_update watch
 exec 8>&-
 assert_equal "lock held: exit 0" 0 "${STATUS}"
 assert_contains "lock held: note" "another watch is already running" "${ERR}"
 assert_equal "lock held: no check" "" "$(check_times)"
+
+# The watch of the last session lets the lock go within the wait (a quick
+# new login): the new watch takes it and runs.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+mkdir -p -m 700 "${XDG_STATE_HOME}/slack-update"
+(
+	exec 8>"${XDG_STATE_HOME}/slack-update/watch.lock"
+	flock 8
+	: >"${FIXTURE}/held"
+	sleep 1
+) &
+holder=$!
+tries=0
+while [ ! -e "${FIXTURE}/held" ] && [ "${tries}" -lt 100 ]; do
+	sleep 0.1
+	tries=$((tries + 1))
+done
+SLACK_UPDATE_WATCH_LOCK_WAIT=5 run_update watch
+wait "${holder}"
+assert_equal "lock released: exit 0" 0 "${STATUS}"
+assert_equal "lock released: no note" "" "${ERR}"
+assert_equal "lock released: check at 120" "120 " "$(check_times)"
 
 # SIGTERM ends it with 0.
 update_fixture_new
