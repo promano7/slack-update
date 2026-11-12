@@ -164,6 +164,11 @@ Any argument is a usage error (exit 64). The command refuses to run as root
   SIGTERM and SIGHUP.
 - Then it reads the status file and runs the same code as `check` when the
   check is due.
+- It keeps in memory the time it last started a check, and never starts one
+  sooner than 900 seconds (15 minutes) after it, whatever the status file says.
+  A status file that cannot be written stays due, and this keeps such a watch
+  from running `slackpkg` on every wake. When the clock goes back, the 900
+  seconds count from the new time.
 
 ### When a check is due
 

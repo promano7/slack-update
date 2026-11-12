@@ -1214,6 +1214,9 @@ update_bus_alive() {
 	fi
 }
 
+# The shortest time, in seconds, between two checks started by one watch.
+readonly WATCH_MIN_GAP=900
+
 # watch_pause SECONDS - sleep in the background and wait for it, so that a
 # signal ends the pause at once.
 WATCH_SLEEP_PID=""
@@ -1270,10 +1273,21 @@ watch_main() {
 
 	trap watch_stop TERM HUP
 	watch_pause 120
+	# The time this watch last started a check. A check that could not
+	# store its result leaves the status file due, so this, not the file,
+	# keeps the checks at least WATCH_MIN_GAP seconds apart.
+	local now last=""
 	while :; do
 		update_bus_alive || exit 0
+		now=$(update_now)
+		# The clock went back: count the gap from the new time.
+		if [ -n "${last}" ] && [ "${now}" -lt "${last}" ]; then
+			last=${now}
+		fi
 		# A failed check never ends the loop.
-		if update_due "$(update_now)"; then
+		if { [ -z "${last}" ] || [ "${now}" -ge $((last + WATCH_MIN_GAP)) ]; } &&
+			update_due "${now}"; then
+			last=${now}
 			update_check_once || true
 		fi
 		watch_pause 300

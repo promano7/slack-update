@@ -90,6 +90,24 @@ run_update watch
 assert_equal "damaged status: exit 0" 0 "${STATUS}"
 assert_equal "damaged status: checked at 120" "120 " "$(check_times)"
 
+# A status that cannot be written keeps every check due; watch still waits
+# 900 s between the checks it starts, and nothing is notified.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_updates
+status_seed checked=$((T0 - 25200)) notified=none
+: >"${XDG_STATE_HOME}/slack-update/check.lock"
+: >"${XDG_STATE_HOME}/slack-update/watch.lock"
+chmod 500 "${XDG_STATE_HOME}/slack-update"
+printf '13\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+chmod 700 "${XDG_STATE_HOME}/slack-update"
+assert_equal "unwritable status: exit 0" 0 "${STATUS}"
+assert_equal "unwritable status: checks 900 s apart" "120 1020 1920 2820 " \
+	"$(check_times)"
+assert_equal "unwritable status: no notification" 0 \
+	"$(wc -l <"${FAKE_NOTIFY_LOG}" | tr -d ' ')"
+
 # No bus at start.
 update_fixture_new
 slackpkg_no_updates
