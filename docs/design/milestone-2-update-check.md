@@ -73,7 +73,8 @@ manual check and the check of `watch` never run `slackpkg` at the same time.
 Two concurrent runs of `check-updates` by the same user would otherwise see
 each other's slackpkg lock and report a false "slackpkg is running".
 
-It then runs `LC_ALL=C slackpkg check-updates` under `timeout 120`, and
+It then runs `LC_ALL=C /usr/sbin/slackpkg check-updates` (by its full path,
+because `/usr/sbin` is not in a normal user's `PATH`) under `timeout 120`, and
 classifies the exit code and the output (standard output and standard error
 together):
 
@@ -297,7 +298,7 @@ users do not need them.
 
 | Variable | Replaces | Default |
 | --- | --- | --- |
-| `SLACK_UPDATE_SLACKPKG` | slackpkg | `slackpkg` |
+| `SLACK_UPDATE_SLACKPKG` | slackpkg | `/usr/sbin/slackpkg` |
 | `SLACK_UPDATE_NOTIFY` | notify-send | `notify-send` |
 | `SLACK_UPDATE_BUS_PROBE` | the session bus question | the `dbus-send` call above |
 | `SLACK_UPDATE_CLOCK` | the current time | `date +%s` |

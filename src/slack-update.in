@@ -741,13 +741,15 @@ update_status_read() {
 			;;
 		*) damaged=1 ;;
 		esac
-		[[ "${kv[checked]}" =~ ^[0-9]+$ ]] || damaged=1
-		[[ "${kv[succeeded]}" =~ ^[0-9]+$ ]] || damaged=1
-		[[ "${kv[failures]}" =~ ^[0-9]+$ ]] || damaged=1
+		# No leading zero (bash would read it as octal) and no overflow.
+		local num='^(0|[1-9][0-9]{0,17})$'
+		[[ "${kv[checked]}" =~ ${num} ]] || damaged=1
+		[[ "${kv[succeeded]}" =~ ${num} ]] || damaged=1
+		[[ "${kv[failures]}" =~ ${num} ]] || damaged=1
 		if [ "${kv[failures]}" = "0" ]; then
 			[ -z "${kv[failing_since]}" ] || damaged=1
 		else
-			[[ "${kv[failing_since]}" =~ ^[0-9]+$ ]] || damaged=1
+			[[ "${kv[failing_since]}" =~ ${num} ]] || damaged=1
 		fi
 		case "${kv[notified]}" in
 		none | updates-available | check-failed) ;;
@@ -869,7 +871,7 @@ status_main() {
 # path, run without extra words. An empty UPD_CLOCK or UPD_BUS_PROBE means the
 # built-in call.
 update_config() {
-	UPD_SLACKPKG=${SLACK_UPDATE_SLACKPKG:-slackpkg}
+	UPD_SLACKPKG=${SLACK_UPDATE_SLACKPKG:-/usr/sbin/slackpkg}
 	UPD_NOTIFY=${SLACK_UPDATE_NOTIFY:-notify-send}
 	UPD_BUS_PROBE=${SLACK_UPDATE_BUS_PROBE:-}
 	UPD_CLOCK=${SLACK_UPDATE_CLOCK:-}
@@ -938,9 +940,9 @@ update_classify() {
 	# Standard output and error together, in the C locale: the messages are
 	# matched as English text. Descriptor 9 is the check lock; slackpkg must
 	# not inherit it.
-	out=$(LC_ALL=C timeout "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates 2>&1 9>&-)
+	out=$(LC_ALL=C timeout -k 10 "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates 2>&1 9>&-)
 	code=$?
-	if [ "${code}" -eq 124 ]; then
+	if [ "${code}" -eq 124 ] || [ "${code}" -eq 137 ]; then
 		CK_REASON=timeout
 		return 0
 	fi
@@ -1007,7 +1009,7 @@ update_status_write() {
 		"${UPDATE_STATUS_FORMAT}" "${ST_STATE}" "${ST_REASON}" "${ST_DETAIL}" \
 		"${ST_CHECKED}" "${ST_SUCCEEDED}" "${ST_FAILURES}" \
 		"${ST_FAILING_SINCE}" "${ST_NOTIFIED}"
-	if ! printf '%s' "${content}" >"${tmp}" 2>/dev/null ||
+	if ! { printf '%s' "${content}" >"${tmp}"; } 2>/dev/null ||
 		! mv -f "${tmp}" "${file}" 2>/dev/null; then
 		rm -f "${tmp}"
 		return 1

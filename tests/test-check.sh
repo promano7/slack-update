@@ -207,14 +207,52 @@ assert_contains "damaged status warns" "damaged" "${ERR}"
 
 update_fixture_new
 slackpkg_no_updates
+run_update check
 status_seed state=updates-available
+before=$(cat "${XDG_STATE_HOME}/slack-update/status")
 chmod 500 "${XDG_STATE_HOME}/slack-update"
 run_update check
 chmod 700 "${XDG_STATE_HOME}/slack-update"
 assert_equal "read-only state directory exits 2" 2 "${STATUS}"
 assert_contains "message names the directory" "${XDG_STATE_HOME}/slack-update" "${ERR}"
 assert_contains "message says it cannot save" "cannot save the check result" "${ERR}"
-assert_equal "old status unchanged" "updates-available" "$(status_get state)"
+assert_equal "old status unchanged" "${before}" "$(cat "${XDG_STATE_HOME}/slack-update/status")"
+if ls "${XDG_STATE_HOME}/slack-update" | grep -q 'status.tmp'; then
+	fail "no status temporary file is left" "$(ls "${XDG_STATE_HOME}/slack-update")"
+else
+	pass "no status temporary file is left"
+fi
+assert_equal "every stderr line is prefixed" "" "$(printf '%s\n' "${ERR}" | grep -v '^slack-update: ')"
+
+update_fixture_new
+slackpkg_unreachable
+status_seed failures=08 failing_since=1794484000
+run_update check
+assert_equal "leading-zero counter does not crash the check" 2 "${STATUS}"
+assert_equal "counter starts over" 1 "$(status_get failures)"
+assert_equal "state stored" "check-failed" "$(status_get state)"
+
+# The default slackpkg is /usr/sbin/slackpkg, never one found in PATH.
+update_fixture_new
+mkdir "${FIXTURE}/bin"
+printf '#!/bin/sh\necho called >>"%s/path-slackpkg"\n' "${FIXTURE}" >"${FIXTURE}/bin/slackpkg"
+printf '#!/bin/sh\necho "$*" >>"%s/timeout.log"\nexit 0\n' "${FIXTURE}" >"${FIXTURE}/bin/timeout"
+chmod +x "${FIXTURE}/bin/slackpkg" "${FIXTURE}/bin/timeout"
+(
+	unset SLACK_UPDATE_SLACKPKG
+	PATH="${FIXTURE}/bin:${PATH}" run_update check
+)
+if [ -e "${FIXTURE}/path-slackpkg" ]; then
+	fail "slackpkg from PATH is not used" "it was called"
+else
+	pass "slackpkg from PATH is not used"
+fi
+if [ -e "${FIXTURE}/timeout.log" ]; then
+	assert_contains "the default is /usr/sbin/slackpkg" "/usr/sbin/slackpkg check-updates" \
+		"$(cat "${FIXTURE}/timeout.log")"
+else
+	pass "the default is /usr/sbin/slackpkg (absent here, so not run)"
+fi
 
 update_fixture_new
 run_update check extra

@@ -77,6 +77,14 @@ status_seed state=no-new-updates reason=timeout
 run_update status
 assert_equal "reason with a success state is damaged" 3 "${STATUS}"
 
+status_seed failures=08
+run_update status
+assert_equal "leading-zero counter is damaged" 3 "${STATUS}"
+assert_contains "leading-zero counter says damaged" "damaged" "${OUT}"
+status_seed checked=12345678901234567890
+run_update status
+assert_equal "20-digit time is damaged" 3 "${STATUS}"
+
 status_seed colour=red
 run_update status
 assert_equal "unknown key is ignored" 0 "${STATUS}"
