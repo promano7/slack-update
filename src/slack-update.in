@@ -999,6 +999,41 @@ update_apply() {
 	fi
 }
 
+# update_notify_rule NOW - send at most one desktop notification for a change
+# of state and update ST_NOTIFIED. A failing notification program leaves
+# ST_NOTIFIED alone, so the next check tries again.
+update_notify_rule() {
+	local now=$1 summary="" body="" new="" err
+	case "${ST_STATE}" in
+	updates-available)
+		if [ "${ST_NOTIFIED}" != updates-available ]; then
+			summary="Slackware updates available"
+			body="There are new ChangeLog entries since the last slackpkg update."
+			new=updates-available
+		fi
+		;;
+	check-failed)
+		if [ "${ST_NOTIFIED}" != check-failed ] && [ -n "${ST_FAILING_SINCE}" ] &&
+			[ $((now - ST_FAILING_SINCE)) -ge 86400 ]; then
+			summary="Slackware update check failing"
+			body="Failing since $(update_date "${ST_FAILING_SINCE}"): $(update_reason_text "${ST_REASON}" "${ST_DETAIL}")."
+			new=check-failed
+		fi
+		;;
+	no-new-updates)
+		ST_NOTIFIED=none
+		;;
+	esac
+	[ -n "${new}" ] || return 0
+	if err=$("${UPD_NOTIFY}" --app-name=slack-update "${summary}" "${body}" 2>&1 >/dev/null); then
+		ST_NOTIFIED=${new}
+	else
+		err=${err//$'\n'/ }
+		update_warn "cannot send the notification${err:+: ${err}}"
+	fi
+	return 0
+}
+
 # update_status_write FILE - write the status file through a temporary file
 # and a rename. Returns 1, with the old file untouched and no temporary
 # file left, when any step fails.
@@ -1073,7 +1108,7 @@ update_check_once() {
 	update_classify
 	now=$(update_now)
 	update_apply "${now}"
-	# Task 5 applies the notification rule here.
+	update_notify_rule "${now}"
 	update_status_write "${dir}/status" || saved=1
 	update_log_append "${now}"
 	exec 9>&-

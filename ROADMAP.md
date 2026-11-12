@@ -184,7 +184,7 @@ Goal: without root, know whether stock updates exist and tell the user once.
       "check failed: slackpkg is running" when another process holds it (facts 4
       and 9 to 11)
 - [x] Implement a status command that prints the state
-- [ ] Send one desktop notification per change of state, not one per check
+- [x] Send one desktop notification per change of state, not one per check
 - [ ] Run the check on a timer inside the user's session, as D8 defines
 - [ ] Test the check logic with the fake `slackpkg`, without a graphical session
 

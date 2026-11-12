@@ -1,0 +1,121 @@
+#!/bin/bash
+#
+#
+# Tests for the notification rule of "slack-update check".
+#
+# Copyright (C) 2026 promano7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+
+
+set -u
+
+tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=tests/lib.sh
+. "${tests_dir}/lib.sh"
+# shellcheck source=tests/update-fixture.sh
+. "${tests_dir}/update-fixture.sh"
+
+: "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
+
+notes() {
+	# Print how many notifications were sent so far.
+	if [ -f "${FAKE_NOTIFY_LOG}" ]; then
+		wc -l <"${FAKE_NOTIFY_LOG}" | tr -d ' '
+	else
+		printf '0\n'
+	fi
+}
+
+# The same state twice, and a new login in between, notify once.
+update_fixture_new
+slackpkg_updates
+run_update check
+assert_equal "updates: first check notifies" 1 "$(notes)"
+assert_equal "updates: text" \
+	"--app-name=slack-update|Slackware updates available|There are new ChangeLog entries since the last slackpkg update." \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "updates: notified" updates-available "$(status_get notified)"
+run_update check
+assert_equal "updates twice: still one" 1 "$(notes)"
+run_update check
+assert_equal "a new login changes nothing" 1 "$(notes)"
+assert_equal "stderr stays empty" "" "${ERR}"
+
+# A failure in between does not repeat it.
+update_fixture_new
+slackpkg_updates
+run_update check
+slackpkg_unreachable
+run_update check
+assert_equal "short failure keeps notified" updates-available "$(status_get notified)"
+slackpkg_updates
+run_update check
+assert_equal "updates, failure, updates: one" 1 "$(notes)"
+
+# No new updates in between resets it.
+update_fixture_new
+slackpkg_updates
+run_update check
+slackpkg_no_updates
+run_update check
+assert_equal "no new updates resets notified" none "$(status_get notified)"
+slackpkg_updates
+run_update check
+assert_equal "updates, none, updates: two" 2 "$(notes)"
+
+# A failure notifies after 24 hours, not before.
+update_fixture_new
+now=$(clock_now)
+status_seed state=check-failed reason=mirror-unreachable failures=4 \
+	failing_since=$((now - 82800)) notified=none
+slackpkg_unreachable
+run_update check
+assert_equal "23 hours: no notification" 0 "$(notes)"
+assert_equal "23 hours: notified unchanged" none "$(status_get notified)"
+
+update_fixture_new
+now=$(clock_now)
+status_seed state=check-failed reason=mirror-unreachable failures=4 \
+	failing_since=$((now - 86400)) notified=none
+slackpkg_unreachable
+run_update check
+assert_equal "24 hours: one notification" 1 "$(notes)"
+assert_contains "24 hours: summary" "Slackware update check failing" \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+assert_contains "24 hours: body" \
+	"Failing since $(date -d "@$((now - 86400))" '+%Y-%m-%d %H:%M'): the mirror could not be reached." \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "24 hours: notified" check-failed "$(status_get notified)"
+run_update check
+assert_equal "another failure: still one" 1 "$(notes)"
+
+# A failing notify command warns, keeps the exit code and is retried.
+update_fixture_new
+slackpkg_updates
+FAKE_NOTIFY_STATUS=1 run_update check
+assert_equal "failing notify keeps exit 1" 1 "${STATUS}"
+assert_contains "failing notify warns" "slack-update: warning: " "${ERR}"
+assert_equal "failing notify: notified unchanged" none "$(status_get notified)"
+assert_equal "failing notify: nothing recorded" 0 "$(notes)"
+run_update check
+assert_equal "next check notifies" 1 "$(notes)"
+assert_equal "then notified is set" updates-available "$(status_get notified)"
+
+update_fixture_new
+slackpkg_updates
+SLACK_UPDATE_NOTIFY=/nonexistent run_update check
+assert_equal "missing notify keeps exit 1" 1 "${STATUS}"
+assert_contains "missing notify warns" "slack-update: warning: " "${ERR}"
+assert_equal "missing notify: notified unchanged" none "$(status_get notified)"
+
+finish
