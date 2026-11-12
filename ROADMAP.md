@@ -8,10 +8,11 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-11):** Milestone 0 is closed. Milestone 1 is in progress:
+**Status (2026-11-12):** Milestone 0 is closed. Milestone 1 is in progress:
 parts 1a and 1b are done (the command `slack-update broken` exists), and 1 of
-the 5 real upgrades of part 1c is recorded. Milestones 2 to 8 are not started;
-a few measurements for them were made early and are already ticked.
+the 5 real upgrades of part 1c is recorded. Milestone 2 is started: D8 and D9
+are settled and its design is written. Milestones 3 to 8 are not started; a few
+measurements for them were made early and are already ticked.
 
 ## How to read this file
 
@@ -169,7 +170,8 @@ Goal: without root, know whether stock updates exist and tell the user once.
 - [x] Measure the same with real updates pending (exit 100), with no mirror
       selected (exit 0 with a message) and with the GPG key missing (no change
       in exit code or output)
-- [ ] Settle D8 and D9
+- [x] Settle D8 and D9
+      ([docs/design/milestone-2-update-check.md](docs/design/milestone-2-update-check.md))
 - [ ] Write a fake `slackpkg` with programmable output and exit codes, for the
       tests of this milestone and of Milestone 3
 - [ ] Define the states: unknown, no new updates, updates available, check
@@ -395,8 +397,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D8 | M2 | Check interval, start delay, retry and notification policy, and how the timer runs in the user's session before the tray exists |
-| D9 | M2 | Location and format of the state files: status file, logs. The baseline part is settled (see the decision log). |
 | D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
 | D12 | M3 | How root is obtained: once or per step, and with which command |
 | D13 | M3 | The pre-flight list, with block, warn or info per item. It includes slackpkg set to answer by itself (`BATCH`, `DEFAULT_ANSWER`). |
@@ -448,3 +448,5 @@ settled decision moves to the decision log.
 | 2026-11-11 | D25: the breakage command is `slack-update broken [--tsv]`. It lists every broken third-party package on each run, new or known; exit 0 none, 1 at least one, 2 check not completed, 64 usage. The baseline only marks findings as new or known and never changes the exit code. Full contract in `docs/design/milestone-1b-breakage-command.md`. |
 | 2026-11-11 | D9, baseline part: the baseline lives in `$XDG_STATE_HOME/slack-update/` (default `~/.local/state/slack-update/`) as `broken-last` and `broken-reference`, plain text with a format number. The reference moves only when the installed package list has changed since the last check. |
 | 2026-11-11 | Offering a rebuild stays in Milestones 7 and 8; the breakage command of 1b only reports. |
+| 2026-11-12 | D8: an XDG autostart entry, installed for every user and turned off per user, starts `slack-update watch`, a loop that wakes every 5 minutes, 2 minutes after login. A check is due 6 hours after the last one; after a failure the wait grows 15 min, 30 min, 1 h, 2 h, 4 h, then 6 h. A notification is sent when updates become available, and when the check has been failing for 24 hours; never twice for the same state. Full rules in `docs/design/milestone-2-update-check.md`. |
+| 2026-11-12 | D9, the rest: the status file `status` and the log `check.log` (last 1000 lines) live next to the baseline. `status` is `key=value` lines with a format number, written to a temporary file and renamed, and never sourced. |
