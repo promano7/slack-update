@@ -20,6 +20,7 @@ VERSION = 0.0.1
 PREFIX  = /usr
 BINDIR  = $(PREFIX)/bin
 DESTDIR =
+SYSCONFDIR = /etc
 
 BUILD_DIR = build
 
@@ -61,9 +62,13 @@ lint:
 install: all
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 755 $(BUILD_DIR)/slack-update $(DESTDIR)$(BINDIR)/slack-update
+	install -d $(DESTDIR)$(SYSCONFDIR)/xdg/autostart
+	install -m 644 data/slack-update-watch.desktop \
+		$(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-watch.desktop
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/slack-update
+	rm -f $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-watch.desktop
 
 clean:
 	rm -rf $(BUILD_DIR)

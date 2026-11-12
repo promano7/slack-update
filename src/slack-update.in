@@ -1153,11 +1153,106 @@ check_main() {
 	exit "${result}"
 }
 
-# update_not_implemented COMMAND - the stub of a command that a later task
-# adds.
-update_not_implemented() {
-	printf '%s: %s: not implemented yet\n' "${PROGRAM_NAME}" "$1" >&2
-	exit "${EXIT_USAGE}"
+# update_wait FAILURES - print the seconds to wait after that many
+# consecutive failed checks.
+update_wait() {
+	case "$1" in
+	1) printf '900\n' ;;
+	2) printf '1800\n' ;;
+	3) printf '3600\n' ;;
+	4) printf '7200\n' ;;
+	5) printf '14400\n' ;;
+	*) printf '21600\n' ;;
+	esac
+}
+
+# update_due NOW - succeed when a check is due: the status is not valid,
+# `checked` lies in the future, or the wait since `checked` is over.
+update_due() {
+	local dir
+	dir=$(update_state_dir) || return 0
+	update_status_read "${dir}/status" || return 0
+	[[ "${ST_CHECKED}" =~ ^[0-9]+$ ]] || return 0
+	[ "${ST_CHECKED}" -gt "$1" ] && return 0
+	local failures=${ST_FAILURES}
+	[[ "${failures}" =~ ^[0-9]+$ ]] || failures=0
+	[ "$1" -ge $((ST_CHECKED + $(update_wait "${failures}"))) ]
+}
+
+# update_bus_alive - succeed when the session bus answers.
+update_bus_alive() {
+	if [ -n "${UPD_BUS_PROBE}" ]; then
+		"${UPD_BUS_PROBE}" >/dev/null 2>&1
+	else
+		dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+			/org/freedesktop/DBus org.freedesktop.DBus.GetId >/dev/null 2>&1
+	fi
+}
+
+# watch_pause SECONDS - sleep in the background and wait for it, so that a
+# signal ends the pause at once.
+WATCH_SLEEP_PID=""
+watch_pause() {
+	"${UPD_SLEEP}" "$1" &
+	WATCH_SLEEP_PID=$!
+	wait "${WATCH_SLEEP_PID}" || true
+	WATCH_SLEEP_PID=""
+}
+
+# watch_stop - the handler of SIGTERM and SIGHUP.
+watch_stop() {
+	[ -n "${WATCH_SLEEP_PID}" ] && kill "${WATCH_SLEEP_PID}" 2>/dev/null
+	exit 0
+}
+
+# watch_main ARGS... - check now and then while the session lives. Exit 0
+# normal end or another watch runs, 2 refused, 64 wrong command line.
+watch_main() {
+	if [ "$#" -ne 0 ]; then
+		printf '%s: watch takes no argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
+		usage >&2
+		exit "${EXIT_USAGE}"
+	fi
+	update_refuse_root watch
+	update_config
+
+	local dir
+	if ! dir=$(update_state_dir); then
+		printf '%s: no state directory: neither HOME nor an absolute XDG_STATE_HOME is set\n' \
+			"${PROGRAM_NAME}" >&2
+		exit "${EXIT_FAILED}"
+	fi
+	if ! mkdir -p -m 700 "${dir}" 2>/dev/null; then
+		printf '%s: cannot create the state directory %s\n' "${PROGRAM_NAME}" "${dir}" >&2
+		exit "${EXIT_FAILED}"
+	fi
+
+	# Descriptor 8 holds the watch lock; descriptor 9 is the check lock
+	# of update_check_once.
+	if ! { exec 8>>"${dir}/watch.lock"; } 2>/dev/null; then
+		printf '%s: cannot open the lock %s/watch.lock\n' "${PROGRAM_NAME}" "${dir}" >&2
+		exit "${EXIT_FAILED}"
+	fi
+	if ! flock -n 8; then
+		printf '%s: another watch is already running\n' "${PROGRAM_NAME}" >&2
+		exit 0
+	fi
+
+	if ! update_bus_alive; then
+		printf '%s: watch needs a session bus, and none answers\n' "${PROGRAM_NAME}" >&2
+		exit "${EXIT_FAILED}"
+	fi
+
+	trap watch_stop TERM HUP
+	watch_pause 120
+	while :; do
+		update_bus_alive || exit 0
+		# A failed check never ends the loop.
+		if update_due "$(update_now)"; then
+			update_check_once || true
+		fi
+		watch_pause 300
+	done
 }
 
 # The whole program runs from this function, called on the last line, so
@@ -1188,7 +1283,8 @@ main() {
 		status_main "$@"
 		;;
 	watch)
-		update_not_implemented watch
+		shift
+		watch_main "$@"
 		;;
 	*)
 		printf '%s: unknown argument: %s\n' "${PROGRAM_NAME}" "$1" >&2

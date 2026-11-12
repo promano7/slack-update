@@ -1,0 +1,146 @@
+#!/bin/bash
+#
+# Tests for "slack-update watch" and its autostart entry.
+#
+# Copyright (C) 2026 promano7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+set -u
+
+tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(dirname "${tests_dir}")
+# shellcheck source=tests/lib.sh
+. "${tests_dir}/lib.sh"
+# shellcheck source=tests/update-fixture.sh
+. "${tests_dir}/update-fixture.sh"
+
+: "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
+
+# check_times - the offsets from T0 of every slackpkg check, on one line.
+check_times() {
+	sed -n 's/^check-updates.*clock=\([0-9]*\)$/\1/p' \
+		"${FAKE_SLACKPKG_DIR}/calls.log" 2>/dev/null |
+		while read -r t; do printf '%s ' $((t - T0)); done
+}
+
+# Every case bounds the loop with the number of answers of the fake bus.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+printf '76\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "no status: exit 0 when the bus ends" 0 "${STATUS}"
+assert_equal "no status: nothing on stdout" "" "${OUT}"
+assert_equal "no status: checks at start+120 and +6h" "120 21720 " "$(check_times)"
+assert_equal "first sleep is the start delay" 120 "$(head -n 1 "${FAKE_SLEEP_LOG}")"
+assert_equal "other sleeps are 300" "" \
+	"$(tail -n +2 "${FAKE_SLEEP_LOG}" | grep -vx 300)"
+
+# Failed checks are retried after 15 and 30 minutes, then it succeeds.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_unreachable 1
+slackpkg_unreachable 2
+slackpkg_no_updates
+printf '20\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "retries: exit 0" 0 "${STATUS}"
+assert_equal "retries: checks at 120, 1020, 2820" "120 1020 2820 " "$(check_times)"
+
+# A status from the future is due at once.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 + 1000))
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "future checked: exit 0" 0 "${STATUS}"
+assert_equal "future checked: check at 120" "120 " "$(check_times)"
+
+# An old status becomes due at the first wake after checked + 6 h.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 - 21000))
+printf '6\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "old status: first check at 720" "720 " "$(check_times)"
+
+# A damaged status does not stop the loop.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+mkdir -p "${XDG_STATE_HOME}/slack-update"
+printf 'garbage\n' >"${XDG_STATE_HOME}/slack-update/status"
+printf '4\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "damaged status: exit 0" 0 "${STATUS}"
+assert_equal "damaged status: checked at 120" "120 " "$(check_times)"
+
+# No bus at start.
+update_fixture_new
+slackpkg_no_updates
+printf '0\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "no bus: exit 2" 2 "${STATUS}"
+assert_contains "no bus: says why" "session bus" "${ERR}"
+assert_equal "no bus: no check" "" "$(check_times)"
+
+# Another watch holds the lock.
+update_fixture_new
+slackpkg_no_updates
+printf '5\n' >"${FAKE_BUS_ANSWERS}"
+mkdir -p -m 700 "${XDG_STATE_HOME}/slack-update"
+exec 8>"${XDG_STATE_HOME}/slack-update/watch.lock"
+flock 8
+run_update watch
+exec 8>&-
+assert_equal "lock held: exit 0" 0 "${STATUS}"
+assert_contains "lock held: note" "another watch is already running" "${ERR}"
+assert_equal "lock held: no check" "" "$(check_times)"
+
+# SIGTERM ends it with 0.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+printf '50\n' >"${FAKE_BUS_ANSWERS}"
+FAKE_SLEEP_SIGNAL_AT=$((T0 + 420)) run_update watch
+assert_equal "SIGTERM: exit 0" 0 "${STATUS}"
+checks=$(check_times | wc -w)
+if [ "${checks}" -le 1 ]; then
+	pass "SIGTERM: at most one check"
+else
+	fail "SIGTERM: at most one check" "got ${checks}"
+fi
+
+# Usage.
+update_fixture_new
+run_update watch extra
+assert_equal "argument: exit 64" 64 "${STATUS}"
+
+# The autostart entry.
+update_fixture_new
+make -s -C "${repo_dir}" install DESTDIR="${FIXTURE}/dest" >/dev/null 2>&1
+entry="${FIXTURE}/dest/etc/xdg/autostart/slack-update-watch.desktop"
+if [ -f "${entry}" ]; then
+	pass "install puts the autostart entry in place"
+	assert_contains "entry runs watch" "Exec=slack-update watch" "$(cat "${entry}")"
+	assert_equal "entry mode" 644 "$(stat -c %a "${entry}")"
+else
+	fail "install puts the autostart entry in place" "missing ${entry}"
+fi
+
+finish

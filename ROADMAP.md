@@ -185,8 +185,8 @@ Goal: without root, know whether stock updates exist and tell the user once.
       and 9 to 11)
 - [x] Implement a status command that prints the state
 - [x] Send one desktop notification per change of state, not one per check
-- [ ] Run the check on a timer inside the user's session, as D8 defines
-- [ ] Test the check logic with the fake `slackpkg`, without a graphical session
+- [x] Run the check on a timer inside the user's session, as D8 defines
+- [x] Test the check logic with the fake `slackpkg`, without a graphical session
 
 Exit criteria: each of these was produced on the test machine, reported with the
 right state, and recorded in `docs/verified-facts.md`: no updates; real updates,

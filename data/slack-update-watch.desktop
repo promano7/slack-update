@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=slack-update watch
+Comment=Check for Slackware updates and notify
+Exec=slack-update watch
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
