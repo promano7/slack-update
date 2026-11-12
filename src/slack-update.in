@@ -1016,6 +1016,31 @@ update_status_write() {
 	fi
 }
 
+# update_log_append NOW - add one line for this check to check.log in the
+# state directory, and cut the log to its last 1000 lines when it has more
+# than 1100. A failure prints a warning and returns 0.
+update_log_append() {
+	local now=$1 dir file stamp count tmp
+	dir=$(update_state_dir) || return 0
+	file="${dir}/check.log"
+	tmp="${file}.tmp.$$"
+	stamp=$(date -d "@${now}" +%Y-%m-%dT%H:%M:%S 2>/dev/null) || stamp=${now}
+	if ! { printf '%s\t%s\t%s\t%s\t%s\n' "${stamp}" "${CK_STATE}" \
+		"${CK_REASON:--}" "${CK_EXIT:--}" "${CK_LINE:--}" >>"${file}"; } 2>/dev/null; then
+		update_warn "cannot write the check log ${file}"
+		return 0
+	fi
+	count=$(wc -l <"${file}" 2>/dev/null) || count=0
+	if [ "${count}" -gt 1100 ]; then
+		if ! { tail -n 1000 "${file}" >"${tmp}"; } 2>/dev/null ||
+			! mv -f "${tmp}" "${file}" 2>/dev/null; then
+			rm -f "${tmp}"
+			update_warn "cannot cut the check log ${file}"
+		fi
+	fi
+	return 0
+}
+
 # update_check_once - one check: take the check lock, read the status, run
 # slackpkg, write the status. Prints nothing on standard output. Returns 0 no
 # new updates, 1 updates available, 2 the check failed or could not be saved.
@@ -1050,7 +1075,7 @@ update_check_once() {
 	update_apply "${now}"
 	# Task 5 applies the notification rule here.
 	update_status_write "${dir}/status" || saved=1
-	# Task 4 appends to the log here, also when the status was not saved.
+	update_log_append "${now}"
 	exec 9>&-
 
 	if [ "${saved}" -ne 0 ]; then

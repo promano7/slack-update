@@ -300,4 +300,53 @@ else
 	pass "the checks did not overlap"
 fi
 
+# The check log.
+LOGF() { printf '%s/slack-update/check.log' "${XDG_STATE_HOME}"; }
+update_fixture_new
+slackpkg_updates
+run_update check
+assert_equal "log: one line" 1 "$(wc -l <"$(LOGF)")"
+assert_equal "log: fields" \
+	"2026-11-12T12:00:00|updates-available|-|100|Slackpkg: Updated packages are available since last check." \
+	"$(tr '\t' '|' <"$(LOGF)")"
+
+update_fixture_new
+slackpkg_no_updates
+printf '3\n' >"${FAKE_SLACKPKG_DIR}/check-updates.sleep"
+SLACK_UPDATE_TIMEOUT=1 run_update check
+assert_equal "log: timeout has - as exit code" "-" "$(cut -f4 "$(LOGF)")"
+assert_equal "log: timeout has - as line" "-" "$(cut -f5 "$(LOGF)")"
+
+log_seed() {
+	mkdir -p "${XDG_STATE_HOME}/slack-update"
+	seq 1 "$1" | sed 's/^/old line /' >"$(LOGF)"
+}
+update_fixture_new
+slackpkg_no_updates
+log_seed 1100
+run_update check
+assert_equal "log: 1100 lines are cut to 1000" 1000 "$(wc -l <"$(LOGF)")"
+assert_contains "log: the new line is last" "no-new-updates" "$(tail -n 1 "$(LOGF)")"
+assert_equal "log: oldest kept line" "old line 102" "$(head -n 1 "$(LOGF)")"
+if ls "${XDG_STATE_HOME}"/slack-update/check.log.tmp.* >/dev/null 2>&1; then
+	fail "log: no temporary file left" "found one"
+else
+	pass "log: no temporary file left"
+fi
+
+update_fixture_new
+slackpkg_no_updates
+log_seed 1099
+run_update check
+assert_equal "log: 1099 lines grow to 1100" 1100 "$(wc -l <"$(LOGF)")"
+
+update_fixture_new
+slackpkg_updates
+mkdir -p "$(LOGF)"
+run_update check
+assert_equal "log: unwritable log keeps the exit code" 1 "${STATUS}"
+assert_contains "log: unwritable log warns" "slack-update: warning:" "${ERR}"
+assert_equal "log: every stderr line is ours" 0 \
+	"$(printf '%s\n' "${ERR}" | grep -vc '^slack-update: ')"
+
 finish
