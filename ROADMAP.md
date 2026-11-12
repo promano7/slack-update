@@ -172,7 +172,7 @@ Goal: without root, know whether stock updates exist and tell the user once.
       in exit code or output)
 - [x] Settle D8 and D9
       ([docs/design/milestone-2-update-check.md](docs/design/milestone-2-update-check.md))
-- [ ] Write a fake `slackpkg` with programmable output and exit codes, for the
+- [x] Write a fake `slackpkg` with programmable output and exit codes, for the
       tests of this milestone and of Milestone 3
 - [ ] Define the states: unknown, no new updates, updates available, check
       failed (with the reason)
