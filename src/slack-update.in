@@ -858,6 +858,236 @@ status_main() {
 	esac
 }
 
+# ---------------------------------------------------------------------------
+# check: ask slackpkg whether the mirror has new updates. It never stores a
+# check that did not get one of the two recognised answers as "no new
+# updates".
+# ---------------------------------------------------------------------------
+
+# update_config - the commands and directories of the update check. The
+# environment variables replace them in the tests; each holds one command
+# path, run without extra words. An empty UPD_CLOCK or UPD_BUS_PROBE means the
+# built-in call.
+update_config() {
+	UPD_SLACKPKG=${SLACK_UPDATE_SLACKPKG:-slackpkg}
+	UPD_NOTIFY=${SLACK_UPDATE_NOTIFY:-notify-send}
+	UPD_BUS_PROBE=${SLACK_UPDATE_BUS_PROBE:-}
+	UPD_CLOCK=${SLACK_UPDATE_CLOCK:-}
+	UPD_SLEEP=${SLACK_UPDATE_SLEEP:-sleep}
+	UPD_LOCK_DIR=${SLACK_UPDATE_LOCK_DIR:-/var/lock}
+	UPD_TIMEOUT=${SLACK_UPDATE_TIMEOUT:-120}
+}
+
+# update_now - print the current time in seconds since the epoch.
+update_now() {
+	if [ -n "${UPD_CLOCK}" ]; then
+		"${UPD_CLOCK}"
+	else
+		date +%s
+	fi
+}
+
+# update_refuse_root COMMAND - exit 2 when running as root.
+update_refuse_root() {
+	if [ "${EUID}" -eq 0 ]; then
+		printf '%s: %s never runs as root; run it as a normal user\n' \
+			"${PROGRAM_NAME}" "$1" >&2
+		exit "${EXIT_FAILED}"
+	fi
+}
+
+# update_lock_is_stale - succeed when at least one slackpkg lock file exists
+# and none of them names a running process.
+update_lock_is_stale() {
+	local file pid found=0
+	for file in "${UPD_LOCK_DIR}"/slackpkg.*; do
+		[ -e "${file}" ] || continue
+		found=1
+		pid=${file##*.}
+		if [[ "${pid}" =~ ^[0-9]+$ ]] && [ -e "/proc/${pid}" ]; then
+			return 1
+		fi
+	done
+	[ "${found}" -eq 1 ]
+}
+
+# update_has_line TEXT OPTION PATTERN - succeed when the output TEXT has a
+# line that matches the fixed string PATTERN (OPTION -x: the whole line,
+# -F: part of a line).
+update_has_line() {
+	printf '%s\n' "$1" | LC_ALL=C grep -q "$2" -F -e "$3"
+}
+
+# update_classify - run slackpkg once and set CK_STATE, CK_REASON, CK_DETAIL,
+# CK_EXIT (its exit code, or - when it did not run to the end) and CK_LINE
+# (its first non-blank output line, cleaned, or empty). Anything that is not
+# one of the two recognised answers is a failed check.
+update_classify() {
+	local out code line
+	CK_STATE=check-failed
+	CK_REASON=""
+	CK_DETAIL=""
+	CK_EXIT=-
+	CK_LINE=""
+
+	if ! command -v "${UPD_SLACKPKG}" >/dev/null 2>&1; then
+		CK_REASON=no-slackpkg
+		return 0
+	fi
+
+	# Standard output and error together, in the C locale: the messages are
+	# matched as English text. Descriptor 9 is the check lock; slackpkg must
+	# not inherit it.
+	out=$(LC_ALL=C timeout "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates 2>&1 9>&-)
+	code=$?
+	if [ "${code}" -eq 124 ]; then
+		CK_REASON=timeout
+		return 0
+	fi
+	CK_EXIT=${code}
+
+	line=$(printf '%s\n' "${out}" | LC_ALL=C grep -m 1 -v '^[[:space:]]*$' |
+		LC_ALL=C tr -d '[:cntrl:]')
+	CK_LINE=${line:0:200}
+
+	if [ "${code}" -eq 0 ] && update_has_line "${out}" -x \
+		'Slackpkg: No updated packages since last check.'; then
+		CK_STATE=no-new-updates
+	elif [ "${code}" -eq 100 ] && update_has_line "${out}" -x \
+		'Slackpkg: Updated packages are available since last check.'; then
+		CK_STATE=updates-available
+	elif update_has_line "${out}" -F 'Another instance of slackpkg is running'; then
+		if update_lock_is_stale; then
+			CK_REASON=stale-lock
+		else
+			CK_REASON=slackpkg-running
+		fi
+	elif update_has_line "${out}" -F 'Your slackpkg.conf is outdated'; then
+		CK_REASON=config-outdated
+	elif update_has_line "${out}" -F 'You do not have any mirror selected'; then
+		CK_REASON=no-mirror
+	elif update_has_line "${out}" -F 'Slackpkg only works with ONE mirror selected'; then
+		CK_REASON=several-mirrors
+	elif [ "${code}" -eq 0 ] &&
+		! printf '%s\n' "${out}" | LC_ALL=C grep -q '[^[:space:]]'; then
+		CK_REASON=mirror-unreachable
+	else
+		CK_REASON=unrecognised
+		CK_DETAIL=${CK_LINE}
+	fi
+	return 0
+}
+
+# update_apply NOW - merge the classified check (CK_*) into the status
+# values (ST_*). ST_NOTIFIED is left alone.
+update_apply() {
+	local now=$1
+	ST_STATE=${CK_STATE}
+	ST_REASON=${CK_REASON}
+	ST_DETAIL=${CK_DETAIL}
+	ST_CHECKED=${now}
+	if [ "${CK_STATE}" = "check-failed" ]; then
+		ST_FAILURES=$((ST_FAILURES + 1))
+		[ -n "${ST_FAILING_SINCE}" ] || ST_FAILING_SINCE=${now}
+		[ -n "${ST_SUCCEEDED}" ] || ST_SUCCEEDED=0
+	else
+		ST_SUCCEEDED=${now}
+		ST_FAILURES=0
+		ST_FAILING_SINCE=""
+	fi
+}
+
+# update_status_write FILE - write the status file through a temporary file
+# and a rename. Returns 1, with the old file untouched and no temporary
+# file left, when any step fails.
+update_status_write() {
+	local file=$1 tmp content
+	tmp="${file}.tmp.$$"
+	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\n' \
+		"${UPDATE_STATUS_FORMAT}" "${ST_STATE}" "${ST_REASON}" "${ST_DETAIL}" \
+		"${ST_CHECKED}" "${ST_SUCCEEDED}" "${ST_FAILURES}" \
+		"${ST_FAILING_SINCE}" "${ST_NOTIFIED}"
+	if ! printf '%s' "${content}" >"${tmp}" 2>/dev/null ||
+		! mv -f "${tmp}" "${file}" 2>/dev/null; then
+		rm -f "${tmp}"
+		return 1
+	fi
+}
+
+# update_check_once - one check: take the check lock, read the status, run
+# slackpkg, write the status. Prints nothing on standard output. Returns 0 no
+# new updates, 1 updates available, 2 the check failed or could not be saved.
+update_check_once() {
+	local dir now saved=0
+	if ! dir=$(update_state_dir); then
+		printf '%s: no state directory: neither HOME nor an absolute XDG_STATE_HOME is set\n' \
+			"${PROGRAM_NAME}" >&2
+		return 2
+	fi
+	if ! mkdir -p -m 700 "${dir}" 2>/dev/null; then
+		printf '%s: cannot save the check result in %s\n' "${PROGRAM_NAME}" "${dir}" >&2
+		return 2
+	fi
+
+	# The lock serialises the checks: two runs of slackpkg by the same user
+	# would report each other's slackpkg lock. It is held on descriptor 9
+	# and released when the descriptor is closed.
+	if ! { exec 9>>"${dir}/check.lock"; } 2>/dev/null; then
+		printf '%s: cannot save the check result in %s\n' "${PROGRAM_NAME}" "${dir}" >&2
+		return 2
+	fi
+	if ! flock 9; then
+		exec 9>&-
+		printf '%s: cannot take the lock %s/check.lock\n' "${PROGRAM_NAME}" "${dir}" >&2
+		return 2
+	fi
+
+	update_status_read "${dir}/status" || true
+	update_classify
+	now=$(update_now)
+	update_apply "${now}"
+	# Task 5 applies the notification rule here.
+	update_status_write "${dir}/status" || saved=1
+	# Task 4 appends to the log here, also when the status was not saved.
+	exec 9>&-
+
+	if [ "${saved}" -ne 0 ]; then
+		printf '%s: cannot save the check result in %s\n' "${PROGRAM_NAME}" "${dir}" >&2
+		return 2
+	fi
+	case "${ST_STATE}" in
+	no-new-updates) return 0 ;;
+	updates-available) return "${EXIT_UPDATES}" ;;
+	*) return "${EXIT_FAILED}" ;;
+	esac
+}
+
+# check_main ARGS... - ask slackpkg and say what it answered. Exit 0 no new
+# updates, 1 updates available, 2 the check failed, 64 wrong command line.
+check_main() {
+	if [ "$#" -ne 0 ]; then
+		printf '%s: check takes no argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
+		usage >&2
+		exit "${EXIT_USAGE}"
+	fi
+	update_refuse_root check
+	update_config
+
+	local result=0
+	update_check_once || result=$?
+	if [ "${result}" -ne 2 ] || [ "${ST_STATE:-}" = "check-failed" ]; then
+		case "${ST_STATE:-}" in
+		no-new-updates) printf 'No new updates.\n' ;;
+		updates-available) printf 'Updates available.\n' ;;
+		check-failed)
+			printf 'Check failed: %s.\n' \
+				"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
+			;;
+		esac
+	fi
+	exit "${result}"
+}
+
 # update_not_implemented COMMAND - the stub of a command that a later task
 # adds.
 update_not_implemented() {
@@ -885,7 +1115,8 @@ main() {
 		broken_main "$@"
 		;;
 	check)
-		update_not_implemented check
+		shift
+		check_main "$@"
 		;;
 	status)
 		shift

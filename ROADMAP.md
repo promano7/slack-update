@@ -178,9 +178,9 @@ Goal: without root, know whether stock updates exist and tell the user once.
       failed (with the reason)
 - [x] Word the "no new updates" state as "no new ChangeLog entries since the
       last `slackpkg update`". It does not mean every package is up to date.
-- [ ] Implement a check command that writes a versioned status file, written to
+- [x] Implement a check command that writes a versioned status file, written to
       a temporary name and then renamed
-- [ ] Handle slackpkg's lock: the check holds it while it runs, and reports
+- [x] Handle slackpkg's lock: the check holds it while it runs, and reports
       "check failed: slackpkg is running" when another process holds it (facts 4
       and 9 to 11)
 - [x] Implement a status command that prints the state

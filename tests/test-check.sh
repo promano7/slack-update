@@ -1,0 +1,265 @@
+#!/bin/bash
+#
+#
+# Tests for "slack-update check".
+#
+# Copyright (C) 2026 promano7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+
+
+set -u
+
+tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=tests/lib.sh
+. "${tests_dir}/lib.sh"
+# shellcheck source=tests/update-fixture.sh
+. "${tests_dir}/update-fixture.sh"
+
+: "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
+
+# The three recognised answers.
+update_fixture_new
+slackpkg_no_updates
+run_update check
+assert_equal "no updates exits 0" 0 "${STATUS}"
+assert_equal "no updates prints one line" "No new updates." "${OUT}"
+assert_equal "state stored" "no-new-updates" "$(status_get state)"
+assert_equal "reason empty" "" "$(status_get reason)"
+assert_equal "checked is now" "$(clock_now)" "$(status_get checked)"
+assert_equal "succeeded is now" "$(clock_now)" "$(status_get succeeded)"
+assert_equal "format stored" "1" "$(status_get format)"
+assert_contains "slackpkg ran in the C locale" "LC_ALL=C" \
+	"$(cat "${FAKE_SLACKPKG_DIR}/calls.log")"
+assert_contains "slackpkg ran check-updates" "check-updates" \
+	"$(cat "${FAKE_SLACKPKG_DIR}/calls.log")"
+mode=$(stat -c %a "${XDG_STATE_HOME}/slack-update")
+assert_equal "state directory has mode 700" 700 "${mode}"
+if ls "${XDG_STATE_HOME}/slack-update" | grep -q 'tmp'; then
+	fail "no temporary file is left" "$(ls "${XDG_STATE_HOME}/slack-update")"
+else
+	pass "no temporary file is left"
+fi
+
+slackpkg_updates
+run_update check
+assert_equal "updates exits 1" 1 "${STATUS}"
+assert_equal "updates line" "Updates available." "${OUT}"
+assert_equal "updates state" "updates-available" "$(status_get state)"
+
+slackpkg_unreachable
+run_update check
+assert_equal "unreachable exits 2" 2 "${STATUS}"
+assert_equal "unreachable reason" "mirror-unreachable" "$(status_get reason)"
+assert_equal "unreachable state" "check-failed" "$(status_get state)"
+assert_equal "failed line" "Check failed: the mirror could not be reached." "${OUT}"
+
+# One case per failure row.
+check_reason() {
+	# NAME REASON - the check has failed with that reason.
+	assert_equal "$1 exits 2" 2 "${STATUS}"
+	assert_equal "$1 reason" "$2" "$(status_get reason)"
+	assert_equal "$1 state" "check-failed" "$(status_get state)"
+}
+
+update_fixture_new
+slackpkg_answer 1 "" "Another instance of slackpkg is running"
+printf '%s\n' "$$" >"${SLACK_UPDATE_LOCK_DIR}/slackpkg.$$"
+run_update check
+check_reason "live lock" slackpkg-running
+
+update_fixture_new
+slackpkg_answer 1 "" "Another instance of slackpkg is running"
+sleep 0 &
+dead=$!
+wait "${dead}"
+: >"${SLACK_UPDATE_LOCK_DIR}/slackpkg.${dead}"
+run_update check
+check_reason "stale lock" stale-lock
+
+update_fixture_new
+slackpkg_answer 1 "" "Another instance of slackpkg is running"
+run_update check
+check_reason "message without a lock file" slackpkg-running
+
+update_fixture_new
+slackpkg_answer 1 "" "Another instance of slackpkg is running"
+: >"${SLACK_UPDATE_LOCK_DIR}/slackpkg.${dead}"
+printf '%s\n' "$$" >"${SLACK_UPDATE_LOCK_DIR}/slackpkg.$$"
+run_update check
+check_reason "one live lock among stale ones" slackpkg-running
+
+update_fixture_new
+slackpkg_answer 1 "WARNING: Your slackpkg.conf is outdated" ""
+run_update check
+check_reason "outdated config" config-outdated
+
+update_fixture_new
+slackpkg_answer 1 "You do not have any mirror selected in /etc/slackpkg/mirrors" ""
+run_update check
+check_reason "no mirror" no-mirror
+
+update_fixture_new
+slackpkg_answer 1 "Slackpkg only works with ONE mirror selected" ""
+run_update check
+check_reason "several mirrors" several-mirrors
+
+update_fixture_new
+slackpkg_no_updates
+printf '3\n' >"${FAKE_SLACKPKG_DIR}/check-updates.sleep"
+SLACK_UPDATE_TIMEOUT=1 run_update check
+check_reason "timeout" timeout
+assert_equal "timeout line" "Check failed: slackpkg did not finish in time." "${OUT}"
+
+update_fixture_new
+slackpkg_no_updates
+SLACK_UPDATE_SLACKPKG=/nonexistent run_update check
+check_reason "no slackpkg" no-slackpkg
+
+update_fixture_new
+slackpkg_answer 100 "" ""
+run_update check
+check_reason "exit 100 without the line" unrecognised
+
+update_fixture_new
+slackpkg_answer 1 "" "Slackpkg: No updated packages since last check."
+run_update check
+check_reason "no-updates line with exit 1" unrecognised
+
+update_fixture_new
+slackpkg_answer 0 "" "Slackpkg: Updated packages are available since last check."
+run_update check
+check_reason "updates line with exit 0" unrecognised
+
+update_fixture_new
+slackpkg_answer 0 "Slackpkg: No updated packages since last check. Really?" ""
+run_update check
+check_reason "line that only contains the success line" unrecognised
+
+update_fixture_new
+slackpkg_answer 0 "$(printf 'Something new\tand odd')" ""
+run_update check
+check_reason "odd output" unrecognised
+detail=$(status_get detail)
+case "${detail}" in
+*$'\t'*) fail "detail has no tab" "${detail}" ;;
+*) pass "detail has no tab" ;;
+esac
+assert_contains "detail keeps the text" "Something new" "${detail}"
+assert_contains "failed line shows the detail" "unrecognised output from slackpkg: " "${OUT}"
+
+update_fixture_new
+slackpkg_answer 0 "$(printf 'x%.0s' $(seq 1 300))" ""
+run_update check
+detail=$(status_get detail)
+assert_equal "detail is cut to 200 characters" 200 "${#detail}"
+
+# Review Focus 4: a warning before the answer does not hide it.
+update_fixture_new
+slackpkg_answer 0 "WARNING: something odd
+Slackpkg: No updated packages since last check." ""
+run_update check
+assert_equal "warning before the line exits 0" 0 "${STATUS}"
+assert_equal "warning before the line" "no-new-updates" "$(status_get state)"
+
+# The counters.
+update_fixture_new
+status_seed state=no-new-updates succeeded=1794480000 checked=1794480000
+slackpkg_unreachable 1
+slackpkg_answer 2 0 "" ""
+slackpkg_no_updates 3
+clock_set 1794490000
+run_update check
+assert_equal "first failure counted" 1 "$(status_get failures)"
+assert_equal "failing since is the first failure" 1794490000 "$(status_get failing_since)"
+assert_equal "succeeded kept" 1794480000 "$(status_get succeeded)"
+clock_set 1794491000
+run_update check
+assert_equal "second failure counted" 2 "$(status_get failures)"
+assert_equal "failing since kept" 1794490000 "$(status_get failing_since)"
+assert_equal "succeeded kept again" 1794480000 "$(status_get succeeded)"
+assert_equal "checked moves" 1794491000 "$(status_get checked)"
+clock_set 1794492000
+run_update check
+assert_equal "success exits 0" 0 "${STATUS}"
+assert_equal "success clears failures" 0 "$(status_get failures)"
+assert_equal "success clears failing since" "" "$(status_get failing_since)"
+assert_equal "success sets succeeded" 1794492000 "$(status_get succeeded)"
+
+# Robustness.
+update_fixture_new
+slackpkg_no_updates
+mkdir -p "${XDG_STATE_HOME}/slack-update"
+printf 'garbage\n' >"${XDG_STATE_HOME}/slack-update/status"
+run_update check
+assert_equal "damaged status is replaced" 0 "${STATUS}"
+assert_equal "damaged status gives a valid file" "no-new-updates" "$(status_get state)"
+assert_contains "damaged status warns" "damaged" "${ERR}"
+
+update_fixture_new
+slackpkg_no_updates
+status_seed state=updates-available
+chmod 500 "${XDG_STATE_HOME}/slack-update"
+run_update check
+chmod 700 "${XDG_STATE_HOME}/slack-update"
+assert_equal "read-only state directory exits 2" 2 "${STATUS}"
+assert_contains "message names the directory" "${XDG_STATE_HOME}/slack-update" "${ERR}"
+assert_contains "message says it cannot save" "cannot save the check result" "${ERR}"
+assert_equal "old status unchanged" "updates-available" "$(status_get state)"
+
+update_fixture_new
+run_update check extra
+assert_equal "extra argument is a usage error" 64 "${STATUS}"
+
+update_fixture_new
+slackpkg_no_updates
+(
+	unset HOME
+	export XDG_STATE_HOME=relative
+	run_update check
+	printf '%s\n' "${STATUS}" >"${FIXTURE}/rs"
+	printf '%s\n' "${ERR}" >"${FIXTURE}/re"
+)
+assert_equal "no state directory exits 2" 2 "$(cat "${FIXTURE}/rs")"
+assert_contains "message names HOME" "HOME" "$(cat "${FIXTURE}/re")"
+assert_contains "message names XDG_STATE_HOME" "XDG_STATE_HOME" "$(cat "${FIXTURE}/re")"
+if [ -e "${FAKE_SLACKPKG_DIR}/calls.log" ]; then
+	fail "slackpkg is not run without a state directory" "it ran"
+else
+	pass "slackpkg is not run without a state directory"
+fi
+
+# Review Focus 3: two checks never run slackpkg at the same time.
+update_fixture_new
+slackpkg_no_updates
+cat >"${FAKE_SLACKPKG_DIR}/check-updates.run" <<'RUN'
+[ -e "$FAKE_SLACKPKG_DIR/busy" ] && echo overlap >>"$FAKE_SLACKPKG_DIR/overlap"
+: >"$FAKE_SLACKPKG_DIR/busy"
+sleep 2
+rm -f "$FAKE_SLACKPKG_DIR/busy"
+RUN
+"${SLACK_UPDATE}" check >"${FIXTURE}/bg.out" 2>&1 &
+bg=$!
+sleep 0.5
+run_update check
+wait "${bg}"
+bg_status=$?
+assert_equal "second check exits 0" 0 "${STATUS}"
+assert_equal "background check exits 0" 0 "${bg_status}"
+assert_equal "slackpkg ran twice" 2 "$(wc -l <"${FAKE_SLACKPKG_DIR}/calls.log")"
+if [ -e "${FAKE_SLACKPKG_DIR}/overlap" ]; then
+	fail "the checks did not overlap" "slackpkg ran twice at once"
+else
+	pass "the checks did not overlap"
+fi
+
+finish

@@ -159,9 +159,6 @@ assert_contains "--help lists check" "  check" "${help_text}"
 assert_contains "--help lists status" "  status" "${help_text}"
 assert_contains "--help lists watch" "  watch" "${help_text}"
 
-run_update check
-assert_equal "check stub exits 64" 64 "${STATUS}"
-assert_contains "check stub says so" "not implemented yet" "${ERR}"
 run_update watch
 assert_equal "watch stub exits 64" 64 "${STATUS}"
 
