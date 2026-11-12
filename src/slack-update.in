@@ -1018,8 +1018,11 @@ update_notify_rule() {
 		fi
 		;;
 	check-failed)
+		# Failing for a day and for at least 3 checks in a row: a machine
+		# that was off for days fails its first check after login without
+		# a long outage.
 		if [ "${ST_NOTIFIED}" != check-failed ] && [ -n "${ST_FAILING_SINCE}" ] &&
-			[ $((now - ST_FAILING_SINCE)) -ge 86400 ]; then
+			[ $((now - ST_FAILING_SINCE)) -ge 86400 ] && [ "${ST_FAILURES}" -ge 3 ]; then
 			NOTE_SUMMARY="Slackware update check failing"
 			NOTE_BODY="Failing since $(update_date "${ST_FAILING_SINCE}"): $(update_reason_text "${ST_REASON}" "${ST_DETAIL}")."
 			ST_NOTIFIED=check-failed

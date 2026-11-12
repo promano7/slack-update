@@ -116,9 +116,10 @@ back. `watch` ends, with exit status 0, when the session bus stops answering
 (the session has ended) and on SIGTERM and SIGHUP.
 
 You get one notification when updates become available, and one when the check
-has been failing for 24 hours or more; nothing is repeated after a new login
-while the state is the same, and a short failure does not notify. When the
-notification cannot be sent, the next check tries again.
+has been failing for 24 hours or more and for at least 3 checks in a row;
+nothing is repeated after a new login while the state is the same, and a short
+failure does not notify. When the notification cannot be sent, the next check
+tries again.
 
 ### Autostart
 

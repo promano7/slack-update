@@ -76,10 +76,11 @@ slackpkg_updates
 run_update check
 assert_equal "updates, none, updates: two" 2 "$(notes)"
 
-# A failure notifies after 24 hours, not before.
+# A failure notifies after 24 hours, not before. The seeded counter makes
+# this check the third failure in a row, so only the time is tested.
 update_fixture_new
 now=$(clock_now)
-status_seed state=check-failed reason=mirror-unreachable failures=4 \
+status_seed state=check-failed reason=mirror-unreachable failures=2 \
 	failing_since=$((now - 82800)) notified=none
 slackpkg_unreachable
 run_update check
@@ -88,7 +89,7 @@ assert_equal "23 hours: notified unchanged" none "$(status_get notified)"
 
 update_fixture_new
 now=$(clock_now)
-status_seed state=check-failed reason=mirror-unreachable failures=4 \
+status_seed state=check-failed reason=mirror-unreachable failures=2 \
 	failing_since=$((now - 86400)) notified=none
 slackpkg_unreachable
 run_update check
@@ -101,6 +102,22 @@ assert_contains "24 hours: body" \
 assert_equal "24 hours: notified" check-failed "$(status_get notified)"
 run_update check
 assert_equal "another failure: still one" 1 "$(notes)"
+
+# A failure that started long ago but has failed fewer than 3 checks in a
+# row (a machine that was off) does not notify yet.
+update_fixture_new
+now=$(clock_now)
+status_seed state=check-failed reason=mirror-unreachable failures=1 \
+	failing_since=$((now - 172800)) notified=none
+slackpkg_unreachable
+run_update check
+assert_equal "2 days, second failure: no notification" 0 "$(notes)"
+assert_equal "2 days, second failure: failures 2" 2 "$(status_get failures)"
+assert_equal "2 days, second failure: notified unchanged" none "$(status_get notified)"
+run_update check
+assert_equal "2 days, third failure: one notification" 1 "$(notes)"
+assert_equal "2 days, third failure: failures 3" 3 "$(status_get failures)"
+assert_equal "2 days, third failure: notified" check-failed "$(status_get notified)"
 
 # A failing notify command warns, keeps the exit code and is retried.
 update_fixture_new

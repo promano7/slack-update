@@ -206,12 +206,14 @@ After the check is classified:
 | New state | Condition | Notification | `notified` becomes |
 | --- | --- | --- | --- |
 | `updates-available` | `notified` is not `updates-available` | "Slackware updates available" / "There are new ChangeLog entries since the last slackpkg update." | `updates-available` |
-| `check-failed` | failing for 24 hours or more (`failing_since`) and `notified` is not `check-failed` | "Slackware update check failing" / "Failing since DATE: REASON." | `check-failed` |
+| `check-failed` | failing for 24 hours or more (`failing_since`), at least 3 failed checks in a row (`failures`, this check included), and `notified` is not `check-failed` | "Slackware update check failing" / "Failing since DATE: REASON." | `check-failed` |
 | `no-new-updates` | always | none | `none` |
 | any other case | | none | unchanged |
 
-- A failure shorter than 24 hours leaves `notified` alone. Going from updates
-  available to a short failure and back does not notify twice.
+- A failure shorter than 24 hours, or of fewer than 3 checks in a row, leaves
+  `notified` alone. Going from updates available to a short failure and back
+  does not notify twice. A machine that was off for days, whose first check
+  after login fails, is not told that the check is failing.
 - The notification is sent with `notify-send --app-name=slack-update`. When it
   fails (no session bus, program missing), the check prints a warning, records `failed` in the log,
   and leaves `notified` unchanged, so the next check tries again.
@@ -334,7 +336,8 @@ In `tests/`, run by `make check`:
   as `unknown`; a write that fails leaves the old file and exits 2; the log is
   cut at 1100 lines.
 - Notifications: one per change of state; a failure of 23 hours does not
-  notify and one of 24 hours does; no repeat after a simulated new login; a
+  notify and one of 24 hours does; an old failure notifies only at its third
+  check in a row; no repeat after a simulated new login; a
   failing `notify-send` keeps the exit code and leaves `notified`.
 - `status`: text and exit code for each state.
 - `watch`: the start delay, the wait table, one instance per user, exit when the
