@@ -210,9 +210,12 @@ After the check is classified:
 - The notification is sent with `notify-send --app-name=slack-update`. When it
   fails (no session bus, program missing), the check prints a warning, records `failed` in the log,
   and leaves `notified` unchanged, so the next check tries again.
-- The notification is sent before the status file is written. If that write
-  then fails, the notification may be repeated once by a later check. This is
-  accepted.
+- The new result is written to the temporary status file (see "Writing" below)
+  before the notification is sent. When that write fails, no notification is
+  sent, the log records `-`, and `check` exits 2, so a state directory that
+  cannot be written never repeats a notification. When the notification then
+  fails, the temporary file is written again with the old `notified` before it
+  is renamed over `status`.
 
 ## State directory (D9)
 

@@ -135,4 +135,28 @@ assert_contains "noisy notify warning" "slack-update: warning: cannot send the n
 assert_equal "noisy notify: every stderr line is ours" 0 \
 	"$(printf '%s\n' "${ERR}" | grep -vc '^slack-update: ')"
 
+# A result that cannot be stored is not notified: the status is written to
+# its temporary file before the notification is sent.
+update_fixture_new
+slackpkg_updates
+status_seed notified=none
+: >"${XDG_STATE_HOME}/slack-update/check.lock"
+before=$(cat "${XDG_STATE_HOME}/slack-update/status")
+chmod 500 "${XDG_STATE_HOME}/slack-update"
+run_update check
+chmod 700 "${XDG_STATE_HOME}/slack-update"
+assert_equal "unstorable result: exit 2" 2 "${STATUS}"
+assert_contains "unstorable result: says it cannot save" \
+	"slack-update: cannot save the check result in ${XDG_STATE_HOME}/slack-update" "${ERR}"
+assert_equal "unstorable result: no notification" 0 "$(notes)"
+assert_equal "unstorable result: old status unchanged" "${before}" \
+	"$(cat "${XDG_STATE_HOME}/slack-update/status")"
+if ls "${XDG_STATE_HOME}"/slack-update/status.tmp.* >/dev/null 2>&1; then
+	fail "unstorable result: no temporary file left" "found one"
+else
+	pass "unstorable result: no temporary file left"
+fi
+assert_equal "unstorable result: every stderr line is ours" 0 \
+	"$(printf '%s\n' "${ERR}" | grep -vc '^slack-update: ')"
+
 finish
