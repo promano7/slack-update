@@ -174,16 +174,16 @@ Goal: without root, know whether stock updates exist and tell the user once.
       ([docs/design/milestone-2-update-check.md](docs/design/milestone-2-update-check.md))
 - [x] Write a fake `slackpkg` with programmable output and exit codes, for the
       tests of this milestone and of Milestone 3
-- [ ] Define the states: unknown, no new updates, updates available, check
+- [x] Define the states: unknown, no new updates, updates available, check
       failed (with the reason)
-- [ ] Word the "no new updates" state as "no new ChangeLog entries since the
+- [x] Word the "no new updates" state as "no new ChangeLog entries since the
       last `slackpkg update`". It does not mean every package is up to date.
 - [ ] Implement a check command that writes a versioned status file, written to
       a temporary name and then renamed
 - [ ] Handle slackpkg's lock: the check holds it while it runs, and reports
       "check failed: slackpkg is running" when another process holds it (facts 4
       and 9 to 11)
-- [ ] Implement a status command that prints the state
+- [x] Implement a status command that prints the state
 - [ ] Send one desktop notification per change of state, not one per check
 - [ ] Run the check on a timer inside the user's session, as D8 defines
 - [ ] Test the check logic with the fake `slackpkg`, without a graphical session

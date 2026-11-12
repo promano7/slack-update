@@ -26,6 +26,8 @@ readonly PROGRAM_VERSION="@VERSION@"
 readonly EXIT_CLEAN=0
 readonly EXIT_BROKEN=1
 readonly EXIT_FAILED=2
+readonly EXIT_UPDATES=1
+readonly EXIT_UNKNOWN=3
 
 # Exit code for a wrong command line. It is kept apart from the low exit
 # codes, which commands use to report their own results.
@@ -38,6 +40,9 @@ Usage: ${PROGRAM_NAME} COMMAND
 
 Commands:
   broken [--tsv]  report third-party packages that an upgrade has broken
+  check           ask slackpkg whether the mirror has new updates
+  status          show the result of the last check
+  watch           check for updates now and then, and notify
 
 Options:
   -h, --help     show this help and exit
@@ -45,6 +50,14 @@ Options:
 
 Exit status of "broken": 0 no broken package found, 1 at least one broken
 package, 2 the check was not completed, 64 wrong command line.
+
+Exit status of "check": 0 no new updates, 1 updates available, 2 the check
+failed, 64 wrong command line.
+
+Exit status of "status": 0 no new updates, 1 updates available, 2 the last
+check failed, 3 unknown (no valid check result), 64 wrong command line.
+
+Exit status of "watch": 0 normal end, 2 refused, 64 wrong command line.
 EOF
 }
 
@@ -618,6 +631,240 @@ broken_main() {
 	exit "${EXIT_CLEAN}"
 }
 
+# ---------------------------------------------------------------------------
+# status: the update check state (Milestone 2). Its contract is in
+# docs/design/milestone-2-update-check.md.
+# ---------------------------------------------------------------------------
+
+# The format number of the status file.
+readonly UPDATE_STATUS_FORMAT=1
+
+# update_state_dir - print the directory of the state files (D9), or return 1
+# when neither XDG_STATE_HOME (absolute) nor HOME gives one. The rule is the
+# one of broken_state_dir.
+update_state_dir() {
+	if [[ "${XDG_STATE_HOME:-}" == /* ]]; then
+		printf '%s/slack-update\n' "${XDG_STATE_HOME}"
+	elif [ -n "${HOME:-}" ]; then
+		printf '%s/.local/state/slack-update\n' "${HOME}"
+	else
+		return 1
+	fi
+}
+
+# update_warn MESSAGE - print a warning on standard error.
+update_warn() {
+	printf '%s: warning: %s\n' "${PROGRAM_NAME}" "$1" >&2
+}
+
+# update_status_unknown WHY - set the status globals for "unknown". WHY is
+# no-file, damaged or newer-format.
+update_status_unknown() {
+	ST_STATE=unknown
+	ST_UNKNOWN_WHY=$1
+	ST_REASON=""
+	ST_DETAIL=""
+	ST_CHECKED=""
+	ST_SUCCEEDED=""
+	ST_FAILURES=0
+	ST_FAILING_SINCE=""
+	ST_NOTIFIED=none
+}
+
+# update_status_read FILE - read the status file into ST_STATE, ST_REASON,
+# ST_DETAIL, ST_CHECKED, ST_SUCCEEDED, ST_FAILURES, ST_FAILING_SINCE and
+# ST_NOTIFIED. Returns 0 for a valid file. Otherwise the state is "unknown",
+# ST_UNKNOWN_WHY says why, a warning is printed (except for a missing file)
+# and the return value is 1. The file is parsed line by line, never sourced.
+update_status_read() {
+	local file=$1 line key value
+	local -A kv=()
+
+	if [ ! -e "${file}" ]; then
+		update_status_unknown no-file
+		return 1
+	fi
+
+	local damaged=0
+	local cr=$'\r'
+	if [ ! -f "${file}" ] || [ ! -r "${file}" ]; then
+		damaged=1
+	else
+		while IFS= read -r line || [ -n "${line}" ]; do
+			if [[ "${line}" == *"${cr}"* ]] ||
+				[[ ! "${line}" =~ ^([a-z_]+)=(.*)$ ]]; then
+				damaged=1
+				break
+			fi
+			key=${BASH_REMATCH[1]}
+			value=${BASH_REMATCH[2]}
+			if [ -n "${kv[${key}]+set}" ]; then
+				damaged=1
+				break
+			fi
+			kv["${key}"]=${value}
+		done <"${file}" 2>/dev/null || damaged=1
+	fi
+
+	if [ "${damaged}" -eq 0 ]; then
+		for key in format state reason detail checked succeeded failures \
+			failing_since notified; do
+			if [ -z "${kv[${key}]+set}" ]; then
+				damaged=1
+			fi
+		done
+	fi
+
+	if [ "${damaged}" -eq 0 ]; then
+		local format=${kv[format]}
+		if [[ "${format}" =~ ^[0-9]+$ ]] &&
+			[ "${#format}" -le 9 ] && [ "$((10#${format}))" -gt "${UPDATE_STATUS_FORMAT}" ]; then
+			update_status_unknown newer-format
+			update_warn "${file}: the status file has a newer format"
+			return 1
+		fi
+		[ "${format}" = "${UPDATE_STATUS_FORMAT}" ] || damaged=1
+	fi
+
+	if [ "${damaged}" -eq 0 ]; then
+		case "${kv[state]}" in
+		no-new-updates | updates-available)
+			[ -z "${kv[reason]}" ] || damaged=1
+			;;
+		check-failed)
+			case "${kv[reason]}" in
+			slackpkg-running | stale-lock | config-outdated | no-mirror | \
+				several-mirrors | mirror-unreachable | timeout | no-slackpkg | \
+				unrecognised) ;;
+			*) damaged=1 ;;
+			esac
+			;;
+		*) damaged=1 ;;
+		esac
+		[[ "${kv[checked]}" =~ ^[0-9]+$ ]] || damaged=1
+		[[ "${kv[succeeded]}" =~ ^[0-9]+$ ]] || damaged=1
+		[[ "${kv[failures]}" =~ ^[0-9]+$ ]] || damaged=1
+		if [ "${kv[failures]}" = "0" ]; then
+			[ -z "${kv[failing_since]}" ] || damaged=1
+		else
+			[[ "${kv[failing_since]}" =~ ^[0-9]+$ ]] || damaged=1
+		fi
+		case "${kv[notified]}" in
+		none | updates-available | check-failed) ;;
+		*) damaged=1 ;;
+		esac
+	fi
+
+	if [ "${damaged}" -ne 0 ]; then
+		update_status_unknown damaged
+		update_warn "${file}: the status file is damaged and is ignored"
+		return 1
+	fi
+
+	ST_STATE=${kv[state]}
+	ST_REASON=${kv[reason]}
+	ST_DETAIL=${kv[detail]}
+	ST_CHECKED=${kv[checked]}
+	ST_SUCCEEDED=${kv[succeeded]}
+	ST_FAILURES=${kv[failures]}
+	ST_FAILING_SINCE=${kv[failing_since]}
+	ST_NOTIFIED=${kv[notified]}
+	ST_UNKNOWN_WHY=""
+	return 0
+}
+
+# update_reason_text REASON DETAIL - print the reason of a failed check in
+# words.
+update_reason_text() {
+	case "$1" in
+	slackpkg-running) printf 'slackpkg is running\n' ;;
+	stale-lock) printf 'a slackpkg lock file names a process that is not running\n' ;;
+	config-outdated) printf 'slackpkg.conf is outdated\n' ;;
+	no-mirror) printf 'no mirror is selected\n' ;;
+	several-mirrors) printf 'more than one mirror is selected\n' ;;
+	mirror-unreachable) printf 'the mirror could not be reached\n' ;;
+	timeout) printf 'slackpkg did not finish in time\n' ;;
+	no-slackpkg) printf 'slackpkg cannot be run\n' ;;
+	unrecognised) printf 'unrecognised output from slackpkg: %s\n' "$2" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+# update_date EPOCH - print a time as YYYY-MM-DD HH:MM in local time.
+update_date() {
+	date -d "@$1" '+%Y-%m-%d %H:%M'
+}
+
+# status_main ARGS... - print the last check result; exit 0 no new updates,
+# 1 updates available, 2 check failed, 3 unknown, 64 wrong command line. It
+# only reads: it creates nothing and never runs slackpkg.
+status_main() {
+	if [ "$#" -ne 0 ]; then
+		printf '%s: status takes no argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
+		usage >&2
+		exit "${EXIT_USAGE}"
+	fi
+
+	local dir
+	if ! dir=$(update_state_dir); then
+		update_status_unknown no-file
+		printf 'State: unknown\n'
+		printf '  There is no check result: HOME and XDG_STATE_HOME give no state directory.\n'
+		exit "${EXIT_UNKNOWN}"
+	fi
+
+	if ! update_status_read "${dir}/status"; then
+		local why
+		case "${ST_UNKNOWN_WHY}" in
+		damaged) why="the status file is damaged" ;;
+		newer-format) why="the status file has a newer format" ;;
+		*) why="no check has run yet" ;;
+		esac
+		printf 'State: unknown\n'
+		printf '  There is no check result: %s.\n' "${why}"
+		exit "${EXIT_UNKNOWN}"
+	fi
+
+	case "${ST_STATE}" in
+	no-new-updates)
+		printf 'State: no new updates\n'
+		printf '  There are no new ChangeLog entries since the last `slackpkg update`.\n'
+		printf '  This does not mean that every package is up to date.\n'
+		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
+		exit "${EXIT_CLEAN}"
+		;;
+	updates-available)
+		printf 'State: updates available\n'
+		printf '  There are new ChangeLog entries since the last `slackpkg update`.\n'
+		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
+		exit "${EXIT_UPDATES}"
+		;;
+	*)
+		printf 'State: check failed\n'
+		printf '  The check did not get an answer: %s.\n' \
+			"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
+		printf 'Last check: %s, failed\n' "$(update_date "${ST_CHECKED}")"
+		if [ -n "${ST_FAILING_SINCE}" ]; then
+			printf 'Failing since: %s (%s in a row)\n' \
+				"$(update_date "${ST_FAILING_SINCE}")" "${ST_FAILURES}"
+		fi
+		if [ "${ST_SUCCEEDED}" = "0" ]; then
+			printf 'Last successful check: never\n'
+		else
+			printf 'Last successful check: %s\n' "$(update_date "${ST_SUCCEEDED}")"
+		fi
+		exit "${EXIT_FAILED}"
+		;;
+	esac
+}
+
+# update_not_implemented COMMAND - the stub of a command that a later task
+# adds.
+update_not_implemented() {
+	printf '%s: %s: not implemented yet\n' "${PROGRAM_NAME}" "$1" >&2
+	exit "${EXIT_USAGE}"
+}
+
 # The whole program runs from this function, called on the last line, so
 # that bash has read the complete file before it executes anything.
 main() {
@@ -636,6 +883,16 @@ main() {
 	broken)
 		shift
 		broken_main "$@"
+		;;
+	check)
+		update_not_implemented check
+		;;
+	status)
+		shift
+		status_main "$@"
+		;;
+	watch)
+		update_not_implemented watch
 		;;
 	*)
 		printf '%s: unknown argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
