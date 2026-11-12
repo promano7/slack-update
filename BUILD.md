@@ -47,7 +47,8 @@ make install
 ```
 
 The default prefix is `/usr`, so the command is installed as
-`/usr/bin/slack-update`.
+`/usr/bin/slack-update`. The autostart entry that starts `slack-update watch`
+at login is installed as `/etc/xdg/autostart/slack-update-watch.desktop`.
 
 These variables change where files go:
 
@@ -55,6 +56,7 @@ These variables change where files go:
 | --- | --- | --- |
 | `PREFIX` | `/usr` | Base directory of the installation |
 | `BINDIR` | `$(PREFIX)/bin` | Directory for the command |
+| `SYSCONFDIR` | `/etc` | Base directory of the autostart entry, installed in `$(SYSCONFDIR)/xdg/autostart` |
 | `DESTDIR` | empty | Staging directory placed in front of every path, for packaging |
 
 To install into a staging directory without root, for example to build a
@@ -72,6 +74,9 @@ As root, with the same variables used to install:
 make uninstall
 ```
 
+This removes the command and the autostart entry. The state files of each user
+in `~/.local/state/slack-update/` are left in place.
+
 ## Clean
 
 ```sh
@@ -83,6 +88,7 @@ make clean
 | Path | Content |
 | --- | --- |
 | `src/slack-update.in` | The command. `make` fills in the version and writes `build/slack-update`. |
+| `data/` | Installed data files: `slack-update-watch.desktop`, the autostart entry. |
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |
 | `tests/test-*.sh` | Test files, one per area. |
