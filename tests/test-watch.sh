@@ -155,6 +155,24 @@ assert_equal "lock released: exit 0" 0 "${STATUS}"
 assert_equal "lock released: no note" "" "${ERR}"
 assert_equal "lock released: check at 120" "120 " "$(check_times)"
 
+# The children of watch do not inherit the watch lock (descriptor 8): a
+# slackpkg or sleep left behind would keep the next watch out.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+mkdir "${FIXTURE}/bin"
+for fake in sleep slackpkg; do
+	printf '#!/bin/bash\n[ -e /proc/self/fd/8 ] && printf "%%s\\n" %s >>"%s/fd8.log"\nexec "%s/fake-%s.sh" "$@"\n' \
+		"${fake}" "${FIXTURE}" "${tests_dir}" "${fake}" >"${FIXTURE}/bin/${fake}"
+	chmod +x "${FIXTURE}/bin/${fake}"
+done
+SLACK_UPDATE_SLEEP="${FIXTURE}/bin/sleep" SLACK_UPDATE_SLACKPKG="${FIXTURE}/bin/slackpkg" \
+	run_update watch
+assert_equal "fd 8: the wrappers ran a check" "120 " "$(check_times)"
+assert_equal "fd 8: sleep and slackpkg do not inherit the watch lock" "" \
+	"$(cat "${FIXTURE}/fd8.log" 2>/dev/null)"
+
 # SIGTERM ends it with 0.
 update_fixture_new
 T0=$(clock_now)

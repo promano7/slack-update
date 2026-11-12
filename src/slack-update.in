@@ -1231,7 +1231,8 @@ readonly WATCH_MIN_GAP=900
 # signal ends the pause at once.
 WATCH_SLEEP_PID=""
 watch_pause() {
-	"${UPD_SLEEP}" "$1" &
+	# Descriptor 8 is the watch lock: a child must not keep it.
+	"${UPD_SLEEP}" "$1" 8>&- &
 	WATCH_SLEEP_PID=$!
 	wait "${WATCH_SLEEP_PID}" || true
 	WATCH_SLEEP_PID=""
@@ -1300,7 +1301,7 @@ watch_main() {
 		if { [ -z "${last}" ] || [ "${now}" -ge $((last + WATCH_MIN_GAP)) ]; } &&
 			update_due "${now}"; then
 			last=${now}
-			update_check_once || true
+			update_check_once 8>&- || true
 		fi
 		watch_pause 300
 	done
