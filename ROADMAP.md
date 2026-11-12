@@ -10,9 +10,10 @@ is written for a reader who administers a Slackware system.
 
 **Status (2026-11-12):** Milestone 0 is closed. Milestone 1 is in progress:
 parts 1a and 1b are done (the command `slack-update broken` exists), and 1 of
-the 5 real upgrades of part 1c is recorded. Milestone 2 is started: D8 and D9
-are settled and its design is written. Milestones 3 to 8 are not started; a few
-measurements for them were made early and are already ticked.
+the 5 real upgrades of part 1c is recorded. Milestone 2 is built (`check`,
+`status` and `watch`; design in `docs/design/milestone-2-update-check.md`) and
+waits for its exit criteria on the test machine. Milestones 3 to 8 are not
+started; a few measurements for them were made early and are already ticked.
 
 ## How to read this file
 
