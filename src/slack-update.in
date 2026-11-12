@@ -679,6 +679,9 @@ update_status_unknown() {
 update_status_read() {
 	local file=$1 line key value
 	local -A kv=()
+	# The patterns below match bytes, whatever the user's locale: a byte
+	# that is not valid in it must not make a valid file look damaged.
+	local LC_ALL=C
 
 	if [ ! -e "${file}" ]; then
 		update_status_unknown no-file
@@ -922,8 +925,8 @@ update_has_line() {
 
 # update_classify - run slackpkg once and set CK_STATE, CK_REASON, CK_DETAIL,
 # CK_EXIT (its exit code, or - when it did not run to the end) and CK_LINE
-# (its first non-blank output line, cleaned, or empty). Anything that is not
-# one of the two recognised answers is a failed check.
+# (its first non-blank output line, cut to printable ASCII, or empty).
+# Anything that is not one of the two recognised answers is a failed check.
 update_classify() {
 	local out code line
 	CK_STATE=check-failed
@@ -948,8 +951,11 @@ update_classify() {
 	fi
 	CK_EXIT=${code}
 
+	# Printable ASCII only: tabs, control characters and every other byte
+	# (invalid UTF-8 among them) are dropped, so the status file stays
+	# readable in any locale.
 	line=$(printf '%s\n' "${out}" | LC_ALL=C grep -m 1 -v '^[[:space:]]*$' |
-		LC_ALL=C tr -d '[:cntrl:]')
+		LC_ALL=C tr -cd '[:print:]')
 	CK_LINE=${line:0:200}
 
 	if [ "${code}" -eq 0 ] && update_has_line "${out}" -x \

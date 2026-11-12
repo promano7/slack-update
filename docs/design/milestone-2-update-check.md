@@ -95,7 +95,9 @@ The exact lines of the first two rows are matched as whole lines. A process
 named by a lock file is running when `/proc/<pid>` exists.
 
 For `unrecognised`, the first non-blank line of the output is stored as the
-detail, with tabs and control characters removed and cut to 200 characters.
+detail. Only its printable ASCII characters are kept (tabs, control characters
+and every other byte, such as invalid UTF-8, are removed), and the result is
+cut to 200 characters.
 
 The command then applies the notification rule, writes the status file, and
 appends a line to the log. It prints one line with the result, for example
@@ -263,7 +265,7 @@ notified=updates-available
 | `format` | `1`. |
 | `state` | One of the states above, except `unknown`. |
 | `reason` | The reason for `check-failed`; empty otherwise. |
-| `detail` | The stored output line for `unrecognised`; empty otherwise. |
+| `detail` | The stored output line for `unrecognised`, in printable ASCII; empty otherwise. |
 | `checked` | Time of the last check, in seconds since the epoch. |
 | `succeeded` | Time of the last check that was not `check-failed`; `0` if none. |
 | `failures` | Number of consecutive failed checks; `0` after a success. |
@@ -274,7 +276,9 @@ Times are seconds since the epoch so that no date format has to be parsed.
 Values that can be computed, such as the time of the next check, are not
 stored.
 
-**Reading.** Unknown keys are ignored. A missing required key, a value that is
+**Reading.** The file is matched byte by byte, in the C locale, so a byte
+that is not valid in the user's locale does not make it damaged. Unknown keys
+are ignored. A missing required key, a value that is
 not valid, a `format` other than 1, or a file that cannot be read gives
 `unknown`, with a warning on standard error. A check then writes a new file
 from nothing, so `failures` and `notified` start over.

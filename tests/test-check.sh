@@ -163,6 +163,32 @@ run_update check
 detail=$(status_get detail)
 assert_equal "detail is cut to 200 characters" 200 "${#detail}"
 
+# A byte that is not valid UTF-8 in the output does not damage the status
+# file under a UTF-8 locale: the detail keeps printable ASCII only.
+utf8_locale=$(locale -a 2>/dev/null | grep -i 'utf-\?8' | grep -v '^C\.' | head -n 1)
+[ -n "${utf8_locale}" ] ||
+	utf8_locale=$(locale -a 2>/dev/null | grep -i 'utf-\?8' | head -n 1)
+if [ -n "${utf8_locale}" ]; then
+	update_fixture_new
+	slackpkg_answer 0 "$(printf 'odd \xff output')" ""
+	LC_ALL=${utf8_locale} run_update check
+	assert_equal "invalid UTF-8: exit 2" 2 "${STATUS}"
+	assert_equal "invalid UTF-8: check-failed" check-failed "$(status_get state)"
+	assert_equal "invalid UTF-8: unrecognised" unrecognised "$(status_get reason)"
+	assert_equal "invalid UTF-8: detail is printable ASCII" "odd  output" \
+		"$(status_get detail)"
+	LC_ALL=${utf8_locale} run_update status
+	assert_equal "invalid UTF-8: status reads the file (exit 2)" 2 "${STATUS}"
+	assert_equal "invalid UTF-8: status gives no warning" "" "${ERR}"
+	# A file written before the cleaning still reads, byte by byte.
+	status_seed state=check-failed reason=unrecognised \
+		detail="$(printf 'odd \xff output')" failures=1 failing_since=1794484000
+	LC_ALL=${utf8_locale} run_update status
+	assert_equal "invalid UTF-8 in the file: status exit 2" 2 "${STATUS}"
+else
+	printf '# skipped: no UTF-8 locale for the invalid UTF-8 case\n'
+fi
+
 # Review Focus 4: a warning before the answer does not hide it.
 update_fixture_new
 slackpkg_answer 0 "WARNING: something odd
