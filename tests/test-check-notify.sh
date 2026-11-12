@@ -45,7 +45,10 @@ assert_equal "updates: text" \
 	"--app-name=slack-update|Slackware updates available|There are new ChangeLog entries since the last slackpkg update." \
 	"$(cat "${FAKE_NOTIFY_LOG}")"
 assert_equal "updates: notified" updates-available "$(status_get notified)"
+logf="${XDG_STATE_HOME}/slack-update/check.log"
+assert_equal "log: sent" sent "$(tail -n 1 "${logf}" | cut -f6)"
 run_update check
+assert_equal "log: none due is -" "-" "$(tail -n 1 "${logf}" | cut -f6)"
 assert_equal "updates twice: still one" 1 "$(notes)"
 run_update check
 assert_equal "a new login changes nothing" 1 "$(notes)"
@@ -107,6 +110,8 @@ assert_equal "failing notify keeps exit 1" 1 "${STATUS}"
 assert_contains "failing notify warns" "slack-update: warning: " "${ERR}"
 assert_equal "failing notify: notified unchanged" none "$(status_get notified)"
 assert_equal "failing notify: nothing recorded" 0 "$(notes)"
+assert_equal "log: failed" failed "$(tail -n 1 "${XDG_STATE_HOME}/slack-update/check.log" | cut -f6)"
+assert_contains "warning text" "slack-update: warning: cannot send the notification" "${ERR}"
 run_update check
 assert_equal "next check notifies" 1 "$(notes)"
 assert_equal "then notified is set" updates-available "$(status_get notified)"
@@ -117,5 +122,17 @@ SLACK_UPDATE_NOTIFY=/nonexistent run_update check
 assert_equal "missing notify keeps exit 1" 1 "${STATUS}"
 assert_contains "missing notify warns" "slack-update: warning: " "${ERR}"
 assert_equal "missing notify: notified unchanged" none "$(status_get notified)"
+
+# A notify command that writes several lines on stderr and fails.
+update_fixture_new
+slackpkg_updates
+noisy="${FIXTURE}/noisy-notify"
+printf '#!/bin/bash\necho first >&2\necho second >&2\nexit 1\n' >"${noisy}"
+chmod +x "${noisy}"
+SLACK_UPDATE_NOTIFY="${noisy}" run_update check
+assert_equal "noisy notify keeps exit 1" 1 "${STATUS}"
+assert_contains "noisy notify warning" "slack-update: warning: cannot send the notification" "${ERR}"
+assert_equal "noisy notify: every stderr line is ours" 0 \
+	"$(printf '%s\n' "${ERR}" | grep -vc '^slack-update: ')"
 
 finish

@@ -208,7 +208,7 @@ After the check is classified:
 - A failure shorter than 24 hours leaves `notified` alone. Going from updates
   available to a short failure and back does not notify twice.
 - The notification is sent with `notify-send --app-name=slack-update`. When it
-  fails (no session bus, program missing), the check prints a warning, logs it,
+  fails (no session bus, program missing), the check prints a warning, records `failed` in the log,
   and leaves `notified` unchanged, so the next check tries again.
 - The notification is sent before the status file is written. If that write
   then fails, the notification may be repeated once by a later check. This is
@@ -285,6 +285,7 @@ old `status` is left as it was, and `check` exits 2.
 | 3 | Reason, or `-` |
 | 4 | Exit code of `slackpkg`, or `-` when it did not run to the end |
 | 5 | First non-blank line of its output, cleaned as for `detail`, or `-` |
+| 6 | Notification: `sent`, `failed`, or `-` when none was due |
 
 When the log has more than 1100 lines it is cut to the last 1000, written with
 the same temporary file and rename. A log that cannot be written produces a

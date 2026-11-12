@@ -307,7 +307,7 @@ slackpkg_updates
 run_update check
 assert_equal "log: one line" 1 "$(wc -l <"$(LOGF)")"
 assert_equal "log: fields" \
-	"2026-11-12T12:00:00|updates-available|-|100|Slackpkg: Updated packages are available since last check." \
+	"2026-11-12T12:00:00|updates-available|-|100|Slackpkg: Updated packages are available since last check.|sent" \
 	"$(tr '\t' '|' <"$(LOGF)")"
 
 update_fixture_new
@@ -316,6 +316,7 @@ printf '3\n' >"${FAKE_SLACKPKG_DIR}/check-updates.sleep"
 SLACK_UPDATE_TIMEOUT=1 run_update check
 assert_equal "log: timeout has - as exit code" "-" "$(cut -f4 "$(LOGF)")"
 assert_equal "log: timeout has - as line" "-" "$(cut -f5 "$(LOGF)")"
+assert_equal "log: no notification is -" "-" "$(cut -f6 "$(LOGF)")"
 
 log_seed() {
 	mkdir -p "${XDG_STATE_HOME}/slack-update"

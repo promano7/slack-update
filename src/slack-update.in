@@ -1004,6 +1004,7 @@ update_apply() {
 # ST_NOTIFIED alone, so the next check tries again.
 update_notify_rule() {
 	local now=$1 summary="" body="" new="" err
+	CK_NOTIFY=-
 	case "${ST_STATE}" in
 	updates-available)
 		if [ "${ST_NOTIFIED}" != updates-available ]; then
@@ -1027,7 +1028,9 @@ update_notify_rule() {
 	[ -n "${new}" ] || return 0
 	if err=$("${UPD_NOTIFY}" --app-name=slack-update "${summary}" "${body}" 2>&1 >/dev/null); then
 		ST_NOTIFIED=${new}
+		CK_NOTIFY=sent
 	else
+		CK_NOTIFY=failed
 		err=${err//$'\n'/ }
 		update_warn "cannot send the notification${err:+: ${err}}"
 	fi
@@ -1060,8 +1063,8 @@ update_log_append() {
 	file="${dir}/check.log"
 	tmp="${file}.tmp.$$"
 	stamp=$(date -d "@${now}" +%Y-%m-%dT%H:%M:%S 2>/dev/null) || stamp=${now}
-	if ! { printf '%s\t%s\t%s\t%s\t%s\n' "${stamp}" "${CK_STATE}" \
-		"${CK_REASON:--}" "${CK_EXIT:--}" "${CK_LINE:--}" >>"${file}"; } 2>/dev/null; then
+	if ! { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${stamp}" "${CK_STATE}" \
+		"${CK_REASON:--}" "${CK_EXIT:--}" "${CK_LINE:--}" "${CK_NOTIFY:--}" >>"${file}"; } 2>/dev/null; then
 		update_warn "cannot write the check log ${file}"
 		return 0
 	fi
