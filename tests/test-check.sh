@@ -280,6 +280,36 @@ else
 	pass "the default is /usr/sbin/slackpkg (absent here, so not run)"
 fi
 
+# Root is refused. A user namespace (unshare -r) gives an EUID of 0 without
+# real root.
+if unshare -r true 2>/dev/null; then
+	update_fixture_new
+	slackpkg_no_updates
+	OUT=$(unshare -r "${SLACK_UPDATE}" check 2>"${FIXTURE}/stderr")
+	STATUS=$?
+	ERR=$(cat "${FIXTURE}/stderr")
+	assert_equal "root: check exits 2" 2 "${STATUS}"
+	assert_contains "root: check says why" \
+		"slack-update: check never runs as root" "${ERR}"
+	assert_equal "root: check runs no slackpkg" "" \
+		"$(cat "${FAKE_SLACKPKG_DIR}/calls.log" 2>/dev/null)"
+else
+	printf '# skipped: unshare -r not available\n'
+fi
+
+# status works as root. A user namespace (unshare -r) gives an EUID of 0
+# without real root.
+if unshare -r true 2>/dev/null; then
+	update_fixture_new
+	OUT=$(unshare -r "${SLACK_UPDATE}" status 2>"${FIXTURE}/stderr")
+	STATUS=$?
+	ERR=$(cat "${FIXTURE}/stderr")
+	assert_equal "root: status is not refused (exit 3, no state)" 3 "${STATUS}"
+	assert_contains "root: status prints the state" "State: unknown" "${OUT}"
+else
+	printf '# skipped: unshare -r not available\n'
+fi
+
 update_fixture_new
 run_update check extra
 assert_equal "extra argument is a usage error" 64 "${STATUS}"

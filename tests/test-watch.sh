@@ -187,6 +187,23 @@ else
 	fail "SIGTERM: at most one check" "got ${checks}"
 fi
 
+# Root is refused. A user namespace (unshare -r) gives an EUID of 0 without
+# real root.
+if unshare -r true 2>/dev/null; then
+	update_fixture_new
+	slackpkg_no_updates
+	OUT=$(unshare -r "${SLACK_UPDATE}" watch 2>"${FIXTURE}/stderr")
+	STATUS=$?
+	ERR=$(cat "${FIXTURE}/stderr")
+	assert_equal "root: watch exits 2" 2 "${STATUS}"
+	assert_contains "root: watch says why" \
+		"slack-update: watch never runs as root" "${ERR}"
+	assert_equal "root: watch runs no slackpkg" "" \
+		"$(cat "${FAKE_SLACKPKG_DIR}/calls.log" 2>/dev/null)"
+else
+	printf '# skipped: unshare -r not available\n'
+fi
+
 # Usage.
 update_fixture_new
 run_update watch extra
