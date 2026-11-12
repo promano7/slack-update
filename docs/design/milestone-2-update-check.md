@@ -220,8 +220,9 @@ After the check is classified:
   does not notify twice. A machine that was off for days, whose first check
   after login fails, is not told that the check is failing.
 - The notification is sent with `notify-send --app-name=slack-update`. When it
-  fails (no session bus, program missing), the check prints a warning, records `failed` in the log,
-  and leaves `notified` unchanged, so the next check tries again.
+  fails (no session bus, program missing), the check prints a warning, records
+  `failed` in the log, and leaves `notified` unchanged, so the next check tries
+  again.
 - The new result is written to the temporary status file (see "Writing" below)
   before the notification is sent. When that write fails, no notification is
   sent, the log records `-`, and `check` exits 2, so a state directory that

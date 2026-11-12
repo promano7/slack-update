@@ -35,8 +35,8 @@ make install        # as root
 ```
 
 This installs `/usr/bin/slack-update` and the autostart entry
-`/etc/xdg/autostart/slack-update-watch.desktop` (see "Update check"). To install somewhere else, or to remove
-it, see [BUILD.md](BUILD.md).
+`/etc/xdg/autostart/slack-update-watch.desktop` (see "Update check"). To
+install somewhere else, or to remove it, see [BUILD.md](BUILD.md).
 
 ## Run
 
@@ -94,7 +94,7 @@ output is kept with it).
 | --- | --- | --- | --- |
 | 0 | No new updates | No new updates | Normal end, or another `watch` of the same user is already running |
 | 1 | Updates available | Updates available | |
-| 2 | The check failed, or its result could not be stored; also when run as root | The last check failed | Refused: run as root, no state directory, or no session bus |
+| 2 | The check failed, or its result could not be stored; also when run as root | The last check failed | Refused: run as root, no state directory (or it cannot be created), the lock cannot be opened, or no session bus |
 | 3 | | Unknown: no valid result | |
 | 64 | Wrong command line | Wrong command line | Wrong command line |
 
@@ -127,7 +127,14 @@ tries again.
 starts `slack-update watch` at login for every user. To turn it off for
 yourself, open the startup applications settings of your desktop and switch
 off "slack-update watch". The settings write a hidden copy of the entry to
-`~/.config/autostart`; the file in `/etc/xdg/autostart` stays as it is.
+`~/.config/autostart`; the file in `/etc/xdg/autostart` stays as it is. If your
+desktop has no such setting, create the file
+`~/.config/autostart/slack-update-watch.desktop` with these two lines:
+
+```
+[Desktop Entry]
+Hidden=true
+```
 
 ### State directory
 

@@ -52,12 +52,13 @@ Exit status of "broken": 0 no broken package found, 1 at least one broken
 package, 2 the check was not completed, 64 wrong command line.
 
 Exit status of "check": 0 no new updates, 1 updates available, 2 the check
-failed, 64 wrong command line.
+failed or its result could not be stored, 64 wrong command line.
 
 Exit status of "status": 0 no new updates, 1 updates available, 2 the last
 check failed, 3 unknown (no valid check result), 64 wrong command line.
 
-Exit status of "watch": 0 normal end, 2 refused, 64 wrong command line.
+Exit status of "watch": 0 normal end, or another watch is already running,
+2 refused, 64 wrong command line.
 EOF
 }
 
