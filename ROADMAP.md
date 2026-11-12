@@ -188,11 +188,16 @@ Goal: without root, know whether stock updates exist and tell the user once.
 - [x] Send one desktop notification per change of state, not one per check
 - [x] Run the check on a timer inside the user's session, as D8 defines
 - [x] Test the check logic with the fake `slackpkg`, without a graphical session
+- [ ] Make the status write fail when `status` is a directory (`mv -fT`):
+      today `mv` moves the file into it, and the check notifies on every run
 
 Exit criteria: each of these was produced on the test machine, reported with the
 right state, and recorded in `docs/verified-facts.md`: no updates; real updates,
 with exactly one notification; an unreachable mirror; a lock held by another
-process; an outdated `slackpkg.conf`.
+process; an outdated `slackpkg.conf`. In the Cinnamon session: the autostart
+entry starts `watch`, shows in the startup applications settings and can be
+turned off there; `watch` ends after logout; a new login less than a minute
+after logout, also while a check runs, gets a running `watch`.
 
 ## Milestone 3 - slackpkg cycle in a terminal
 
@@ -450,4 +455,5 @@ settled decision moves to the decision log.
 | 2026-11-11 | D9, baseline part: the baseline lives in `$XDG_STATE_HOME/slack-update/` (default `~/.local/state/slack-update/`) as `broken-last` and `broken-reference`, plain text with a format number. The reference moves only when the installed package list has changed since the last check. |
 | 2026-11-11 | Offering a rebuild stays in Milestones 7 and 8; the breakage command of 1b only reports. |
 | 2026-11-12 | D8: an XDG autostart entry, installed for every user and turned off per user, starts `slack-update watch`, a loop that wakes every 5 minutes, 2 minutes after login. A check is due 6 hours after the last one; after a failure the wait grows 15 min, 30 min, 1 h, 2 h, 4 h, then 6 h. A notification is sent when updates become available, and when the check has been failing for 24 hours; never twice for the same state. Full rules in `docs/design/milestone-2-update-check.md`. |
+| 2026-11-12 | D8, refined during the build after the final review: the "check failing" notification also needs 3 failed checks in a row, so a failure before a shutdown and a short outage at the next login do not notify; `watch` never starts a check less than 15 minutes after its last one; a new `watch` waits up to 450 s for the lock of the previous session's `watch`; slackpkg is run as `/usr/sbin/slackpkg`; `check.log` gets a sixth field with the notification result. |
 | 2026-11-12 | D9, the rest: the status file `status` and the log `check.log` (last 1000 lines) live next to the baseline. `status` is `key=value` lines with a format number, written to a temporary file and renamed, and never sourced. |
