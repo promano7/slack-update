@@ -278,10 +278,10 @@ Robustness: a damaged status file is replaced by a valid one; a read-only state 
 
 Done with the author, as the normal user, on the test machine. Nothing here needs root: slackpkg reads its configuration from the directory in `CONF` (fact 8d), so a copy of `/etc/slackpkg` can be changed freely. Each result goes into a new section of `docs/verified-facts.md`, dated, with how it was produced.
 
-- [ ] **Step 1:** No updates: right after the author's `slackpkg update`, run `build/slack-update check` (nothing is installed system-wide); expect exit 0 and `no-new-updates`.
-- [ ] **Step 2:** Unreachable mirror: `cp -a /etc/slackpkg "$copy"`, make `$copy/mirrors` select only `http://unreachable.invalid/`, run `CONF=$copy build/slack-update check`; expect `mirror-unreachable`.
-- [ ] **Step 3:** Outdated configuration: in a fresh copy, change `SLACKCFVERSION` in `slackpkg.conf` to `1.0` (slackpkg compares it with its own version, `core-functions.sh` line 210); expect `config-outdated`.
-- [ ] **Step 4:** Lock held: `touch /var/lock/slackpkg.$$` from a shell that stays open; expect `slackpkg-running`; close the shell, leaving the file, and expect `stale-lock`; remove the file.
+- [x] **Step 1:** No updates: right after the author's `slackpkg update`, run `build/slack-update check` (nothing is installed system-wide); expect exit 0 and `no-new-updates`.
+- [x] **Step 2:** Unreachable mirror: `cp -a /etc/slackpkg "$copy"`, make `$copy/mirrors` select only `http://unreachable.invalid/slackware64-current/` (the URL must end in `-current/`, fact 61), run `CONF=$copy build/slack-update check`; expect `mirror-unreachable`.
+- [x] **Step 3:** Outdated configuration: in a fresh copy, change `SLACKCFVERSION` in `slackpkg.conf` to `1.0` (slackpkg compares it with its own version, `core-functions.sh` line 210); expect `config-outdated`.
+- [x] **Step 4:** Lock held: `touch /var/lock/slackpkg.$$` from a shell that stays open; expect `slackpkg-running`; close the shell, leaving the file, and expect `stale-lock`; remove the file.
 - [ ] **Step 5:** Real updates with exactly one notification: copy `data/slack-update-watch.desktop` to `~/.config/autostart/` with `Exec=` set to the absolute path of `build/slack-update watch`, log in again, and wait until ChangeLog entries appear on the mirror; expect one notification and `check.log` showing later checks with no second one.
 - [ ] **Step 6:** The autostart entry starts `watch` at login (`pgrep -af 'slack-update watch'`), and `watch` is gone after logout.
 - [ ] **Step 7:** Record the results, tick the exit criteria in `ROADMAP.md`, update the Status line, commit — `git commit -m "Record the exit criteria of Milestone 2"`.

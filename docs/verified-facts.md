@@ -158,6 +158,23 @@ Checked on 2026-11-11 on the test machine, as a normal user.
 | 57 | No installed `_SBo` package ships a file under a Perl module directory, so where SBo Perl modules are installed could not be observed here. | run |
 | 58 | The csb README says its packages can be built one at a time in the order of `BUILD_ORDER`, as an alternative to `build-cinnamon.sh`. Each package has its own directory. | web (2026-11-10) |
 
+## Exit criteria of Milestone 2
+
+Checked on 2026-11-13 on the test machine (kernel 7.3.4, slackpkg 16.0.1), as
+a normal user, with `build/slack-update` built from commit `f81a547`. Nothing
+was installed system-wide. The changed configurations were copies of
+`/etc/slackpkg` passed with `CONF` (fact 8d). Each run of `check` was followed
+by `status`; both gave the same state, and `check.log` got one line per run.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 59 | No updates: right after the author's `slackpkg update` of 18:52, `check` printed "No new updates." and exited 0; `status` showed "no new updates" with the warning that this does not mean every package is up to date, and exited 0. The check took under one second. | run |
+| 60 | Unreachable mirror: with a copy whose only mirror is `http://unreachable.invalid/slackware64-current/`, `check` printed "Check failed: the mirror could not be reached." and exited 2 (reason `mirror-unreachable`); `status` exited 2. | run |
+| 61 | slackpkg takes the release of the mirror from its URL: the text after the last `-`, without the final character (`core-functions.sh` line 292). For a mirror that does not end in `-current/` it runs `rm -f /var/lib/slackpkg/current`, which as root silently drops the marker of the "-current mirror" question. As a normal user the `rm` fails and prints "rm: cannot remove '//var/lib/slackpkg/current': Permission denied"; `check` did not recognise that line and reported the check as failed (reason `unrecognised`), which is the fail-closed rule. Seen with the mirror `http://unreachable.invalid/`; the file was not changed. | run, source |
+| 62 | Outdated configuration: with `SLACKCFVERSION=1.0` set in a copy of `slackpkg.conf` (slackpkg uses the variable only to compare it with its own version, `core-functions.sh` lines 194 to 210), `check` printed "Check failed: slackpkg.conf is outdated." and exited 2 (reason `config-outdated`). | run |
+| 63 | Lock held: with `/var/lock/slackpkg.PID` naming a running process (a `sleep`), `check` printed "Check failed: slackpkg is running." and exited 2 (reason `slackpkg-running`). After that process ended, with the file left in place, it printed "Check failed: a slackpkg lock file names a process that is not running." and exited 2 (reason `stale-lock`). With the file removed, the next check gave "no new updates" again. | run |
+| 64 | None of the failed checks above sent a notification: the run of failures reached 5 checks in a row but was under 24 hours old, and the field `notified` stayed `none`. | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an

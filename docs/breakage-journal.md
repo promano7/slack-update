@@ -129,3 +129,39 @@ was built, and compared with the prototype on the same system.
 
 The prototype stays in use for the procedure above until part 1c decides
 otherwise.
+
+### 2026-11-13 - upgrade 2
+
+Snapshots: `2026-11-13T18-51-51` (before `slackpkg update`) and
+`2026-11-13T18-57-32` (after the upgrade). The mirror's newest ChangeLog entry
+was `Thu Nov 12 23:50:35 UTC 2026`.
+
+Stock upgrade only. No SBo package and no flatpak was updated.
+
+- 37 stock packages were upgraded or rebuilt. None was added and none was
+  removed, so the third-party packages stayed at 52 and the ELF files checked
+  at 150. The kernel stayed at 7.3.4 and Python at 3.12.
+- One shared library changed its name: `libjxl` 0.12.0 to 0.13.0, marked
+  "Shared library .so-version bump." in the ChangeLog. Slackware rebuilt its
+  users against it (`digikam`, `ffmpeg`, `geeqie`, `gimp`, `imagemagick`,
+  `kimageformats`, `kimageformats5`, `krita`, `libvips`). Only
+  `libjxl*.so.0.13` is left in `/usr/lib64`; no third-party ELF file needed the
+  old name.
+- Other upgrades: `appstream`, `autoconf-archive`, `autofs`, `avahi` (a git
+  snapshot to 0.9_rc5), `cmake`, `dkms`, `flex`, `freerdp`, `frei0r-plugins`,
+  `git`, `httpd`, `ibus-table`, `intel-media-driver`, `libblockdev`, `libtatsu`,
+  `mesa`, `mobile-broadband-provider-info`, `nodejs`, `openexr` (security fix),
+  `p11-kit`, `qtkeychain`, `rust`, `sip`, `sshfs`, `usb_modeswitch`, `vim`,
+  `vim-gvim`.
+- Findings that appeared: none. Findings that went away: none.
+- Informational: unchanged (the `muffin` plugin).
+- `slack-update broken` after the upgrade: exit 0, 52 third-party packages and
+  150 ELF files, the same result as the prototype, in about 12 seconds.
+
+Breakage noticed by the user: not yet confirmed by the author.
+
+What this entry shows: a library name change in the stock system broke no
+third-party package, because none of them links to `libjxl`. It is again not
+evidence that the check finds real breakage.
+
+Upgrades recorded so far: 2 of the 5 the roadmap asks for.
