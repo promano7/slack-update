@@ -33,6 +33,48 @@ root_run() {
 	return 0
 }
 
+# root_lock_test ACTION - test command of the run lock. "take" takes the lock
+# and prints taken; "held" prints whether another process holds it; "take-held"
+# takes it, then prints whether the lock is seen as held from a new descriptor.
+root_lock_test() {
+	case "${1:-}" in
+	take) cycle_lock_take && echo taken ;;
+	held)
+		if cycle_lock_held; then echo held; else echo free; fi
+		;;
+	take-held)
+		cycle_lock_take || return 1
+		if cycle_lock_held; then echo held; else echo free; fi
+		;;
+	*) return "${EXIT_USAGE}" ;;
+	esac
+}
+
+# root_state_test ACTION [KEY=VALUE...] - test command of run-state. "read"
+# prints every RS_ variable as NAME=value; "write" reads, merges the
+# arguments, writes, reads again and prints; "interrupted" prints whether the
+# last run is seen as interrupted.
+root_state_test() {
+	local action=${1:-} name
+	[ "$#" -eq 0 ] || shift
+	case "${action}" in
+	read | write | interrupted) ;;
+	*) return "${EXIT_USAGE}" ;;
+	esac
+	cycle_state_read
+	if [ "${action}" = write ]; then
+		cycle_state_write "$@" || return 1
+		cycle_state_read
+	fi
+	if [ "${action}" = interrupted ]; then
+		if cycle_run_interrupted; then echo interrupted; else echo not-interrupted; fi
+		return 0
+	fi
+	while IFS= read -r name; do
+		printf '%s=%s\n' "${name}" "${!name}"
+	done < <(compgen -v RS_ | LC_ALL=C sort)
+}
+
 root_main() {
 	local command=${1:-} clean=0 reason
 
@@ -56,7 +98,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate) ;;
+	run | --print-config | --gate | --lock-test | --state-test) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -84,6 +126,19 @@ root_main() {
 			return "${EXIT_USAGE}"
 		fi
 		cycle_gate
+		;;
+	--lock-test | --state-test)
+		# Hidden test commands.
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		shift
+		if [ "${command}" = --lock-test ]; then
+			root_lock_test "$@"
+		else
+			root_state_test "$@"
+		fi
 		;;
 	run) root_run ;;
 	esac

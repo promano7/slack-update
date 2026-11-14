@@ -352,3 +352,186 @@ cycle_gate() {
 	fi
 	return "${ok}"
 }
+
+# cycle_root_owned_ok PATH - succeed when PATH exists, is not a symbolic link,
+# is owned by the effective user and is not writable by group or others. In
+# the real system that user is root, so the root phase touches only what no
+# normal user can change.
+cycle_root_owned_ok() {
+	local mode
+	[ -e "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 1
+	mode=$(/usr/bin/stat -c '%a' -- "$1") || return 1
+	# The last two octal digits are group and others; bit 2 is write.
+	mode=${mode: -2}
+	case "${mode}" in
+	*[2367]*) return 1 ;;
+	esac
+	return 0
+}
+
+# cycle_lock_held - succeed when a run holds the run lock: the file exists
+# and a shared lock on it cannot be taken without waiting. Called by normal
+# users; it only opens the file for reading and never creates anything.
+cycle_lock_held() {
+	local file=${CY_STATE_DIR}/run.lock
+	[ -r "${file}" ] || return 1
+	! "${CY_FLOCK}" -n -s 9 9<"${file}"
+}
+
+# cycle_lock_take - root phase only. Create the state directory (0755) and
+# run.lock (0644) when missing, open the lock on descriptor 7 and take it
+# exclusively without waiting. Return 1 with a message when another process
+# holds it, or when the directory or the file could be written by anyone but
+# the effective user.
+#
+# Descriptor 7 stays open for the rest of the run, and so does the lock. Every
+# child process inherits the descriptor, so the lock outlives the root phase
+# itself for as long as any child still runs.
+cycle_lock_take() {
+	local dir=${CY_STATE_DIR} file=${CY_STATE_DIR}/run.lock
+	if [ ! -e "${dir}" ]; then
+		mkdir -p -m 0755 -- "${dir}" || return 1
+	fi
+	if ! cycle_root_owned_ok "${dir}"; then
+		printf 'slack-update: %s is not owned by the current user or can be written by others\n' \
+			"${dir}"
+		return 1
+	fi
+	if [ ! -e "${file}" ]; then
+		(umask 022 && : >>"${file}") || return 1
+	fi
+	if ! cycle_root_owned_ok "${file}"; then
+		printf 'slack-update: %s is not owned by the current user or can be written by others\n' \
+			"${file}"
+		return 1
+	fi
+	exec 7>>"${file}" || return 1
+	if ! "${CY_FLOCK}" -n -x 7; then
+		exec 7>&-
+		printf 'slack-update: another run holds the run lock\n'
+		return 1
+	fi
+	return 0
+}
+
+# Keys of run-state, in the order they are written. The names of the steps
+# in result_STEP and reason_STEP are update, install_new, upgrade_all,
+# clean_system and kernel. Each key KEY is read into RS_KEY in upper case.
+CY_RS_KEYS="state step started ended journal reason last_release_installed
+last_release_mirror result_update reason_update result_install_new
+reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
+reason_clean_system result_kernel reason_kernel restart_needed dotnew"
+
+# cycle_state_clear - empty every RS_* variable.
+cycle_state_clear() {
+	local key
+	for key in ${CY_RS_KEYS}; do
+		printf -v "RS_${key^^}" '%s' ""
+	done
+}
+
+# cycle_state_read - read $CY_STATE_DIR/run-state line by line into the RS_*
+# variables; never source it. RS_STATE is none when there is no file and
+# damaged for a file that is unreadable, has a repeated key, a carriage
+# return, a line without "=", a missing or different format, or an unknown
+# state. Unknown keys are ignored, so a later writer of format 1 may add some.
+cycle_state_read() {
+	local file=${CY_STATE_DIR}/run-state line key value format="" known
+	local -A seen=()
+	cycle_state_clear
+	if [ ! -e "${file}" ]; then
+		RS_STATE=none
+		return 0
+	fi
+	if [ ! -f "${file}" ] || [ ! -r "${file}" ]; then
+		cycle_state_clear
+		RS_STATE=damaged
+		return 0
+	fi
+	while IFS= read -r line || [ -n "${line}" ]; do
+		case "${line}" in
+		*$'\r'* | "") cycle_state_clear; RS_STATE=damaged; return 0 ;;
+		*=*) ;;
+		*) cycle_state_clear; RS_STATE=damaged; return 0 ;;
+		esac
+		key=${line%%=*}
+		value=${line#*=}
+		if [ -n "${seen[${key}]+x}" ]; then
+			cycle_state_clear
+			RS_STATE=damaged
+			return 0
+		fi
+		seen[${key}]=1
+		if [ "${key}" = format ]; then
+			format=${value}
+			continue
+		fi
+		for known in ${CY_RS_KEYS}; do
+			if [ "${known}" = "${key}" ]; then
+				printf -v "RS_${key^^}" '%s' "${value}"
+				break
+			fi
+		done
+	done <"${file}"
+	case "${format}:${RS_STATE}" in
+	1:in-progress | 1:completed | 1:completed-with-warnings | 1:failed | 1:cancelled) ;;
+	*)
+		cycle_state_clear
+		RS_STATE=damaged
+		;;
+	esac
+	return 0
+}
+
+# cycle_state_write KEY=VALUE... - merge the arguments into the RS_* values
+# read last, and write the whole file: to run-state.tmp.PID, then renamed,
+# mode 0644. Root phase only. Return 1 and write nothing for an unknown key,
+# a value with a newline or a carriage return, or a state directory that is
+# not owned by the effective user or can be written by others.
+cycle_state_write() {
+	local dir=${CY_STATE_DIR} arg key known found key_list tmp
+	for arg in "$@"; do
+		key=${arg%%=*}
+		case "${arg}" in
+		*=*) ;;
+		*) return 1 ;;
+		esac
+		case "${arg#*=}" in
+		*$'\n'* | *$'\r'*) return 1 ;;
+		esac
+		found=0
+		for known in ${CY_RS_KEYS}; do
+			[ "${known}" = "${key}" ] && found=1
+		done
+		[ "${found}" -eq 1 ] || return 1
+	done
+	cycle_root_owned_ok "${dir}" || return 1
+	for arg in "$@"; do
+		key=${arg%%=*}
+		printf -v "RS_${key^^}" '%s' "${arg#*=}"
+	done
+	tmp=${dir}/run-state.tmp.$$
+	key_list=${CY_RS_KEYS}
+	(
+		umask 022
+		printf 'format=1\n'
+		for key in ${key_list}; do
+			known=RS_${key^^}
+			[ -z "${!known}" ] || printf '%s=%s\n' "${key}" "${!known}"
+		done
+	) >"${tmp}" || {
+		rm -f -- "${tmp}"
+		return 1
+	}
+	chmod 0644 -- "${tmp}" && mv -fT -- "${tmp}" "${dir}/run-state" || {
+		rm -f -- "${tmp}"
+		return 1
+	}
+}
+
+# cycle_run_interrupted - succeed when the last run is "in progress" and no
+# process holds the lock: the run stopped without writing its end.
+# cycle_state_read must have been called.
+cycle_run_interrupted() {
+	[ "${RS_STATE}" = in-progress ] && ! cycle_lock_held
+}

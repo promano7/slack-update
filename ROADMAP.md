@@ -265,8 +265,9 @@ first milestone that runs as root.
       step failed
 - [ ] Keep the run alive when the terminal or the session closes, as chosen in
       D15, and support running from a plain console without a graphical session
-- [ ] Write the lock and the states "run in progress" and "run incomplete at
-      step X" as D27 defines
+- [x] Write the lock and the states "run in progress" and "run incomplete at
+      step X" as D27 defines (2026-11-14; run lock and `run-state` in
+      `src/cycle-common.sh`, tested by `tests/test-cycle-lock.sh`)
 - [ ] Make `check` and `watch` skip their check while a run holds the lock,
       and check again after a run has ended (D27)
 - [ ] Refuse the cycle when the installed release and the mirror target
