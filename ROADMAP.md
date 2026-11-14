@@ -12,8 +12,8 @@ is written for a reader who administers a Slackware system.
 parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 has started: the snapshot procedure is in `BUILD.md` and its
-decisions are settled; its exit criteria and the rest of its design come next. Milestones 3 to 8 are not started; a few measurements for them
+Milestone 3 has started: the snapshot procedure is in `BUILD.md`, its decisions
+are settled and its design is approved; the implementation plan comes next. Milestones 3 to 8 are not started; a few measurements for them
 were made early and are already ticked.
 
 ## How to read this file
@@ -221,7 +221,8 @@ first milestone that runs as root.
       server. No restore has been made yet.)
 - [x] Settle D12 to D16, D18, D19, D26 and D27 (2026-11-14;
       `docs/design/milestone-3-slackpkg-cycle.md`)
-- [ ] Write the exit criteria of this milestone and complete its design
+- [x] Write the exit criteria of this milestone and complete its design
+      (2026-11-14, approved by the author)
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
@@ -278,14 +279,26 @@ first milestone that runs as root.
 - [ ] Document in `README.md` every command the tool runs as root and every
       action it asks confirmation for
 
-Exit criteria: each guard gets its own criterion; the full list is written when
-the decisions above are settled. It includes at least these. Ten runs, recorded
-in run journals, that together include a kernel upgrade, a `.new` prompt, a
-slackpkg self-upgrade, a failed step and a cancelled run, each ending in the
-expected state. On the test machine, with a snapshot taken, the `clean-system`
-guard refused a run with a tagged candidate, and allowed a run whose only
-candidate was former stock. In a separate root, or with a snapshot taken, the
-gate refused a configuration that is not in the table.
+Exit criteria (full list in `docs/design/milestone-3-slackpkg-cycle.md`):
+
+- Each guard shown refusing: the tool run as root; the gate, for an unknown
+  release, a mirror of another release, a lilo configuration and a slackpkg+
+  file, in the front end and in the root phase; the run lock; the
+  `clean-system` guard on the test machine with a snapshot taken (a dummy
+  package with an untested tag skipped the step, a dummy former stock package
+  let it run); a lost blacklist line reported; the kernel check offering
+  `update-grub` only for a stale `grub.cfg`; test mode refused in a root run.
+- A run survived a closed terminal and was attached again, and worked from a
+  plain console; a killed run left "in progress" and the next run warned.
+- Ten real runs on the test machine, recorded in run journals, each ending in
+  the expected state. Together they include a kernel upgrade, a `.new` prompt,
+  a failed step and a cancelled run. A slackpkg self-upgrade is included if one
+  is published during the milestone; otherwise exit 50 is shown by
+  `make check-root`. After each run, `status` was current.
+- `su` and `--sudo` each started one root phase with the password typed by the
+  author; no root-owned file was left in the author's home; the system-wide
+  autostart entry turned off per user started no `watch`; replacing the
+  installed program during a run did not change the run.
 
 ## Milestone 4 - Tray icon
 
