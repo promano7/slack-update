@@ -22,22 +22,67 @@ set -u
 readonly PROGRAM_NAME="slack-update-root"
 readonly PROGRAM_VERSION="@VERSION@"
 
-# Exit code for a wrong command line.
+# Exit code for a wrong command line, and for a refusal before anything ran.
 readonly EXIT_USAGE=64
+readonly EXIT_REFUSED=3
 
 # @CYCLE_COMMON@
 
-main() {
-	case "${1:-}" in
-		--version)
-			echo "${PROGRAM_NAME} ${PROGRAM_VERSION}"
-			return 0
-			;;
-		*)
-			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+# root_run - the root phase of the upgrade. Filled in by later steps.
+root_run() {
+	return 0
+}
+
+root_main() {
+	local command=${1:-} clean=0 reason
+
+	case "${command}" in
+	--version)
+		echo "${PROGRAM_NAME} ${PROGRAM_VERSION}"
+		return 0
+		;;
+	--clean-env)
+		# Only the re-execution below may pass this; anyone else gets a
+		# usage error.
+		if ! cycle_clean_env_ok; then
+			echo "slack-update: ${PROGRAM_NAME}: --clean-env is not for command line use" >&2
 			return "${EXIT_USAGE}"
-			;;
+		fi
+		clean=1
+		shift
+		command=${1:-}
+		cd / || return 1
+		;;
 	esac
+
+	case "${command}" in
+	run | --print-config) ;;
+	*)
+		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+		return "${EXIT_USAGE}"
+		;;
+	esac
+
+	cycle_config
+	if ! reason=$(cycle_env_refusal); then
+		echo "${reason}" >&2
+		return "${EXIT_REFUSED}"
+	fi
+
+	if [ "${CY_TEST}" -eq 0 ] && [ "${clean}" -eq 0 ]; then
+		exec /usr/bin/env -i PATH=/usr/sbin:/sbin:/usr/bin:/bin LC_ALL=C HOME=/root \
+			TERM="$(cycle_term_value "${TERM:-}")" "$0" --clean-env "$@"
+		return 1
+	fi
+
+	case "${command}" in
+	--print-config) cycle_print_config ;;
+	run) root_run ;;
+	esac
+}
+
+main() {
+	root_main "$@"
 }
 
 main "$@"; exit $?

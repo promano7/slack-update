@@ -1325,6 +1325,11 @@ main() {
 	-h | --help)
 		usage
 		;;
+	--print-config)
+		# Hidden: the resolved configuration of the cycle, for the tests.
+		cycle_config
+		cycle_print_config
+		;;
 	-V | --version)
 		printf '%s %s\n' "${PROGRAM_NAME}" "${PROGRAM_VERSION}"
 		;;

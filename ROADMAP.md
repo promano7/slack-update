@@ -226,10 +226,11 @@ first milestone that runs as root.
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
-- [ ] Build the test seam: every external command resolved through one table,
+- [x] Build the test seam: every external command resolved through one table,
       and a test mode that a root run never takes from its environment. Cycle
       tests run as root only in a separate root directory, or on the test
       machine with a snapshot taken.
+      (2026-11-14; `cycle_config`, `cycle_env_refusal` and the fakes in `tests/`)
 - [x] Test whether slackpkg can run against a local mirror of dummy packages in
       a separate root (it can; see `prototype/make-slackpkg-fixture.sh`)
 - [ ] Turn that fixture into the cycle tests: more packages, a `.new` file, a

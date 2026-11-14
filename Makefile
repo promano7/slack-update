@@ -33,6 +33,9 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	tests/broken-fixture.sh tests/fake-ldd.sh \
 	tests/fake-slackpkg.sh tests/fake-clock.sh tests/fake-sleep.sh \
 	tests/fake-bus.sh tests/fake-notify.sh tests/update-fixture.sh \
+	tests/cycle-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
+	tests/fake-tmux.sh tests/fake-update-grub.sh tests/fake-df.sh \
+	tests/fake-uname.sh tests/fake-script.sh \
 	$(wildcard tests/test-*.sh) $(wildcard prototype/*.sh)
 
 .PHONY: all check lint install uninstall clean
