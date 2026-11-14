@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Stand-in for update-grub in the cycle tests: logs the call to
-# FAKE_UPDATE_GRUB_LOG and runs the bash command FAKE_UPDATE_GRUB_RUN when set.
+# FAKE_UPDATE_GRUB_LOG and runs the bash command FAKE_UPDATE_GRUB_RUN when set and exits with its code.
 #
 # Copyright (C) 2026 promano7
 #
@@ -22,5 +22,8 @@
 set -u
 
 printf 'update-grub %s\n' "$*" >>"${FAKE_UPDATE_GRUB_LOG:-/dev/null}"
-[ -n "${FAKE_UPDATE_GRUB_RUN:-}" ] && bash -c "${FAKE_UPDATE_GRUB_RUN}"
+if [ -n "${FAKE_UPDATE_GRUB_RUN:-}" ]; then
+	bash -c "${FAKE_UPDATE_GRUB_RUN}"
+	exit $?
+fi
 exit 0

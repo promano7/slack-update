@@ -319,6 +319,160 @@ root_blacklist_lost() {
 	done <"${copy}"
 }
 
+# root_kernel_records - print every record of the package database that ships
+# a file under boot/vmlinuz, as RECORD<TAB>VERSION, VERSION being the
+# <ver> of the first lib/modules/<ver>/ line of its file list (empty when it
+# has none). Files are read line by line.
+root_kernel_records() {
+	local file line in_list kernel ver rest
+	for file in "${CY_PKG_DB}"/*; do
+		[ -f "${file}" ] || continue
+		in_list=0 kernel=0 ver=""
+		while IFS= read -r line || [ -n "${line}" ]; do
+			if [ "${in_list}" -eq 0 ]; then
+				[ "${line}" = "FILE LIST:" ] && in_list=1
+				continue
+			fi
+			case "${line}" in
+			boot/vmlinuz*) kernel=1 ;;
+			lib/modules/?*/*)
+				if [ -z "${ver}" ]; then
+					rest=${line#lib/modules/}
+					ver=${rest%%/*}
+				fi
+				;;
+			esac
+		done <"${file}"
+		[ "${kernel}" -eq 1 ] && printf '%s\t%s\n' "${file##*/}" "${ver}"
+	done
+}
+
+# root_kernel_targets BEFORE_FILE - print the kernel records to check, as
+# root_kernel_records does. Succeeds with the records that are new since
+# BEFORE_FILE; with only removals, with every remaining record; returns 2
+# when nothing changed and 3 when a change leaves no kernel record.
+root_kernel_targets() {
+	local before=$1 after record ver removed=0 new=0 out=""
+	local -A was=() is=()
+	while IFS=$'\t' read -r record ver || [ -n "${record}" ]; do
+		[ -n "${record}" ] && was[${record}]=1
+	done <"${before}"
+	after=$(root_kernel_records)
+	while IFS=$'\t' read -r record ver; do
+		[ -n "${record}" ] || continue
+		is[${record}]=1
+		if [ -z "${was[${record}]+x}" ]; then
+			new=1
+		fi
+	done <<<"${after}"
+	for record in "${!was[@]}"; do
+		[ -z "${is[${record}]+x}" ] && removed=1
+	done
+	if [ "${new}" -eq 0 ] && [ "${removed}" -eq 0 ]; then
+		return 2
+	fi
+	if [ -z "${after}" ]; then
+		return 3
+	fi
+	while IFS=$'\t' read -r record ver; do
+		if [ "${new}" -eq 0 ] || [ -z "${was[${record}]+x}" ]; then
+			out+="${record}"$'\t'"${ver}"$'\n'
+		fi
+	done <<<"${after}"
+	printf '%s' "${out}"
+}
+
+# root_kernel_grub_names VER - succeed when a line of grub.cfg whose first
+# word is linux contains VER. grub.cfg is read, never sourced.
+root_kernel_grub_names() {
+	local ver=$1 first rest line
+	[ -r "${CY_BOOT}/grub/grub.cfg" ] || return 1
+	while IFS= read -r line || [ -n "${line}" ]; do
+		read -r first rest <<<"${line}"
+		if [ "${first}" = linux ] && [[ ${line} == *"${ver}"* ]]; then
+			return 0
+		fi
+	done <"${CY_BOOT}/grub/grub.cfg"
+	return 1
+}
+
+# root_kernel_points - read RECORD<TAB>VERSION lines and print one line per
+# failing point: g<TAB>TEXT when update-grub can fix it (grub.cfg), x<TAB>TEXT
+# when it cannot (the version, the modules, the initrd).
+root_kernel_points() {
+	local record ver cfg=${CY_BOOT}/grub/grub.cfg
+	while IFS=$'\t' read -r record ver; do
+		[ -n "${record}" ] || continue
+		if [ -z "${ver}" ]; then
+			printf 'x\t%s has no lib/modules/<version>/ entry, so its version is unknown\n' "${record}"
+			continue
+		fi
+		if [ ! -e "${cfg}" ]; then
+			printf 'g\t%s does not exist\n' "${cfg}"
+		elif [ ! "${cfg}" -nt "${CY_PKG_DB}/${record}" ]; then
+			printf 'g\t%s is not newer than %s\n' "${cfg}" "${record}"
+		fi
+		root_kernel_grub_names "${ver}" ||
+			printf 'g\t%s has no linux line for %s\n' "${cfg}" "${ver}"
+		[ -d "${CY_MODULES}/${ver}" ] ||
+			printf 'x\t%s is not a directory (version %s)\n' "${CY_MODULES}/${ver}" "${ver}"
+		[ -e "${CY_BOOT}/initrd-${ver}.img" ] ||
+			printf 'x\t%s does not exist (version %s)\n' "${CY_BOOT}/initrd-${ver}.img" "${ver}"
+	done
+}
+
+# root_kernel_check BEFORE_FILE - compare the kernel records with BEFORE_FILE
+# and print none, ok, fixed, declined or failed, then, after the last two and
+# declined, one failing point per line. update-grub is offered only when every
+# failing point is one it can fix. Its output and the question go to standard
+# error, so that standard output holds the verdict alone.
+root_kernel_check() {
+	local before=$1 targets rc points rest grc
+	targets=$(root_kernel_targets "${before}")
+	rc=$?
+	case "${rc}" in
+	0) ;;
+	2)
+		echo none
+		return 0
+		;;
+	*)
+		echo failed
+		echo "no kernel package is installed"
+		return 0
+		;;
+	esac
+	points=$(root_kernel_points <<<"${targets}")
+	if [ -z "${points}" ]; then
+		echo ok
+		return 0
+	fi
+	if [[ ${points} == *x$'\t'* || ${points} == x$'\t'* ]]; then
+		echo failed
+		printf '%s\n' "${points}" | sed 's/^[gx]\t//'
+		return 0
+	fi
+	if ! cycle_ask "Run update-grub now?" >&2; then
+		echo declined
+		printf '%s\n' "${points}" | sed 's/^[gx]\t//'
+		return 0
+	fi
+	"${CY_UPDATE_GRUB}" >&2
+	grc=$?
+	rest=$(root_kernel_points <<<"${targets}")
+	if [ "${grc}" -ne 0 ]; then
+		echo failed
+		echo "update-grub failed with exit code ${grc}"
+		[ -z "${rest}" ] || printf '%s\n' "${rest}" | sed 's/^[gx]\t//'
+	elif [ -n "${rest}" ]; then
+		echo failed
+		printf '%s\n' "${rest}" | sed 's/^[gx]\t//'
+	else
+		echo fixed
+	fi
+	return 0
+}
+
 # root_step_test STEP LOG [OPTIONS...] - test command: run one step and print
 # its judgement.
 root_step_test() {
@@ -358,7 +512,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -422,6 +576,19 @@ root_main() {
 			root_guard "$2"
 		else
 			root_blacklist_lost "$2"
+		fi
+		;;
+	--kernel-records | --kernel-check)
+		# Hidden test commands: --kernel-records, --kernel-check BEFORE_FILE.
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		if [ "${command}" = --kernel-records ]; then
+			root_kernel_records
+		else
+			[ -n "${2:-}" ] || return "${EXIT_USAGE}"
+			root_kernel_check "$2"
 		fi
 		;;
 	--lock-test | --state-test)

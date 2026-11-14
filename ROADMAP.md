@@ -263,12 +263,16 @@ first milestone that runs as root.
       copy from the start, and report lost blacklist lines (2026-11-14; the
       comparison is `root_blacklist_lost`, tested by
       `tests/test-cycle-guard.sh`; the run flow calls it later)
-- [ ] Detect a kernel change from the package database before and after
-- [ ] After a kernel change with GRUB, check that `grub.cfg` names the new
-      kernel and that its module directory exists
-- [ ] Run `update-grub`, with confirmation, only if that check fails. Stock
+- [x] Detect a kernel change from the package database before and after
+      (2026-11-14; `root_kernel_records` and `root_kernel_targets` in
+      `src/slack-update-root.in`, tested by `tests/test-cycle-kernel.sh`)
+- [x] After a kernel change with GRUB, check that `grub.cfg` names the new
+      kernel and that its module directory exists (2026-11-14;
+      `root_kernel_points`)
+- [x] Run `update-grub`, with confirmation, only if that check fails. Stock
       -current already runs it from the kernel package when `AUTO_UPDATE_GRUB`
       is true (facts 38 to 40, read from the scripts and not yet observed).
+      (2026-11-14; `root_kernel_check`)
 - [ ] Evaluate the kernel change and the bootloader check even when an earlier
       step failed
 - [ ] Keep the run alive when the terminal or the session closes, as chosen in
