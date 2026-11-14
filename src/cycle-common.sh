@@ -456,6 +456,11 @@ cycle_state_read() {
 		esac
 		key=${line%%=*}
 		value=${line#*=}
+		if ! [[ ${key} =~ ^[a-z0-9_]+$ ]]; then
+			cycle_state_clear
+			RS_STATE=damaged
+			return 0
+		fi
 		if [ -n "${seen[${key}]+x}" ]; then
 			cycle_state_clear
 			RS_STATE=damaged

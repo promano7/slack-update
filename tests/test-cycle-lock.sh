@@ -142,8 +142,10 @@ assert_equal "format comes first" "format=1" "$(head -n 1 "${R}/var/lib/slack-up
 run_root --state-test write state=completed step=
 assert_equal "merge write succeeds" 0 "${STATUS}"
 assert_contains "merge keeps other keys" "RS_JOURNAL=/var/log/slack-update/run-x" "${OUT}"
-assert_contains "merge changes the state" "RS_STATE=completed" "${OUT}"
-assert_contains "merge empties a key" "RS_STEP=" "${OUT}"
+assert_equal "merge changes the state" "RS_STATE=completed" \
+	"$(printf '%s\n' "${OUT}" | grep '^RS_STATE=')"
+assert_equal "merge empties a key" "RS_STEP=" \
+	"$(printf '%s\n' "${OUT}" | grep '^RS_STEP=')"
 assert_equal "an empty key is not written" 0 \
 	"$(grep -c '^step=' "${R}/var/lib/slack-update/run-state")"
 
@@ -184,6 +186,10 @@ state_file format=1 state=completed junk
 damaged "a line without = is damaged"
 state_file format=1 state=bogus
 damaged "an unknown state is damaged"
+state_file format=1 state=completed =x
+damaged "an empty key is damaged"
+state_file format=1 state=completed "bad key=x"
+damaged "a key with a blank is damaged"
 state_file format=1 step=kernel
 damaged "a missing state is damaged"
 : >"${R}/var/lib/slack-update/run-state"
