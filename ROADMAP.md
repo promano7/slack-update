@@ -219,7 +219,7 @@ first milestone that runs as root.
 - [x] Author: write down the snapshot and restore procedure in `BUILD.md`
       (2026-11-14; a bundle written to a cloud drive in the guest reached the
       server. No restore has been made yet.)
-- [ ] Settle D12 to D16, D18, D19, D26 and D27
+- [ ] Settle D12 to D16, D18, D19, D26 and D27 (D12 settled)
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
@@ -418,7 +418,6 @@ settled decision moves to the decision log.
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
 | D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
-| D12 | M3 | How root is obtained: once or per step, and with which command |
 | D13 | M3 | The pre-flight list, with block, warn or info per item. It includes slackpkg set to answer by itself (`BATCH`, `DEFAULT_ANSWER`). |
 | D14 | M3 | Where the bootloader setting is stored, the kernel-change rule, and what to do when `update-grub` fails |
 | D15 | M3 | How the run survives a closed terminal: `screen`, `tmux`, or ignoring the hang-up signal |
@@ -472,3 +471,4 @@ settled decision moves to the decision log.
 | 2026-11-12 | D8, refined during the build after the final review: the "check failing" notification also needs 3 failed checks in a row, so a failure before a shutdown and a short outage at the next login do not notify; `watch` never starts a check less than 15 minutes after its last one; a new `watch` waits up to 450 s for the lock of the previous session's `watch`; slackpkg is run as `/usr/sbin/slackpkg`; `check.log` gets a sixth field with the notification result. |
 | 2026-11-12 | D9, the rest: the status file `status` and the log `check.log` (last 1000 lines) live next to the baseline. `status` is `key=value` lines with a format number, written to a temporary file and renamed, and never sourced. |
 | 2026-11-14 | Root tests no longer need a clone. A test runs in a separate root when it can; a test that needs the real system as root runs on the test machine after a VirtualBox snapshot, and the repository is copied out of the machine before a restore (procedure in `BUILD.md`). Real cycles run on the test machine once their guards have passed. No passwordless sudo: the author types the password in a terminal, which also exercises the password prompt of D12. |
+| 2026-11-14 | D12: root is obtained once per run, for one root phase that runs every slackpkg step and the bootloader check. The breakage checks before and after run as the invoking user, outside that phase. The phase is started with `su` by default, which works on every stock install, or with `sudo` when the user passes `--sudo`; the phase clears its environment itself, whatever the command kept. `pkexec` is not used in Milestone 3. The phase is installed under `/usr/libexec/slack-update/`, is started by absolute path and never runs a file a normal user can write, so it is tested after `make install`, never from `build/`. |
