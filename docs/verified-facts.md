@@ -186,6 +186,7 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 | --- | --- | --- |
 | 70 | Stock -current can replace a package with a lower version. On 2026-11-14 the ChangeLog entry of Fri Nov 13 22:45:28 UTC 2026 listed `d/flex-2.6.4-x86_64-6.txz: Rebuilt.` and said the newer flex was reverted. `slackpkg upgrade-all` replaced the installed `flex-2.6.10-x86_64-1` with it, as it did the 78 real upgrades of the same run. A version that goes down in a stock upgrade is therefore normal, and it is slackpkg following the mirror, not a downgrade made by the tool. | run |
 | 71 | `dialog --checklist` runs inside a detached tmux session (tmux 3.8, `tmux new-session -d -x 100 -y 30`): `tmux capture-pane` showed the box with both entries checked; keys sent with `tmux send-keys` (Space, Enter) unchecked the first entry and confirmed; `dialog` exited 0 and printed the remaining tag. Checked as a normal user on 2026-11-14, without slackpkg. | run |
+| 72 | On this -current machine the release files disagree. `/etc/os-release` (from `aaa_base-16.0`) has `VERSION_ID=16.0` and `VERSION_CODENAME=current`, but `PRETTY_NAME` says "Slackware 15.0 x86_64 (post 15.0 -current)" and `CPE_NAME` ends in `15.0`. `/etc/slackware-version` says "Slackware 15.0+". So `VERSION_ID` alone would take -current for 16.0; only `VERSION_CODENAME` tells them apart. The mirror is `https://mirrors.slackware.com/slackware/slackware64-current/`, and `/var/lib/slackpkg/current` exists. | run |
 
 ## Not yet verified
 
