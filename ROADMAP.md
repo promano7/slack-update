@@ -20,7 +20,7 @@ exit criteria, the guards that a separate root can show are met (criteria 1,
 2, 5, 6 and 9 of the design). On the test machine, after `make install`, the
 system-wide autostart entry turned off per user started no `watch` (fact 79);
 real run 1 of 10 survived a closed terminal window and was attached again
-(fact 80). Milestones 4 to 8 are not started; a few
+(fact 80), and run 2 worked from a plain console with `--sudo` (fact 82). Milestones 4 to 8 are not started; a few
 measurements for them were made early and are already ticked.
 
 ## How to read this file
