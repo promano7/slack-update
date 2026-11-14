@@ -113,6 +113,39 @@ assert_equal "--clean-env rejects another LC_ALL" 64 "$?"
 env -i PATH="${clean_path}" LC_ALL=C HOME=/root TERM=xterm EXTRA=1 "${root_phase}" --clean-env run >/dev/null 2>&1
 assert_equal "--clean-env rejects an extra variable" 64 "$?"
 
+# Nothing of the caller's environment runs before the clean environment.
+mkdir "${FIXTURE}/evil"
+printf '#!/bin/bash\necho ran >>%q\nexec /usr/bin/head "$@"\n' "${FIXTURE}/evil.log" >"${FIXTURE}/evil/head"
+chmod 755 "${FIXTURE}/evil/head"
+printf 'echo sourced >>%q\n' "${FIXTURE}/evil.log" >"${FIXTURE}/bash-env"
+: >"${FIXTURE}/evil.log"
+run_root_evil() {
+	SLACK_UPDATE_EUID=0 PATH="${FIXTURE}/evil:${PATH}" BASH_ENV="${FIXTURE}/bash-env" \
+		"${root_phase}" "$@" >/dev/null 2>&1
+}
+run_root_evil run
+assert_equal "the refusal as root runs no command from the caller's PATH" "" "$(cat "${FIXTURE}/evil.log")"
+head() { echo shadowed >>"${FIXTURE}/evil.log"; }
+export -f head
+# bash -p does not import the function at all, so the root phase gets past it.
+env -i PATH="${clean_path}" LC_ALL=C HOME=/root TERM=xterm "${root_phase}" --clean-env run >/dev/null 2>&1
+assert_equal "the root phase does not import an exported function" 3 "$?"
+# The check itself, in a bash that does import it.
+clean_check() {
+	env -i PATH="${clean_path}" LC_ALL=C HOME=/root TERM=xterm "$@" /bin/bash -c \
+		". '${tests_dir}/../src/cycle-common.sh'; cycle_clean_env_ok" >/dev/null 2>&1
+}
+clean_check
+assert_equal "cycle_clean_env_ok accepts the clean environment" 0 "$?"
+clean_check 'BASH_FUNC_head%%=() { echo shadowed; }'
+assert_equal "cycle_clean_env_ok rejects an exported function" 1 "$?"
+export -nf head
+unset -f head
+env -i PATH="${clean_path}" LC_ALL=C HOME=/root TERM=xterm "${root_phase}" --clean-env run >/dev/null 2>&1
+assert_equal "--clean-env accepts again without the function" 3 "$?"
+assert_equal "a BASH_ENV file is not sourced by the root phase" "" "$(cat "${FIXTURE}/evil.log")"
+assert_equal "the root phase starts bash in privileged mode" "#!/bin/bash -p" "$(head -n 1 "${root_phase}")"
+
 # Review focus 5: the terminal type that the root phase passes on.
 # The function is sourced from the shared code, with a stub of the root phase name.
 term_value() (
@@ -159,6 +192,9 @@ err" "$(cat "${FIXTURE}/script.log")"
 # The fixture is a complete root.
 assert_equal "fixture lists the kernel package" yes \
 	"$([ -f "${R}/var/lib/pkgtools/packages/kernel-generic-7.3.4-x86_64-1" ] && echo yes || echo no)"
+changelog_removed l/grantlee-5.3.1-x86_64-2.txz
+assert_equal "changelog_removed writes the real line" "l/grantlee-5.3.1-x86_64-2.txz:  Removed." \
+	"$(cat "${R}/var/lib/slackpkg/ChangeLog.txt")"
 pkg_remove kernel-generic-7.3.4-x86_64-1
 assert_equal "pkg_remove removes the record" no \
 	"$([ -e "${R}/var/lib/pkgtools/packages/kernel-generic-7.3.4-x86_64-1" ] && echo yes || echo no)"

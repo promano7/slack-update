@@ -91,7 +91,7 @@ pkg_remove() {
 
 # changelog_removed ENTRY - add a "Removed." line for ENTRY to the ChangeLog.
 changelog_removed() {
-	printf '%s: Removed.\n' "$1" >>"${R}/var/lib/slackpkg/ChangeLog.txt"
+	printf '%s:  Removed.\n' "$1" >>"${R}/var/lib/slackpkg/ChangeLog.txt"
 }
 
 # run_cycle CMD ARGS... - run the front end; sets OUT, ERR and STATUS.

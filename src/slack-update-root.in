@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 #
 # slack-update-root - root phase of the slackpkg cycle
 #
@@ -71,7 +71,7 @@ root_main() {
 
 	if [ "${CY_TEST}" -eq 0 ] && [ "${clean}" -eq 0 ]; then
 		exec /usr/bin/env -i PATH=/usr/sbin:/sbin:/usr/bin:/bin LC_ALL=C HOME=/root \
-			TERM="$(cycle_term_value "${TERM:-}")" "$0" --clean-env "$@"
+			TERM="$(cycle_term_value "${TERM:-}")" /bin/bash -p "$0" --clean-env "$@"
 		return 1
 	fi
 

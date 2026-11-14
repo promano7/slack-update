@@ -113,7 +113,11 @@ cycle_env_refusal() {
 	local euid name
 	euid=$(cycle_euid)
 	if [ "${euid}" = 0 ]; then
-		name=$(compgen -v SLACK_UPDATE_ | head -n 1)
+		# Builtins only: this runs as root before the environment is cleaned.
+		name=""
+		while IFS= read -r name; do
+			break
+		done < <(compgen -v SLACK_UPDATE_)
 		if [ -n "${name}" ]; then
 			printf 'slack-update: refusing to run as root with %s set in the environment\n' \
 				"${name}"
@@ -163,5 +167,9 @@ cycle_clean_env_ok() {
 		*) return 1 ;;
 		esac
 	done < <(compgen -e)
+	# An exported function is part of the caller's environment too.
+	while IFS= read -r name; do
+		return 1
+	done < <(declare -Fx)
 	[ $((have_path + have_lc + have_home + have_term)) -eq 4 ]
 }
