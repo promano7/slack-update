@@ -541,26 +541,38 @@ cycle_run_interrupted() {
 	[ "${RS_STATE}" = in-progress ] && ! cycle_lock_held
 }
 
-# cycle_conf_get KEY - the value of "KEY=" in slackpkg.conf: the last
-# assignment wins and one pair of quotes is removed. The file is read line by
-# line, never sourced.
+# cycle_conf_get KEY - print the value of KEY in slackpkg.conf, which slackpkg
+# sources as shell; this reads it line by line and understands only the plain
+# forms [export ]KEY=VALUE, KEY='VALUE' and KEY="VALUE", each followed at most
+# by blanks and a # comment. The last assignment wins. A key that is not set
+# prints an empty value. Return 1, printing nothing, when a line assigns the
+# key in any other form (the caller must fail closed).
 cycle_conf_get() {
-	local file=${CY_ETC}/slackpkg/slackpkg.conf line value="" key
+	local file=${CY_ETC}/slackpkg/slackpkg.conf line value="" key=$1
+	local tail='([[:blank:]]+#.*|[[:blank:]]*)$' sq="'" dq='"' bad
+	local head='^(export[[:blank:]]+)?'"${key}"'='
+	local re_plain re_single re_double
+	bad='[:blank:]'"${sq}${dq}"'$`\\;'
+	re_plain="${head}([^${bad}]*)${tail}"
+	re_single="${head}${sq}([^${sq}]*)${sq}${tail}"
+	re_double="${head}${dq}([^${dq}"'$`\\'"]*)${dq}${tail}"
 	[ -r "${file}" ] || return 0
 	while IFS= read -r line || [ -n "${line}" ]; do
 		line=${line#"${line%%[![:space:]]*}"}
 		case "${line}" in
-		"${1}="*)
-			key=${line%%=*}
-			[ "${key}" = "$1" ] || continue
-			value=${line#*=}
-			value=${value%"${value##*[![:space:]]}"}
-			case "${value}" in
-			\"*\") value=${value#\"}; value=${value%\"} ;;
-			\'*\') value=${value#\'}; value=${value%\'} ;;
-			esac
-			;;
+		"#"*) continue ;;
+		*"${key}="*) ;;
+		*) continue ;;
 		esac
+		if [[ ${line} =~ ${re_plain} ]]; then
+			value=${BASH_REMATCH[2]}
+		elif [[ ${line} =~ ${re_single} ]]; then
+			value=${BASH_REMATCH[2]}
+		elif [[ ${line} =~ ${re_double} ]]; then
+			value=${BASH_REMATCH[2]}
+		else
+			return 1
+		fi
 	done <"${file}"
 	printf '%s\n' "${value}"
 }
@@ -595,7 +607,11 @@ cycle_pf_emit() {
 # and in the root is checked against both thresholds (KiB).
 cycle_pf_space() {
 	local temp low="" value path
-	temp=$(cycle_conf_get TEMP)
+	if ! temp=$(cycle_conf_get TEMP); then
+		cycle_pf_emit block space-block \
+			"TEMP in slackpkg.conf is set in a form this tool cannot read"
+		return 0
+	fi
 	temp=${temp:-/var/cache/packages}
 	for path in "${CY_ROOT}${temp}" "${CY_ROOT}/"; do
 		if ! value=$(cycle_free_kib "${path}"); then
@@ -685,7 +701,11 @@ cycle_pf_reboot() {
 # the leading characters of the installed slackpkg version.
 cycle_pf_conf_outdated() {
 	local cfv installed="" record line
-	cfv=$(cycle_conf_get SLACKCFVERSION)
+	if ! cfv=$(cycle_conf_get SLACKCFVERSION); then
+		cycle_pf_emit block conf-outdated \
+			"SLACKCFVERSION in slackpkg.conf is set in a form this tool cannot read"
+		return 0
+	fi
 	if [ -z "${cfv}" ] && [ -r "${CY_ETC}/slackpkg/slackpkg.conf" ]; then
 		while IFS= read -r line || [ -n "${line}" ]; do
 			if [[ ${line} =~ \#\ v([0-9.]+) ]]; then
@@ -775,12 +795,14 @@ cycle_preflight() {
 
 	cycle_pf_conf_outdated
 
-	value=$(cycle_conf_get BATCH)
-	case "${value}" in
-	on | ON) cycle_pf_emit block batch "BATCH=${value} in slackpkg.conf: slackpkg would answer its own prompts" ;;
-	esac
-	value=$(cycle_conf_get DEFAULT_ANSWER)
-	if [ "${value}" = y ]; then
+	if ! value=$(cycle_conf_get BATCH); then
+		cycle_pf_emit block batch "BATCH in slackpkg.conf is set in a form this tool cannot read"
+	elif [ "${value}" = on ] || [ "${value}" = ON ]; then
+		cycle_pf_emit block batch "BATCH=${value} in slackpkg.conf: slackpkg would answer its own prompts"
+	fi
+	if ! value=$(cycle_conf_get DEFAULT_ANSWER); then
+		cycle_pf_emit block batch "DEFAULT_ANSWER in slackpkg.conf is set in a form this tool cannot read"
+	elif [ "${value}" = y ]; then
 		cycle_pf_emit block batch "DEFAULT_ANSWER=y in slackpkg.conf: slackpkg would answer its own prompts"
 	fi
 
@@ -793,8 +815,12 @@ cycle_preflight() {
 			"the previous run did not finish; it stopped at step ${RS_STEP:-unknown}"
 	fi
 
-	[ "$(cycle_conf_get CHECKGPG)" != off ] ||
+	if ! value=$(cycle_conf_get CHECKGPG); then
+		cycle_pf_emit warn checkgpg-off \
+			"CHECKGPG in slackpkg.conf is set in a form this tool cannot read; signatures may not be checked"
+	elif [ "${value}" = off ]; then
 		cycle_pf_emit warn checkgpg-off "CHECKGPG=off: package signatures are not checked"
+	fi
 
 	if [ "${mode}" = user ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
 		cycle_pf_emit info graphical "this is a graphical session"

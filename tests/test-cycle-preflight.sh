@@ -237,6 +237,52 @@ printf 'BATCH=off\n' >>"${R}/etc/slackpkg/slackpkg.conf"
 pf root
 expect_none "a later assignment wins" batch
 
+# slackpkg sources the file: comments and "export" are understood.
+cycle_fixture_new
+sed -i 's/^BATCH=off$/BATCH=on # unattended/' "${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_block "BATCH=on with a comment" batch
+cycle_fixture_new
+sed -i 's/^DEFAULT_ANSWER=n$/DEFAULT_ANSWER="y" # c/' "${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_block "DEFAULT_ANSWER quoted with a comment" batch
+cycle_fixture_new
+sed -i 's/^BATCH=off$/export BATCH=on/' "${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_block "export BATCH=on" batch
+cycle_fixture_new
+sed -i 's/^CHECKGPG=on$/export CHECKGPG=off  # c/' "${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_warn "export CHECKGPG=off with a comment" checkgpg-off
+cycle_fixture_new
+sed -i 's/^BATCH=off$/BATCH="off" # c/' "${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_none "a quoted off with a comment is fine" batch
+
+# Any other form that assigns a key fails closed.
+conf_form() {
+	cycle_fixture_new
+	printf '%s\n' "$1" >>"${R}/etc/slackpkg/slackpkg.conf"
+	pf root
+}
+conf_form 'BATCH=$(echo on)'
+expect_block "BATCH=\$(echo on) is unreadable" batch
+assert_contains "the block names the key" BATCH "$(finding batch)"
+conf_form 'X=1; BATCH=on'
+expect_block "X=1; BATCH=on is unreadable" batch
+conf_form 'BATCH=o"n"'
+expect_block "BATCH=o\"n\" is unreadable" batch
+conf_form 'DEFAULT_ANSWER=$A'
+expect_block "DEFAULT_ANSWER=\$A is unreadable" batch
+assert_contains "the block names DEFAULT_ANSWER" DEFAULT_ANSWER "$(finding batch)"
+conf_form 'CHECKGPG=$(echo off)'
+expect_warn "CHECKGPG=\$(...) is unreadable" checkgpg-off
+conf_form 'TEMP=$HOME/tmp'
+expect_block "TEMP=\$HOME/tmp is unreadable" space-block
+assert_contains "the block names TEMP" TEMP "$(finding space-block)"
+conf_form 'SLACKCFVERSION=$X'
+expect_block "SLACKCFVERSION=\$X is unreadable" conf-outdated
+
 # --- space ---
 cycle_fixture_new
 FAKE_DF_FREE=5242879 pf root
@@ -362,5 +408,8 @@ assert_equal "the last assignment wins, quotes removed" two "$(cycle_conf_get A)
 assert_equal "single quotes are removed" "x y" "$(cycle_conf_get B)"
 assert_equal "a comment is not an assignment" 3 "$(cycle_conf_get C)"
 assert_equal "a missing key is empty" "" "$(cycle_conf_get D)"
+printf 'E=$(x)\n' >>"${R}/etc/slackpkg/slackpkg.conf"
+cycle_conf_get E >/dev/null
+assert_equal "an unreadable form returns 1" 1 "$?"
 
 finish
