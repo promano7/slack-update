@@ -369,6 +369,17 @@ cycle_root_owned_ok() {
 	return 0
 }
 
+# cycle_mode_set MODE PATH - give PATH the octal MODE (three digits) when it
+# has another one, with a message when that fails.
+cycle_mode_set() {
+	local mode
+	mode=$(/usr/bin/stat -c '%a' -- "$2") || return 1
+	[ "${mode}" != "$1" ] || return 0
+	chmod "$1" -- "$2" && return 0
+	printf 'slack-update: the mode of %s could not be set to %s\n' "$2" "$1"
+	return 1
+}
+
 # cycle_lock_held - succeed when a run holds the run lock: the file exists
 # and a shared lock on it cannot be taken without waiting. Called by normal
 # users; it only opens the file for reading and never creates anything.
@@ -379,10 +390,11 @@ cycle_lock_held() {
 }
 
 # cycle_lock_take - root phase only. Create the state directory (0755) and
-# run.lock (0644) when missing, open the lock on descriptor 7 and take it
-# exclusively without waiting. Return 1 with a message when another process
-# holds it, or when the directory or the file could be written by anyone but
-# the effective user.
+# run.lock (0644) when missing, set them to those modes when they have
+# another one, so that every user can read the lock, open the lock on
+# descriptor 7 and take it exclusively without waiting. Return 1 with a
+# message when another process holds it, or when the directory or the file
+# could be written by anyone but the effective user.
 #
 # Descriptor 7 stays open for the rest of the run, and so does the lock. Every
 # child process inherits the descriptor, so the lock outlives the root phase
@@ -397,6 +409,7 @@ cycle_lock_take() {
 			"${dir}"
 		return 1
 	fi
+	cycle_mode_set 755 "${dir}" || return 1
 	if [ ! -e "${file}" ]; then
 		(umask 022 && : >>"${file}") || return 1
 	fi
@@ -405,6 +418,7 @@ cycle_lock_take() {
 			"${file}"
 		return 1
 	fi
+	cycle_mode_set 644 "${file}" || return 1
 	exec 7>>"${file}" || return 1
 	if ! "${CY_FLOCK}" -n -x 7; then
 		exec 7>&-

@@ -103,6 +103,17 @@ run_root --lock-test take
 assert_equal "take creates the directory" 0 "${STATUS}"
 assert_equal "directory is 0755" 755 "$(stat -c %a "${R}/var/lib/slack-update")"
 
+# A directory or a lock file of another safe mode is set to 0755 and 0644,
+# so that every user can read the lock.
+cycle_fixture_new
+chmod 700 "${R}/var/lib/slack-update"
+: >"${R}/var/lib/slack-update/run.lock"
+chmod 600 "${R}/var/lib/slack-update/run.lock"
+run_root --lock-test take
+assert_equal "a 0700 directory and a 0600 lock: take succeeds" 0 "${STATUS}"
+assert_equal "the directory is made 0755" 755 "$(stat -c %a "${R}/var/lib/slack-update")"
+assert_equal "the lock is made 0644" 644 "$(stat -c %a "${R}/var/lib/slack-update/run.lock")"
+
 # The guard: a directory or a file others can write is refused.
 cycle_fixture_new
 chmod 775 "${R}/var/lib/slack-update"

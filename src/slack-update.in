@@ -1125,13 +1125,15 @@ update_log_append() {
 
 # update_run_lock_take - take the run lock shared, without waiting, on
 # descriptor 6, opened read-only; nothing is created. Succeed also when there
-# is no run.lock (no run has ever started). Fail when a run holds it. The
-# lock stays until descriptor 6 is closed, so that a run that starts during
-# the check cannot take its exclusive lock and meet slackpkg's own lock.
+# is no run.lock (no run has ever started). Fail when a run holds it, and
+# when run.lock exists but cannot be opened: then whether a run holds it is
+# not known, so the check fails closed. The lock stays until descriptor 6 is
+# closed, so that a run that starts during the check cannot take its
+# exclusive lock and meet slackpkg's own lock.
 update_run_lock_take() {
 	local file=${CY_STATE_DIR}/run.lock
-	[ -r "${file}" ] || return 0
-	{ exec 6<"${file}"; } 2>/dev/null || return 0
+	[ -e "${file}" ] || [ -L "${file}" ] || return 0
+	{ exec 6<"${file}"; } 2>/dev/null || return 1
 	"${CY_FLOCK}" -n -s 6 && return 0
 	exec 6>&-
 	return 1

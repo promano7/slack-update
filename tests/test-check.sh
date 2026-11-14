@@ -449,6 +449,19 @@ run_update check
 assert_equal "run lock free: check runs" 0 "${STATUS}"
 assert_equal "run lock free: result" "No new updates." "${OUT}"
 
+# A run.lock that exists but cannot be read is held: fail closed.
+update_fixture_new
+slackpkg_no_updates
+: >"${RUN_STATE_DIR}/run.lock"
+chmod 000 "${RUN_STATE_DIR}/run.lock"
+run_update check
+chmod 644 "${RUN_STATE_DIR}/run.lock"
+assert_equal "unreadable run lock: exit 2" 2 "${STATUS}"
+assert_equal "unreadable run lock: no check" \
+	"A run of slack-update upgrade is in progress; no check was made." "${OUT}"
+assert_equal "unreadable run lock: slackpkg was not called" 0 \
+	"$(cat "${FAKE_SLACKPKG_DIR}/calls.log" 2>/dev/null | grep -c '^check-updates')"
+
 # The check holds the run lock, shared, for the whole of its slackpkg call:
 # an exclusive take inside the call fails, and the lock is free after it.
 update_fixture_new
