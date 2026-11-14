@@ -125,6 +125,21 @@ assert_equal "run lock held: status unchanged" "${before}" \
 assert_equal "run lock held: no check.log" no \
 	"$([ -e "${XDG_STATE_HOME}/slack-update/check.log" ] && echo yes || echo no)"
 
+# A wake skipped because a run held the run lock does not count as a check:
+# the run lock is free at the next wake, which checks at once instead of
+# waiting WATCH_MIN_GAP after the skipped wake.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 - 25200))
+printf '4\n' >"${FAKE_BUS_ANSWERS}"
+run_lock_hold -x
+export FAKE_SLEEP_RUN="[ \"\${FAKE_SLEEP_NOW}\" -lt $((T0 + 420)) ] || { kill ${RUN_HOLDER} 2>/dev/null; /usr/bin/sleep 0.3; }"
+run_update watch
+unset FAKE_SLEEP_RUN
+run_lock_release
+assert_equal "a skipped wake, then the lock is free: check at the next wake" "420 " "$(check_times)"
+
 # A run that ended after the last check makes the next wake due, though
 # the normal wait is not over; one that ended before it changes nothing.
 update_fixture_new

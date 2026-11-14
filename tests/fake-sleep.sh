@@ -3,7 +3,8 @@
 # Stand-in for sleep in the tests of the update check. It does not wait: it
 # adds SECONDS to the clock in FAKE_CLOCK_FILE and logs SECONDS to
 # FAKE_SLEEP_LOG. When the new time reaches FAKE_SLEEP_SIGNAL_AT, it sends
-# SIGTERM to its parent.
+# SIGTERM to its parent. When FAKE_SLEEP_RUN is set, it runs that bash
+# command with the new time in FAKE_SLEEP_NOW.
 #
 # Copyright (C) 2026 promano7
 #
@@ -28,6 +29,10 @@ now=$(cat "${clock_file}")
 now=$((now + $1))
 printf '%s\n' "${now}" >"${clock_file}"
 printf '%s\n' "$1" >>"${FAKE_SLEEP_LOG:?FAKE_SLEEP_LOG must be set}"
+
+if [ -n "${FAKE_SLEEP_RUN:-}" ]; then
+	FAKE_SLEEP_NOW=${now} bash -c "${FAKE_SLEEP_RUN}"
+fi
 
 if [ -n "${FAKE_SLEEP_SIGNAL_AT:-}" ] && [ "${now}" -ge "${FAKE_SLEEP_SIGNAL_AT}" ]; then
 	kill -TERM "${PPID}"
