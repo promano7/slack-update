@@ -6,7 +6,7 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12 and D13 are settled. The other decisions are open.
+Status: D12, D13 and D14 are settled. The other decisions are open.
 
 ## Intent
 
@@ -81,3 +81,44 @@ Each check has a level:
 
 On the test machine on 2026-11-14 every check passed: `BATCH=off`,
 `DEFAULT_ANSWER=n`, `CHECKGPG=on`, 35 GB free, on AC power.
+
+## Kernel and bootloader (D14)
+
+The test machine has one kernel package, `kernel-generic`, which also ships the
+modules. `/boot/grub/grub.cfg` is readable by root only, so everything below
+runs in the root phase.
+
+**The bootloader is detected, not stored.** GRUB on EFI is recognised when
+`/boot/grub/grub.cfg` exists, a `grubx64.efi` is on the EFI partition, and
+there is no `/etc/lilo.conf` and no elilo configuration. Anything else,
+including two bootloaders found at once, is a configuration that is not in the
+support table, so the run is blocked. A setting that names the bootloader is
+added only when a lilo or elilo row joins the table.
+
+**A kernel change** is a change, between the package database before and after
+the run, in any package that ships a file matching `/boot/vmlinuz*`. This
+covers `kernel-generic`, the `kernel-huge` of 16.0 and self-built kernels
+without a list of package names.
+
+**After a kernel change** the tool checks that:
+
+- `grub.cfg` is newer than the installation of the new kernel package and names
+  the new kernel version;
+- `/lib/modules/<version>` exists;
+- the initrd for that version exists.
+
+If every point holds, nothing is run: the kernel package already ran
+`update-grub` (facts 38 to 40). If one fails, the tool offers to run
+`update-grub`, with confirmation, and checks again. If the check still fails,
+or `update-grub` fails, the step is marked failed and the summary says plainly
+not to restart the machine, what is missing, and the commands to fix it by
+hand. The check runs even when an earlier step failed.
+
+## Left out of this milestone
+
+- `/boot/make-kernel-backup` (from `pkgtools`) saves the current kernel and its
+  modules as a package named `kernel-backup-...`, which would give GRUB a
+  fallback kernel. That package has no tag and is not in the stock list, so
+  `clean-system` would offer to remove it and the guard would skip
+  `clean-system` on every run. It is an idea for later, not part of this
+  milestone.
