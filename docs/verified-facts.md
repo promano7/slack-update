@@ -214,5 +214,8 @@ outside source. Each names the milestone of the roadmap that will check it.
 - slackpkg's own dialogs inside tmux, with a real terminal that is attached,
   closed and attached again during a run. Fact 71 covers `dialog` alone.
   (Milestone 3)
+- That a released Slackware 16.0 has `VERSION_CODENAME=stable` and
+  `VERSION_ID=16.0` in `/etc/os-release`. -current has `current` (fact 72).
+  (Publication, the 16.0 test)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)

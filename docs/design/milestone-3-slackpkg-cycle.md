@@ -6,7 +6,7 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12 to D15 are settled. The other decisions are open.
+Status: D12 to D16 are settled. The other decisions are open.
 
 ## Intent
 
@@ -141,6 +141,35 @@ The same is true today of the user's own terminal when `su` is typed in it.
 A `dialog` checklist works inside a detached tmux session (fact 71). slackpkg's
 own dialogs in tmux, with a real terminal attached, detached and attached
 again, are checked in a separate root before the cycle is built on them.
+
+## Release and `clean-system` default (D16)
+
+The release files of -current disagree with each other (fact 72), so only
+these fields are read.
+
+**Installed release**, from `/etc/os-release`:
+
+- `VERSION_CODENAME=current`: the release is `current`;
+- `VERSION_CODENAME=stable`: the release is the value of `VERSION_ID`, such as
+  `16.0`;
+- anything else, including a missing file or field: the release is unknown and
+  the run is blocked.
+
+**Mirror release**: read from the one mirror line in
+`/etc/slackpkg/mirrors` by slackpkg's own rule (fact 61):
+`slackware64-current/` gives `current`, `slackware64-16.0/` gives `16.0`.
+
+The run is blocked when the two differ. The release of each run is stored,
+and a run whose installed or mirror release differs from the stored one is
+blocked too.
+
+Whether a 16.0 release has `VERSION_CODENAME=stable` is not verified; 15.0
+had it. It is checked by the 16.0 test before publication.
+
+**`clean-system` is on by default.** `--no-clean-system` skips the step. The
+guard lets it run only when every candidate is former stock, and slackpkg still
+shows its list and asks. On -current, packages are dropped often, and leaving
+their old libraries in place can hide a breakage until much later.
 
 ## Left out of this milestone
 
