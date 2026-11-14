@@ -79,15 +79,30 @@ root_pkg_list() {
 	done | LC_ALL=C sort
 }
 
+# The file that the shell inside script creates when it gets SIGINT, SIGTERM
+# or SIGHUP; empty outside a run (the hidden --step command), and then no
+# trap is set.
+ROOT_SIGNAL_MARKER=""
+
 # root_slackpkg STEP LOG [OPTIONS...] - run slackpkg through script, so it
 # keeps a terminal and its output is recorded in LOG. Sets SP_EXIT.
+#
+# script clears ISIG on the terminal while it runs, so a Ctrl+C reaches only
+# the processes inside its terminal. When ROOT_SIGNAL_MARKER is set, the shell
+# there traps the signals and creates that file; the trap also keeps the
+# shell from replacing itself with slackpkg, and $? after a trap is still
+# slackpkg's exit code.
 root_slackpkg() {
-	local step=$1 log=$2 command
+	local step=$1 log=$2 command marker
 	local -a words=(LC_ALL=C)
 	shift 2
 	[ -z "${CY_ROOT}" ] || words+=("ROOT=${CY_ROOT}")
 	words+=("${CY_SLACKPKG}" "$@" "${step}")
 	printf -v command '%q ' "${words[@]}"
+	if [ -n "${ROOT_SIGNAL_MARKER}" ]; then
+		printf -v marker ': >%q' "${ROOT_SIGNAL_MARKER}"
+		printf -v command 'trap %q INT TERM HUP; %s; exit $?' "${marker}" "${command}"
+	fi
 	"${CY_SCRIPT}" -q -e -c "${command}" "${log}"
 	SP_EXIT=$?
 }
@@ -593,6 +608,17 @@ root_now_iso() {
 	printf -v "$1" '%(%Y-%m-%dT%H:%M:%S%z)T' -1
 }
 
+# root_signal_seen - succeed when a signal came: RUN_SIGNAL is already 1, or
+# the shell inside script left ROOT_SIGNAL_MARKER (which is then removed and
+# RUN_SIGNAL set).
+root_signal_seen() {
+	if [ -n "${ROOT_SIGNAL_MARKER}" ] && [ -e "${ROOT_SIGNAL_MARKER}" ]; then
+		RUN_SIGNAL=1
+		rm -f -- "${ROOT_SIGNAL_MARKER}"
+	fi
+	[ "${RUN_SIGNAL}" -eq 1 ]
+}
+
 # root_stop RESULT STEP REASON - record that the slackpkg steps stop at STEP
 # (RESULT failed or cancelled). The first stop counts.
 root_stop() {
@@ -727,6 +753,7 @@ root_run_prepare() {
 		return 1
 	fi
 	RUN_JOURNAL=${RUN_DIR}/journal
+	ROOT_SIGNAL_MARKER=${RUN_DIR}/signal
 	if ! root_run_files; then
 		printf 'slack-update: the files of the run could not be written in %s\n' "${RUN_DIR}" >&2
 		root_stop failed prepare "the files of the run could not be written in ${RUN_DIR}"
@@ -741,7 +768,7 @@ root_run_prepare() {
 root_step_begin() {
 	local step=$1
 	[ -z "${RUN_STOP}" ] || return 1
-	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+	if root_signal_seen; then
 		RUN_RESULT[${step}]=cancelled
 		RUN_REASON[${step}]="stopped by a signal before the step began"
 		root_stop cancelled "${step}" "${RUN_REASON[${step}]}"
@@ -792,13 +819,19 @@ root_package_call() {
 	command="slackpkg ${*:+$* }${step}"
 	root_now_iso iso
 	start=${SECONDS}
+	if root_signal_seen; then
+		CALL_RESULT=cancelled
+		CALL_REASON="stopped by a signal before slackpkg started"
+		root_journal "${iso}" "${step}" "${command}" - "${start}" "${CALL_RESULT}" 0
+		return 0
+	fi
 	before=$(root_pkg_list)
 	root_slackpkg "${step}" "${log}" "$@"
 	after=$(root_pkg_list)
 	CALL_RESULT=$(root_judge "${step}" "${SP_EXIT}" "${log}" "${before}" "${after}")
 	[ -n "${CALL_RESULT}" ] || CALL_RESULT=failed
 	changed=$(root_changed_count "${before}" "${after}")
-	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+	if root_signal_seen; then
 		CALL_RESULT=cancelled
 		CALL_REASON="stopped by a signal; slackpkg exited with code ${SP_EXIT}"
 	else
@@ -817,11 +850,11 @@ root_step_update() {
 	start=${SECONDS}
 	root_slackpkg update "${log}"
 	code=${SP_EXIT}
-	if [ "${RUN_SIGNAL}" -eq 0 ]; then
+	if ! root_signal_seen; then
 		root_slackpkg check-updates "${log}.check" >/dev/null
 		result=$(root_update_judge "${log}")
 	fi
-	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+	if root_signal_seen; then
 		result=cancelled
 		reason="stopped by a signal; slackpkg exited with code ${code}"
 	elif [ "${result}" = done ]; then
@@ -886,7 +919,7 @@ root_step_changelog() {
 		root_stop cancelled update "the upgrade was not confirmed after the new ChangeLog entries"
 		return 1
 	fi
-	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+	if root_signal_seen; then
 		root_stop cancelled update "stopped by a signal"
 		return 1
 	fi
@@ -915,7 +948,7 @@ root_step_upgrade_all() {
 		RUN_ACCEPTED+="run-interrupted "
 		root_preflight_review
 		rc=$?
-		if [ "${RUN_SIGNAL}" -eq 1 ]; then
+		if root_signal_seen; then
 			CALL_RESULT=cancelled
 			CALL_REASON="stopped by a signal after slackpkg upgraded itself"
 		elif [ "${rc}" -eq 1 ]; then
@@ -1000,7 +1033,7 @@ root_step_clean_system() {
 		return 0
 	fi
 	verdict=$(root_guard "${RUN_DIR}/clean-system-list.log")
-	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+	if root_signal_seen; then
 		root_journal "${iso}" clean-system "${list}" - "${start}" cancelled 0
 		root_step_end clean-system cancelled "stopped by a signal while the candidates were listed"
 		return 0

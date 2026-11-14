@@ -561,4 +561,48 @@ assert_equal "SIGTERM to the root phase: the step ends, then cancelled" "cancell
 assert_equal "SIGTERM: no further slackpkg step" "update check-updates install-new upgrade-all" "$(calls)"
 assert_equal "SIGTERM: exit 2" 2 "${STATUS}"
 
+# A Ctrl+C typed at a real terminal. The outer script is that terminal; the
+# root phase runs each step in the real /usr/bin/script, which clears ISIG on
+# the outer terminal, so only the processes inside its own terminal get the
+# SIGINT. The fake step traps it and exits 0, as slackpkg can. The feeder
+# types q (to leave less), y (the ChangeLog question), then Ctrl+C during
+# upgrade-all, and keeps the terminal open until the run has ended.
+feed_terminal() {
+	local i
+	wait_for_call check-updates || return 0
+	sleep 0.5
+	printf 'q'
+	sleep 0.5
+	printf 'y\n'
+	wait_for_call upgrade-all || return 0
+	sleep 0.5
+	printf '\003'
+	for i in $(seq 1 150); do
+		[ "$(state_get state)" = in-progress ] || break
+		sleep 0.1
+	done
+}
+
+if [ -x /usr/bin/script ] && [ -x /usr/bin/less ]; then
+	new_run
+	export SLACK_UPDATE_SCRIPT=/usr/bin/script
+	program upgrade-all run "trap 'exit 0' INT; for i in \$(seq 100); do sleep 0.1; done"
+	feed_terminal | SHELL=/bin/bash TERM=vt100 timeout 60 /usr/bin/script -q -e -c \
+		"$(printf '%q ' "${SLACK_UPDATE_ROOT_PHASE_BUILT}" run)" "${FIXTURE}/terminal.log" \
+		>/dev/null 2>&1
+	STATUS=$?
+	unset SLACK_UPDATE_SCRIPT
+	assert_equal "Ctrl+C at a terminal inside script: upgrade-all is cancelled" cancelled \
+		"$(state_get result_upgrade_all)"
+	assert_equal "Ctrl+C at a terminal: the run is cancelled at upgrade-all" "cancelled upgrade-all" \
+		"$(state_get state) $(state_get step)"
+	assert_equal "Ctrl+C at a terminal: no further slackpkg step" \
+		"update check-updates install-new upgrade-all" "$(calls)"
+	assert_equal "Ctrl+C at a terminal: the marker is removed" no \
+		"$([ -e "$(run_dirs)/signal" ] && echo yes || echo no)"
+	assert_equal "Ctrl+C at a terminal: exit 2" 2 "${STATUS}"
+else
+	fail "Ctrl+C at a terminal inside script" "/usr/bin/script or /usr/bin/less is missing"
+fi
+
 finish
