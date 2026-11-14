@@ -1561,18 +1561,16 @@ upgrade_findings_text() {
 
 # upgrade_root SUDO ARGS... - start the root phase once, "run ARGS...", with
 # su or with sudo, then read run-state. The su command is one string quoted
-# with %q. While it waits, the front end handles SIGINT with a handler that
-# does nothing: Ctrl+C is meant for the root phase, which records it. An
-# ignored signal would be inherited, and the root phase and slackpkg could
-# not trap it. Return 1 when the root phase started no run (it refused, or
-# su or sudo failed): run-state is then unchanged.
+# with %q. A Ctrl+C while it waits is meant for the root phase, which records
+# it; upgrade_in_session's handler keeps the front end running. Return 1 when
+# the root phase started no run (it refused, or su or sudo failed): run-state
+# is then unchanged.
 upgrade_root() {
 	local sudo=$1 command before rc name=su
 	shift
 	cycle_state_read
 	before="${RS_STATE}|${RS_STARTED}|${RS_ENDED}|${RS_JOURNAL}"
 	printf '\n==> Root phase\n'
-	trap ':' INT
 	if [ "${sudo}" -eq 1 ]; then
 		name=sudo
 		printf 'Starting the root phase with sudo; it may ask for your password.\n'
@@ -1583,7 +1581,6 @@ upgrade_root() {
 		"${CY_SU}" root -c "${command% }"
 	fi
 	rc=$?
-	trap - INT
 	cycle_state_read
 	if [ "${RS_STATE}|${RS_STARTED}|${RS_ENDED}|${RS_JOURNAL}" = "${before}" ]; then
 		printf '%s: no run was started: the root phase changed nothing (%s exited with code %s)\n' \
@@ -1847,6 +1844,14 @@ upgrade_session() {
 # by tmux inside the session: the run, then its exit code is recorded for the
 # front end that started the session, and the session waits for Enter so
 # that the summary stays on the screen.
+#
+# Until that last prompt SIGINT runs a handler that does nothing, so that a
+# Ctrl+C, also a second one while slackpkg cancels, never loses the summary
+# or the exit code. It is a handler and not an ignored signal: every child
+# (su, the root phase, slackpkg, the subshells of the breakage check and of
+# check) gets the default SIGINT and can trap it; an ignored one would be
+# inherited, and bash cannot trap a signal ignored when it starts. A Ctrl+C
+# during the breakage check stops that check only.
 upgrade_in_session() {
 	local arg sudo=0 dir code
 	local -a root_args=()
@@ -1863,6 +1868,7 @@ upgrade_in_session() {
 		esac
 	done
 	cycle_config
+	trap ':' INT
 	if ! dir=$(update_state_dir) || ! mkdir -p -m 700 "${dir}" 2>/dev/null; then
 		printf '%s: no state directory can be used; the run was not started\n' "${PROGRAM_NAME}" >&2
 		code=${EXIT_FAILED}
@@ -1873,6 +1879,7 @@ upgrade_in_session() {
 			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
 				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2
 	fi
+	trap - INT
 	printf '\nPress Enter to close.'
 	IFS= read -r _ || true
 	exit "${code}"

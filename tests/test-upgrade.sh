@@ -518,15 +518,41 @@ assert_contains "Ctrl+C in a step: the front end still gives the summary" "cance
 assert_equal "Ctrl+C in a step: the front end still runs the check" 2 \
 	"$(cat "${FAKE_SLACKPKG_DIR}/check-updates.count")"
 
+# --- Ctrl+C after the root phase ---
+# The fake ldd of the breakage check after the run sends SIGINT to the whole
+# process group, as a Ctrl+C typed in the session would: the breakage check
+# stops, but the front end still gives the summary and records its code.
+new_upgrade
+program upgrade-all run "printf 'kill -INT 0\\n' >'$(ldd_key /usr/bin/foo).run'"
+printf '%s' "${ANSWERS_OK}" >"${FIXTURE}/answers"
+set -m
+"${SLACK_UPDATE}" upgrade <"${FIXTURE}/answers" >"${FIXTURE}/bg.out" 2>"${FIXTURE}/bg.err" &
+BG=$!
+set +m
+wait "${BG}"
+STATUS=$?
+OUT=$(cat "${FIXTURE}/bg.out")
+assert_equal "Ctrl+C in the breakage check after: the hook ran" yes \
+	"$([ -f "$(ldd_key /usr/bin/foo).run" ] && echo yes || echo no)"
+assert_contains "Ctrl+C in the breakage check after: the summary is given" "Journal: " "$(summary)"
+assert_contains "Ctrl+C in the breakage check after: it did not finish" \
+	"breakage check after the upgrade did not finish" "$(summary)"
+assert_equal "Ctrl+C in the breakage check after: the code is recorded" "format=1
+exit=1" "$(cat "${USER_STATE}/upgrade-exit" 2>/dev/null)"
+assert_equal "Ctrl+C in the breakage check after: exit 1" 1 "${STATUS}"
+assert_equal "Ctrl+C in the breakage check after: the check still runs" 2 \
+	"$(cat "${FAKE_SLACKPKG_DIR}/check-updates.count")"
+
 # --- replacing the programs during a run ---
 # Copies of both built programs run; while a step sleeps, each copy is
-# overwritten in place (same inode) with text that would exit 99.
+# overwritten in place (same inode) with lines that each create a marker
+# file. A program that read any of the new bytes would leave the marker.
 new_upgrade
 cp -p "${SLACK_UPDATE}" "${FIXTURE}/bin/slack-update"
 cp -p "${SLACK_UPDATE_ROOT_PHASE_BUILT}" "${FIXTURE}/bin/slack-update-root"
 export SLACK_UPDATE_ROOT_PHASE="${FIXTURE}/bin/slack-update-root"
 program upgrade-all sleep 2
-yes 'exit 99' | head -n 20000 >"${FIXTURE}/garbage"
+yes ": >>${FIXTURE}/garbage-ran" | head -n 20000 >"${FIXTURE}/garbage"
 inode=$(stat -c %i "${FIXTURE}/bin/slack-update-root")
 printf '%s' "${ANSWERS_OK}" >"${FIXTURE}/answers"
 "${FIXTURE}/bin/slack-update" upgrade <"${FIXTURE}/answers" >"${FIXTURE}/bg.out" 2>"${FIXTURE}/bg.err" &
@@ -545,5 +571,7 @@ assert_equal "the root phase was replaced in place" "${inode} yes" \
 assert_equal "replaced during the run: the run ends normally, exit 0" "0 completed" \
 	"${STATUS} $(state_get state)"
 assert_contains "replaced during the run: the summary is complete" "Journal: " "$(summary)"
+assert_equal "replaced during the run: no new byte was run" no \
+	"$([ -e "${FIXTURE}/garbage-ran" ] && echo yes || echo no)"
 
 finish
