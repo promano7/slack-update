@@ -128,6 +128,7 @@ fixture_removed() {
 }
 
 # run_broken ARGS... - run the command; sets OUT, ERR and STATUS.
+# shellcheck disable=SC2034 # OUT, STATUS and ERR are read by the tests that source this
 run_broken() {
 	OUT=$("${SLACK_UPDATE}" broken "$@" 2>"${FIXTURE}/stderr")
 	STATUS=$?

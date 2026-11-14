@@ -330,6 +330,10 @@ first milestone that runs as root.
       slackpkg it started still runs in the window with its lock, and say so;
       mark the step it stopped at as interrupted (2026-11-14, found in real
       run 3, fact 83; tested by `tests/test-upgrade.sh`)
+- [x] Run shellcheck over the tree once, on another machine, and make
+      `make lint` pass with it (2026-11-14, shellcheck 0.11.0: one real fix,
+      the free space read from `df` no longer expands wildcards; the checks
+      that do not apply to the project are in `.shellcheckrc`)
 - [x] Document in `README.md` every command the tool runs as root and every
       action it asks confirmation for (2026-11-14; the section "Upgrade" of
       `README.md`, and `BUILD.md` for `LIBEXECDIR` and `make check-root`)

@@ -18,6 +18,9 @@
 # This file is not run on its own. The build inserts it into slack-update and
 # into slack-update-root at their cycle-common marker line.
 
+# shellcheck disable=SC2034 # the CY_ and PK_ variables set here are read
+# by slack-update and slack-update-root, which this file is built into.
+
 # Build-time constants. Only "make check-root" fills them, to build a root
 # phase whose paths all lie under a separate test root.
 CY_BUILT_TEST_ROOT=""
@@ -574,6 +577,7 @@ cycle_conf_get() {
 	local re_plain re_single re_double re_assigns="(^|[^A-Za-z0-9_])${key}[+]?="
 	re_plain="${head}([A-Za-z0-9_./:@%+,=-]*)${tail}"
 	re_single="${head}${sq}([^${sq}]*)${sq}${tail}"
+	# shellcheck disable=SC1003 # a backslash inside single quotes, on purpose
 	re_double="${head}${dq}([^${dq}"'$`\\'"]*)${dq}${tail}"
 	[ -r "${file}" ] || return 0
 	while IFS= read -r line || [ -n "${line}" ]; do
@@ -605,8 +609,8 @@ cycle_free_kib() {
 	done
 	[ -n "${path}" ] || path=/
 	while IFS= read -r line; do
-		set -- ${line}
-		free=${4:-}
+		# The fourth field; read splits it without expanding wildcards.
+		read -r _ _ _ free _ <<<"${line}"
 	done < <("${CY_DF}" -Pk "${path}" 2>/dev/null)
 	case "${free}" in
 	"" | *[!0-9]*) return 1 ;;

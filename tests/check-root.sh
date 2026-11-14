@@ -195,6 +195,7 @@ cr_setup_dir() {
 
 # cr_keep_log - copy what explains a failure to a log file outside the test
 # directory, which is removed, and print its path.
+# shellcheck disable=SC2329 # called by cr_cleanup, the EXIT trap
 cr_keep_log() {
 	local log file
 	log=$(mktemp "${CR_LOG_TEMPLATE}") || return 0
@@ -234,6 +235,7 @@ cr_stop_runs() {
 
 # cr_dir_used - succeed when a process other than this shell has CR_DIR in its
 # arguments or as (or under) its working directory.
+# shellcheck disable=SC2329 # called by cr_cleanup, the EXIT trap
 cr_dir_used() {
 	local proc cwd
 	local -a args
@@ -254,6 +256,7 @@ cr_dir_used() {
 }
 
 # cr_wait_unused - wait up to 10 s until no process uses CR_DIR.
+# shellcheck disable=SC2329 # called by cr_cleanup, the EXIT trap
 cr_wait_unused() {
 	local i
 	for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -263,6 +266,7 @@ cr_wait_unused() {
 	! cr_dir_used
 }
 
+# shellcheck disable=SC2329 # the EXIT trap
 cr_cleanup() {
 	local status=$?
 	local file used=0
@@ -389,6 +393,7 @@ cr_mirror_indexes() {
 	} >"${CR_MIRROR}/slackware64/PACKAGES.TXT" || return 1
 	(
 		cd "${CR_MIRROR}" || exit 1
+		# shellcheck disable=SC2094 # find skips FILELIST.TXT, the file written
 		{
 			date
 			echo

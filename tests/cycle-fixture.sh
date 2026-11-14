@@ -104,6 +104,7 @@ run_cycle() {
 }
 
 # run_root ARGS... - run the root phase directly; sets OUT, ERR and STATUS.
+# shellcheck disable=SC2034 # OUT, STATUS and ERR are read by the tests that source this
 run_root() {
 	OUT=$("${SLACK_UPDATE_ROOT_PHASE_BUILT}" "$@" 2>"${FIXTURE}/stderr")
 	STATUS=$?

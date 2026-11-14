@@ -419,6 +419,7 @@ root_kernel_targets() {
 # word is linux contains VER. grub.cfg is read, never sourced.
 root_kernel_grub_names() {
 	local ver=$1 first rest line
+	# shellcheck disable=SC2153 # CY_BOOT is set by cycle_config
 	[ -r "${CY_BOOT}/grub/grub.cfg" ] || return 1
 	while IFS= read -r line || [ -n "${line}" ]; do
 		read -r first rest <<<"${line}"
@@ -695,25 +696,25 @@ root_journal() {
 # between two package lists: an upgrade counts once.
 root_changed_count() {
 	local record
-	local -A old=() names=()
+	local -A before=() changed=()
 	while IFS= read -r record; do
-		[ -n "${record}" ] && old[${record}]=1
+		[ -n "${record}" ] && before[${record}]=1
 	done <<<"$1"
 	while IFS= read -r record; do
 		[ -n "${record}" ] || continue
-		if [ -n "${old[${record}]+x}" ]; then
-			old[${record}]=0
+		if [ -n "${before[${record}]+x}" ]; then
+			before[${record}]=0
 		else
 			cycle_pkg_split "${record}"
-			names[${PK_NAME}]=1
+			changed[${PK_NAME}]=1
 		fi
 	done <<<"$2"
-	for record in "${!old[@]}"; do
-		[ "${old[${record}]}" = 1 ] || continue
+	for record in "${!before[@]}"; do
+		[ "${before[${record}]}" = 1 ] || continue
 		cycle_pkg_split "${record}"
-		names[${PK_NAME}]=1
+		changed[${PK_NAME}]=1
 	done
-	printf '%s\n' "${#names[@]}"
+	printf '%s\n' "${#changed[@]}"
 }
 
 # root_kernel_owed - set RUN_KERNEL_OWED from the run-state read last: the

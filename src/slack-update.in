@@ -36,6 +36,7 @@ readonly EXIT_DETACHED=4
 readonly EXIT_USAGE=64
 
 # Root phase of the slackpkg cycle, installed next to the command.
+# shellcheck disable=SC2034 # read by cycle_config in cycle-common.sh
 readonly CYCLE_ROOT_PHASE="@LIBEXECDIR@/slack-update/slack-update-root"
 
 # @CYCLE_COMMON@
@@ -277,7 +278,7 @@ broken_scan() {
 				[[ "${line}" == *"=> not found"* ]] || continue
 				read -r library _ <<<"${line}"
 				kind=missing-lib
-				broken_ships_library "${library}" && kind=bundled-lib
+				broken_ships_library "${library}" && kind="bundled-lib"
 				printf '%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${shown}" \
 					"${library}" >>"${findings}" ||
 					broken_fail "cannot write the findings to ${findings}"
@@ -1293,6 +1294,7 @@ watch_pause() {
 }
 
 # watch_stop - the handler of SIGTERM and SIGHUP.
+# shellcheck disable=SC2329 # called by trap
 watch_stop() {
 	[ -n "${WATCH_SLEEP_PID}" ] && kill "${WATCH_SLEEP_PID}" 2>/dev/null
 	exit 0
@@ -1637,6 +1639,7 @@ upgrade_root() {
 	local sudo=$1 command before rc name=su
 	shift
 	cycle_state_read
+	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
 	before="${RS_STATE}|${RS_STARTED}|${RS_ENDED}|${RS_JOURNAL}"
 	printf '\n==> Root phase\n'
 	if [ "${sudo}" -eq 1 ]; then
@@ -1802,6 +1805,7 @@ upgrade_summary_next() {
 # with warnings, 2 otherwise), at least 1 after a warning of the breakage
 # check. run-state keeps the root phase's result only.
 upgrade_summary() {
+	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
 	local state=${RS_STATE} reason=${RS_REASON} breakage=0 step key result why
 	case "${UPGRADE_BREAKAGE}" in
 	compared | uncompared) [ -z "${UPGRADE_NEW}" ] || breakage=1 ;;

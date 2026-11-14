@@ -17,6 +17,9 @@
 #
 
 
+# The test of a relative XDG_STATE_HOME changes it in a subshell on purpose,
+# so that the tests after it keep the fixture's value.
+# shellcheck disable=SC2030,SC2031
 set -u
 
 tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -44,7 +47,7 @@ assert_contains "slackpkg ran check-updates" "check-updates" \
 	"$(cat "${FAKE_SLACKPKG_DIR}/calls.log")"
 mode=$(stat -c %a "${XDG_STATE_HOME}/slack-update")
 assert_equal "state directory has mode 700" 700 "${mode}"
-if ls "${XDG_STATE_HOME}/slack-update" | grep -q 'tmp'; then
+if compgen -G "${XDG_STATE_HOME}/slack-update/*tmp*" >/dev/null; then
 	fail "no temporary file is left" "$(ls "${XDG_STATE_HOME}/slack-update")"
 else
 	pass "no temporary file is left"
@@ -243,7 +246,7 @@ assert_equal "read-only state directory exits 2" 2 "${STATUS}"
 assert_contains "message names the directory" "${XDG_STATE_HOME}/slack-update" "${ERR}"
 assert_contains "message says it cannot save" "cannot save the check result" "${ERR}"
 assert_equal "old status unchanged" "${before}" "$(cat "${XDG_STATE_HOME}/slack-update/status")"
-if ls "${XDG_STATE_HOME}/slack-update" | grep -q 'status.tmp'; then
+if compgen -G "${XDG_STATE_HOME}/slack-update/*status.tmp*" >/dev/null; then
 	fail "no status temporary file is left" "$(ls "${XDG_STATE_HOME}/slack-update")"
 else
 	pass "no status temporary file is left"

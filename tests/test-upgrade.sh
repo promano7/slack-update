@@ -161,8 +161,8 @@ release_lock() {
 # wait_for_call SUB - wait up to ten seconds until slackpkg was called
 # with SUB.
 wait_for_call() {
-	local i
-	for i in $(seq 1 100); do
+	local _
+	for _ in $(seq 1 100); do
 		if [ -f "${FAKE_SLACKPKG_DIR}/calls.log" ] &&
 			cut -f1 "${FAKE_SLACKPKG_DIR}/calls.log" | grep -qx "$1"; then
 			sleep 0.2

@@ -40,7 +40,11 @@ make lint
 ```
 
 The lint step checks the syntax of every shell file with `bash -n`, and runs
-shellcheck on them when shellcheck is installed.
+shellcheck on them when shellcheck is installed. With shellcheck 0.11.0 the
+tree gives no finding. The checks turned off for the whole project are in
+`.shellcheckrc`, each with its reason; any other check turned off is turned off
+on its own line, with a comment that says why. Fix a new finding in the code
+rather than turning it off.
 
 ## Install
 

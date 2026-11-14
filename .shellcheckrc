@@ -1,0 +1,21 @@
+# shellcheck settings of slack-update. Each check turned off here is wrong
+# for the whole project for the reason given; any other finding is fixed in
+# the code or turned off on its line with its own reason.
+
+# "done" is a result word of the cycle (echo done, = done), never the keyword.
+disable=SC1010
+
+# A && B || C means "A, then B; on any failure, C", which is what is meant
+# wherever it is used.
+disable=SC2015
+
+# Single quotes hold text that must not expand: messages that show a command
+# to the user, and code that a fake or a pane runs later.
+disable=SC2016
+
+# The test helpers take optional arguments and are called without them.
+disable=SC2119
+
+# mkdir -p -m is used where only the last directory needs the mode; its
+# parents exist already or keep the default mode on purpose.
+disable=SC2174

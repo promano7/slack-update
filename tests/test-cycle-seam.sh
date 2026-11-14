@@ -126,6 +126,7 @@ run_root_evil() {
 }
 run_root_evil run
 assert_equal "the refusal as root runs no command from the caller's PATH" "" "$(cat "${FIXTURE}/evil.log")"
+# shellcheck disable=SC2329 # exported, to show that the root phase never runs it
 head() { echo shadowed >>"${FIXTURE}/evil.log"; }
 export -f head
 # bash -p does not import the function at all, so the root phase gets past it.
