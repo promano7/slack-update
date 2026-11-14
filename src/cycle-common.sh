@@ -813,7 +813,7 @@ cycle_preflight() {
 
 	if [ "${RS_STATE}" = in-progress ] && { [ "${mode}" = root ] || ! cycle_lock_held; }; then
 		cycle_pf_emit warn run-interrupted \
-			"the previous run did not finish; it stopped at step ${RS_STEP:-unknown}"
+			"the previous run did not finish; it stopped at step ${RS_STEP:-unknown}; the next run checks the kernel and bootloader again"
 	fi
 
 	if ! value=$(cycle_conf_get CHECKGPG); then

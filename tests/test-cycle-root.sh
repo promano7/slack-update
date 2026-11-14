@@ -40,8 +40,6 @@ holder=""
 # guard finds nothing to remove.
 new_run() {
 	cycle_fixture_new
-	export FAKE_SLACKPKG_DIR="${FIXTURE}/fake"
-	mkdir -p "${FAKE_SLACKPKG_DIR}"
 	unset FAKE_CLOCK_FILE FAKE_UPDATE_GRUB_RUN
 	PKGS="${R}/var/lib/pkgtools/packages"
 	STATE="${R}/var/lib/slack-update/run-state"
@@ -50,6 +48,15 @@ new_run() {
 	printf 'a aaa_base 16.0 x86_64 1 aaa_base-16.0-x86_64-1 ./a txz\n' \
 		>"${R}/var/lib/slackpkg/pkglist"
 	printf '%s\na/old-1.0-x86_64-1.txz:  Upgraded.\n+----+\n' "${OLD_TOP}" >"${CHANGELOG}"
+	next_run
+}
+
+# next_run - keep the fake root as the last run left it and program a new
+# fake slackpkg, as new_run does, for a second run.
+next_run() {
+	export FAKE_SLACKPKG_DIR="${FIXTURE}/fake"
+	rm -rf "${FAKE_SLACKPKG_DIR}"
+	mkdir -p "${FAKE_SLACKPKG_DIR}"
 	program check-updates stdout $'Slackpkg: No updated packages since last check.\n'
 	program update run "{ printf 'Fri Nov 13 20:00:00 UTC 2026\\n%s\\n+----+\\n' '${NEW_ENTRY}'
 cat '${CHANGELOG}'; } >'${FIXTURE}/cl.tmp' && mv '${FIXTURE}/cl.tmp' '${CHANGELOG}'"
@@ -114,6 +121,14 @@ kernel_script() {
 	printf "touch -d '2026-01-01 00:00:00' '%s'\n" "${record}"
 	printf "printf 'linux /vmlinuz-%s root=/dev/sda2\\\\n' >'%s/boot/grub/grub.cfg'\n" "${ver}" "${R}"
 	printf "touch -d '2026-01-02 00:00:00' '%s/boot/grub/grub.cfg'\n" "${R}"
+}
+
+# good_grub - a grub.cfg that names the kernel 7.3.4 of the fixture and is
+# newer than its record, so that a check of every kernel passes.
+good_grub() {
+	printf 'linux /vmlinuz-7.3.4 root=/dev/sda2\n' >"${R}/boot/grub/grub.cfg"
+	touch -d '2026-01-01 00:00:00' "${PKGS}/kernel-generic-7.3.4-x86_64-1"
+	touch -d '2026-01-02 00:00:00' "${R}/boot/grub/grub.cfg"
 }
 
 # hold_lock / release_lock - hold the run lock from a background process.
@@ -432,8 +447,11 @@ assert_equal "a held lock: no run directory" 0 "$(run_dirs | wc -l)"
 
 new_run
 printf 'format=1\nstate=in-progress\nstep=upgrade-all\n' >"${STATE}"
+good_grub
 run_with $'y\ny\n'
 assert_contains "an interrupted previous run is asked about" "it stopped at step upgrade-all" "${ERR}"
+assert_contains "the warning says the kernel is checked again" "checks the kernel" "${ERR}"
+assert_equal "an interrupted previous run: the kernel is checked again" ok "$(state_get result_kernel)"
 assert_equal "an interrupted previous run confirmed: completed" "0 completed" "${STATUS} $(state_get state)"
 
 new_run
@@ -497,6 +515,90 @@ assert_contains "a stale grub.cfg: update-grub is offered" "Run update-grub now?
 assert_equal "update-grub declined: failed at kernel" "failed kernel declined" \
 	"$(state_get state) $(state_get step) $(state_get result_kernel)"
 assert_contains "update-grub declined: the point is the reason" "is not newer than" "$(state_get reason_kernel)"
+
+# --- a kernel check that failed, was declined or never ran is done again ---
+# The fake upgrade-all replaces kernel 7.3.4 by 7.4.0, as upgradepkg does;
+# the machine still runs 7.3.4, so the next runs accept reboot-pending.
+new_run
+program upgrade-all run "rm -f '${PKGS}/kernel-generic-7.3.4-x86_64-1'
+$(kernel_script 7.4.0 0)"
+run_with $'y\n'
+assert_equal "run 1 of a failed kernel check: failed at kernel" "failed kernel failed" \
+	"$(state_get state) $(state_get step) $(state_get result_kernel)"
+next_run
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "run 2 after a failed kernel check: the kernel is checked again" \
+	"2 failed kernel failed" "${STATUS} $(state_get state) $(state_get step) $(state_get result_kernel)"
+assert_contains "run 2: the reason names the initrd" initrd-7.4.0.img "$(state_get reason_kernel)"
+assert_contains "run 2: the user is told not to restart" "Do not restart" "${ERR}"
+assert_contains "run 2: the reason of the run says not to restart" "do not restart" "$(state_get reason)"
+assert_contains "run 2: the check says why it runs again" "checked again" "${OUT}"
+: >"${R}/boot/initrd-7.4.0.img"
+next_run
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "run 3 after the fix: ok, completed with warnings" "1 completed-with-warnings ok" \
+	"${STATUS} $(state_get state) $(state_get result_kernel)"
+assert_equal "run 3: a restart is needed, the running kernel is not installed" 1 \
+	"$(state_get restart_needed)"
+next_run
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "run 4 after an ok kernel check: none" none "$(state_get result_kernel)"
+assert_equal "run 4: no restart counted" 0 "$(state_get restart_needed)"
+
+new_run
+program upgrade-all run "$(kernel_script 7.4.0 1)
+touch -d '2025-01-01 00:00:00' '${R}/boot/grub/grub.cfg'"
+run_with $'y\nn\n'
+assert_equal "run 1 of a declined update-grub: declined" declined "$(state_get result_kernel)"
+next_run
+run_with $'y\ny\n'
+assert_contains "run 2 after a declined update-grub: update-grub is offered again" \
+	"Run update-grub now?" "${OUT}${ERR}"
+assert_equal "run 2: update-grub ran" yes "$([ -s "${FAKE_UPDATE_GRUB_LOG}" ] && echo yes || echo no)"
+assert_equal "run 2: update-grub alone cannot make grub.cfg newer here: failed" "failed kernel failed" \
+	"$(state_get state) $(state_get step) $(state_get result_kernel)"
+assert_equal "run 2: no restart counted for a failed kernel" 0 "$(state_get restart_needed)"
+export FAKE_UPDATE_GRUB_RUN="printf 'linux /vmlinuz-7.3.4\\nlinux /vmlinuz-7.4.0\\n' >'${R}/boot/grub/grub.cfg'"
+next_run
+run_with $'y\ny\n'
+assert_equal "run 3: update-grub fixes it" "0 completed fixed" \
+	"${STATUS} $(state_get state) $(state_get result_kernel)"
+assert_equal "run 3: the running kernel is installed: no restart counted" 0 \
+	"$(state_get restart_needed)"
+unset FAKE_UPDATE_GRUB_RUN
+
+# A run killed after upgrade-all installed a new kernel: run-state is left
+# in progress and no kernel check ran.
+new_run
+printf 'format=1\nstate=in-progress\nstep=upgrade-all\n' >"${STATE}"
+rm -f "${PKGS}/kernel-generic-7.3.4-x86_64-1"
+bash -c "$(kernel_script 7.4.0 0)"
+run_with $'y\n' --accepted=run-interrupted,reboot-pending
+assert_equal "after a killed run the kernel is checked: failed at kernel" "2 failed kernel failed" \
+	"${STATUS} $(state_get state) $(state_get step) $(state_get result_kernel)"
+assert_contains "after a killed run: the user is told not to restart" "Do not restart" "${ERR}"
+new_run
+printf 'format=1\nstate=in-progress\nstep=upgrade-all\n' >"${STATE}"
+rm -f "${PKGS}/kernel-generic-7.3.4-x86_64-1"
+bash -c "$(kernel_script 7.4.0 1)"
+run_with $'y\n' --accepted=run-interrupted,reboot-pending
+assert_equal "after a killed run with a good kernel: ok" "1 completed-with-warnings ok" \
+	"${STATUS} $(state_get state) $(state_get result_kernel)"
+assert_equal "after a killed run with a good kernel: a restart is needed" 1 "$(state_get restart_needed)"
+
+# A run that cannot even prepare keeps the kernel check owed.
+new_run
+printf 'format=1\nstate=failed\nstep=kernel\nresult_kernel=failed\nreason_kernel=x\n' >"${STATE}"
+chmod 0775 "${LOGS}"
+run_with $'y\n'
+assert_equal "a failed prepare after a failed kernel check: the check is still owed" "failed prepare failed" \
+	"$(state_get state) $(state_get step) $(state_get result_kernel)"
+chmod 0755 "${LOGS}"
+good_grub
+next_run
+run_with $'y\n'
+assert_equal "the run after it checks the kernel again: ok, no restart" "0 completed ok 0" \
+	"${STATUS} $(state_get state) $(state_get result_kernel) $(state_get restart_needed)"
 
 # --- pruning ---
 new_run

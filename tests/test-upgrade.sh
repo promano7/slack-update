@@ -391,6 +391,8 @@ assert_contains "a failed kernel check: do not restart" "Do not restart the mach
 assert_contains "a failed kernel check: what is missing" "initrd-7.4.0.img does not exist" "$(summary)"
 assert_contains "a failed kernel check: update-grub" "update-grub" "$(summary)"
 assert_contains "a failed kernel check: geninitrd for the initrd" "geninitrd" "$(summary)"
+assert_contains "a failed kernel check: the next run checks it again" \
+	"the next run of slack-update upgrade checks them again" "$(summary)"
 
 new_upgrade
 program upgrade-all run "$(kernel_script 7.4.0 1)

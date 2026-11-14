@@ -1717,7 +1717,7 @@ upgrade_summary_next() {
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined)
 		kernel_failed=1
-		next+=("fix the kernel and bootloader as shown above before you restart the machine")
+		next+=("fix the kernel and bootloader as shown above before you restart the machine; the next run of ${PROGRAM_NAME} upgrade checks them again")
 		;;
 	esac
 	case "$1" in
@@ -1725,7 +1725,8 @@ upgrade_summary_next() {
 	cancelled) next+=("run ${PROGRAM_NAME} upgrade again when you are ready") ;;
 	failed)
 		# A run that failed at the kernel check alone needs only the fix
-		# above: a new run would not check the same kernel again.
+		# above, which the line before already names; the next run checks
+		# every installed kernel again.
 		[ "${RS_STEP}" = kernel ] ||
 			next+=("read the journal and the logs in ${dir}, fix the cause, then run ${PROGRAM_NAME} upgrade again")
 		;;

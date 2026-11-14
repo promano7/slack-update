@@ -402,6 +402,13 @@ that `/boot/grub/grub.cfg` is newer than the new kernel package and has a
 A new kernel that passes the check makes the run "completed with warnings",
 because the machine must be restarted to use it.
 
+A kernel check that failed or was declined is not forgotten, and neither is a
+run that did not finish (it may have installed a kernel and stopped before the
+check): the next run checks every installed kernel in the same way, even when
+no kernel package changes in it, offers `update-grub` in the same way, and
+fails at step `kernel` in the same way. A restart is then counted only when a
+kernel changed in that run or the running kernel is not an installed one.
+
 ### If the terminal closes
 
 The run is started inside a tmux session (the tmux server is named
@@ -507,7 +514,7 @@ other keys appear when they have a value:
 | `journal` | The path of the journal of the run. |
 | `reason` | Why the run ended as it did. |
 | `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system` or `kernel`. |
-| `restart_needed` | 1 when a new kernel is installed. |
+| `restart_needed` | 1 when a restart is needed to use an installed kernel: a kernel changed in the run, or a kernel checked again after an earlier run is not the running one. |
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |

@@ -154,6 +154,15 @@ or `update-grub` fails, the step is marked failed and the summary says plainly
 not to restart the machine, what is missing, and the commands to fix it by
 hand. The check runs even when an earlier step failed.
 
+**A check that is owed is done again.** When the previous run did not finish
+(it may have installed a kernel and stopped before the check), or its kernel
+check failed or was declined, the next run checks every installed kernel with
+the same points, offers `update-grub` in the same way, and a failure counts as
+after a kernel change: the run fails at step `kernel` and the summary says not
+to restart. A restart is then counted only when a kernel changed in that run
+or the running kernel is not an installed one. (Added in the final review of
+the milestone, 2026-11-14.)
+
 ## Surviving a closed terminal (D15)
 
 The run is started inside a tmux session owned by the invoking user, and the

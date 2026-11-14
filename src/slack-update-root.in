@@ -444,15 +444,22 @@ root_kernel_points() {
 	done
 }
 
-# root_kernel_check BEFORE_FILE - compare the kernel records with BEFORE_FILE
-# and print none, ok, fixed, declined or failed, then, after declined and
-# failed, one failing point per line. update-grub is offered only when every
-# failing point is one it can fix. Its output and the question go to standard
-# error, so that standard output holds the verdict alone.
+# root_kernel_check BEFORE_FILE [all] - compare the kernel records with
+# BEFORE_FILE and print none, ok, fixed, declined or failed, then, after
+# declined and failed, one failing point per line. With "all" every kernel
+# record is checked, whether it changed or not. update-grub is offered only
+# when every failing point is one it can fix. Its output and the question go
+# to standard error, so that standard output holds the verdict alone.
 root_kernel_check() {
 	local before=$1 targets rc points rest grc
-	targets=$(root_kernel_targets "${before}")
-	rc=$?
+	if [ "${2:-}" = all ]; then
+		targets=$(root_kernel_records)
+		rc=0
+		[ -n "${targets}" ] || rc=3
+	else
+		targets=$(root_kernel_targets "${before}")
+		rc=$?
+	fi
 	case "${rc}" in
 	0) ;;
 	2)
@@ -496,6 +503,21 @@ root_kernel_check() {
 	return 0
 }
 
+# root_kernel_restart_needed BEFORE_FILE - succeed when a kernel record
+# changed since BEFORE_FILE, or when the running kernel is none of the
+# versions of the kernel records.
+root_kernel_restart_needed() {
+	local before=$1 running record ver rc
+	root_kernel_targets "${before}" >/dev/null
+	rc=$?
+	[ "${rc}" -eq 2 ] || return 0
+	running=$("${CY_UNAME}" -r)
+	while IFS=$'\t' read -r record ver; do
+		[ -n "${record}" ] && [ -n "${ver}" ] && [ "${ver}" = "${running}" ] && return 1
+	done < <(root_kernel_records)
+	return 0
+}
+
 # --- the run (flow of a run, steps 2 to 7) ---
 
 # The warnings of the pre-flight that --accepted may name.
@@ -507,7 +529,8 @@ readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel"
 # The state of the run. RUN_STOP is failed or cancelled once a step stopped
 # the slackpkg steps, at RUN_STOP_STEP for RUN_STOP_REASON. RUN_RESULT and
 # RUN_REASON hold the result of each step that ran. RUN_SIGNAL is 1 after
-# SIGINT, SIGTERM or SIGHUP.
+# SIGINT, SIGTERM or SIGHUP. RUN_KERNEL_OWED, when not empty, says why the
+# kernel check of this run checks every kernel record (root_kernel_owed).
 declare -A RUN_RESULT=() RUN_REASON=()
 declare -a RUN_WARNINGS=()
 RUN_NO_CLEAN=0
@@ -523,6 +546,7 @@ RUN_GUARD_SKIPPED=0
 RUN_RESTART=0
 RUN_LOST=""
 RUN_JOURNAL_FAILED=0
+RUN_KERNEL_OWED=""
 
 # root_run_args ARGS... - read the options of run: --no-clean-system and
 # --accepted=CODE[,CODE...], each CODE a warning of the pre-flight. Return 1
@@ -678,9 +702,26 @@ root_changed_count() {
 	printf '%s\n' "${#names[@]}"
 }
 
+# root_kernel_owed - set RUN_KERNEL_OWED from the run-state read last: the
+# kernel check is owed when the previous run did not finish (it may have
+# installed a kernel and never checked it) or when its kernel check failed
+# or was declined. A run that owes it checks every kernel record (D14).
+root_kernel_owed() {
+	RUN_KERNEL_OWED=""
+	if [ "${RS_STATE}" = in-progress ]; then
+		RUN_KERNEL_OWED="the previous run did not finish"
+	elif [ "${RS_RESULT_KERNEL}" = failed ]; then
+		RUN_KERNEL_OWED="the kernel and bootloader check of the previous run failed"
+	elif [ "${RS_RESULT_KERNEL}" = declined ]; then
+		RUN_KERNEL_OWED="update-grub was declined in the previous run"
+	fi
+}
+
 # root_run_begin - write run-state "in progress" at step prepare, with the
 # values of the previous run cleared except the releases of the last
-# completed run.
+# completed run. When the kernel check is owed, result_kernel stays failed
+# until this run checks the kernel, so that a run that stops before the
+# check still leaves it owed.
 root_run_begin() {
 	local key now
 	local -a args=(state=in-progress step=prepare)
@@ -692,6 +733,11 @@ root_run_begin() {
 		*) args+=("${key}=") ;;
 		esac
 	done
+	# A later KEY=VALUE wins over the empty value above.
+	if [ -n "${RUN_KERNEL_OWED}" ]; then
+		args+=(result_kernel=failed
+			"reason_kernel=${RUN_KERNEL_OWED}; the kernel has not been checked again yet")
+	fi
 	if ! cycle_state_write "${args[@]}"; then
 		printf 'slack-update: %s could not be written; the run was not started\n' \
 			"${CY_STATE_DIR}/run-state" >&2
@@ -1057,26 +1103,33 @@ root_step_clean_system() {
 }
 
 # root_step_kernel - the kernel and bootloader check (D14). It runs after
-# every run that got its run directory, also when a step failed.
+# every run that got its run directory, also when a step failed. When the
+# check is owed (RUN_KERNEL_OWED), every kernel record is checked; a restart
+# is then counted only when a kernel changed in this run or the running
+# kernel is not installed.
 root_step_kernel() {
-	local out verdict points="" reason iso start line
+	local out verdict points="" reason iso start line mode="" what="the new kernel is"
 	[ -f "${RUN_DIR}/kernel-before" ] || return 0
 	cycle_state_write step=kernel || true
 	printf '\n==> kernel and bootloader check\n'
+	if [ -n "${RUN_KERNEL_OWED}" ]; then
+		printf 'Every installed kernel is checked again: %s.\n' "${RUN_KERNEL_OWED}"
+		mode=all
+		what="checked again: every installed kernel is"
+	fi
 	root_now_iso iso
 	start=${SECONDS}
-	out=$(root_kernel_check "${RUN_DIR}/kernel-before")
+	out=$(root_kernel_check "${RUN_DIR}/kernel-before" ${mode:+"${mode}"})
 	verdict=${out%%$'\n'*}
 	[[ ${out} != *$'\n'* ]] || points=${out#*$'\n'}
 	case "${verdict}" in
 	none) reason="no kernel package changed" ;;
-	ok)
-		reason="the new kernel is in grub.cfg, with its modules and initrd"
-		RUN_RESTART=1
-		;;
-	fixed)
-		reason="update-grub ran; the new kernel is in grub.cfg, with its modules and initrd"
-		RUN_RESTART=1
+	ok | fixed)
+		reason="${what} in grub.cfg, with its modules and initrd"
+		[ "${verdict}" = ok ] || reason="update-grub ran; ${reason}"
+		if root_kernel_restart_needed "${RUN_DIR}/kernel-before"; then
+			RUN_RESTART=1
+		fi
 		;;
 	declined | failed)
 		reason=""
@@ -1251,6 +1304,7 @@ root_run() {
 	# cycle_preflight read run-state in a subshell; read it here before the
 	# first write merges into it.
 	cycle_state_read
+	root_kernel_owed
 	root_run_begin || return "${EXIT_REFUSED}"
 	if root_run_prepare; then
 		root_step_update && root_step_changelog
