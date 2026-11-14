@@ -549,11 +549,10 @@ cycle_run_interrupted() {
 # key in any other form (the caller must fail closed).
 cycle_conf_get() {
 	local file=${CY_ETC}/slackpkg/slackpkg.conf line value="" key=$1
-	local tail='([[:blank:]]+#.*|[[:blank:]]*)$' sq="'" dq='"' bad
+	local tail='([[:blank:]]+#.*|[[:blank:]]*)$' sq="'" dq='"'
 	local head='^(export[[:blank:]]+)?'"${key}"'='
-	local re_plain re_single re_double
-	bad='[:blank:]'"${sq}${dq}"'$`\\;'
-	re_plain="${head}([^${bad}]*)${tail}"
+	local re_plain re_single re_double re_assigns="(^|[^A-Za-z0-9_])${key}[+]?="
+	re_plain="${head}([A-Za-z0-9_./:@%+,=-]*)${tail}"
 	re_single="${head}${sq}([^${sq}]*)${sq}${tail}"
 	re_double="${head}${dq}([^${dq}"'$`\\'"]*)${dq}${tail}"
 	[ -r "${file}" ] || return 0
@@ -561,9 +560,8 @@ cycle_conf_get() {
 		line=${line#"${line%%[![:space:]]*}"}
 		case "${line}" in
 		"#"*) continue ;;
-		*"${key}="*) ;;
-		*) continue ;;
 		esac
+		[[ ${line} =~ ${re_assigns} ]] || continue
 		if [[ ${line} =~ ${re_plain} ]]; then
 			value=${BASH_REMATCH[2]}
 		elif [[ ${line} =~ ${re_single} ]]; then

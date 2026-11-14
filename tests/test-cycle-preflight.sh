@@ -268,6 +268,16 @@ conf_form() {
 conf_form 'BATCH=$(echo on)'
 expect_block "BATCH=\$(echo on) is unreadable" batch
 assert_contains "the block names the key" BATCH "$(finding batch)"
+conf_form 'BATCH+=on'
+expect_block "BATCH+=on is unreadable" batch
+conf_form 'BATCH=on&'
+expect_block "BATCH=on& is unreadable" batch
+conf_form 'BATCH=(on)'
+expect_block "BATCH=(on) is unreadable" batch
+cycle_fixture_new
+printf 'MYBATCH=on\nFOO=x\n' >>"${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_none "MYBATCH=on is not BATCH" batch
 conf_form 'X=1; BATCH=on'
 expect_block "X=1; BATCH=on is unreadable" batch
 conf_form 'BATCH=o"n"'
