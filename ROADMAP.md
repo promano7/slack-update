@@ -21,7 +21,8 @@ exit criteria, the guards that a separate root can show are met (criteria 1,
 system-wide autostart entry turned off per user started no `watch` (fact 79);
 real run 1 of 10 survived a closed terminal window and was attached again
 (fact 80), run 2 worked from a plain console with `--sudo` (fact 82), and
-after the root phase of run 3 was killed, run 4 warned with the step (fact 83). Milestones 4 to 8 are not started; a few
+after the root phase of run 3 was killed, run 4 warned with the step (fact 83);
+run 5 was cancelled, and `watch` made no check while it held the lock (fact 84). Milestones 4 to 8 are not started; a few
 measurements for them were made early and are already ticked.
 
 ## How to read this file
