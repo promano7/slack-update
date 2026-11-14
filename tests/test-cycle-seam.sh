@@ -81,14 +81,15 @@ assert_contains "root phase derives the state directory from the root" \
 	"CY_STATE_DIR=${R}/var/lib/slack-update" "${OUT}"
 assert_contains "root phase derives the functions directory" \
 	"CY_FUNCTIONS_D=${R}/usr/libexec/slackpkg/functions.d" "${OUT}"
-run_root run
-assert_equal "root phase run in test mode exits 0" 0 "${STATUS}"
+# --print-config passes the same refusal as run, without running a cycle.
+run_root --print-config
+assert_equal "root phase in test mode is not refused" 0 "${STATUS}"
 
 # Test mode is not taken for a root, whatever the variable says.
 SLACK_UPDATE_EUID=0 run_root run
 assert_equal "root phase refuses a root with SLACK_UPDATE_* set" 3 "${STATUS}"
 assert_contains "the refusal names the variable" "SLACK_UPDATE_" "${ERR}"
-SLACK_UPDATE_EUID=1000 run_root run
+SLACK_UPDATE_EUID=1000 run_root --print-config
 assert_equal "the effective user override accepts a normal user" 0 "${STATUS}"
 
 # --clean-env is accepted only from the re-execution.

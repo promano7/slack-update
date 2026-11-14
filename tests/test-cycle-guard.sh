@@ -405,6 +405,7 @@ guard_is "a missing ChangeLog is skipped" \
 lost_is() {
 	run_root --blacklist-lost "${FIXTURE}/blacklist.copy"
 	assert_equal "$1" "$2" "${OUT}"
+	assert_equal "$1: exit 0" 0 "${STATUS}"
 }
 
 new_guard
@@ -439,5 +440,11 @@ printf '[0-9]+_SBo\n[0-9]+_csb' >"${FIXTURE}/blacklist.copy"
 lost_is "an empty current file loses every line, and a last line without newline counts" \
 	'[0-9]+_SBo
 [0-9]+_csb'
+
+new_guard
+rm -f "${FIXTURE}/blacklist.copy"
+run_root --blacklist-lost "${FIXTURE}/blacklist.copy"
+assert_equal "a missing copy fails" 1 "${STATUS}"
+assert_contains "a missing copy is reported" "slack-update: " "${ERR}"
 
 finish

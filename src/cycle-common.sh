@@ -416,11 +416,14 @@ cycle_lock_take() {
 
 # Keys of run-state, in the order they are written. The names of the steps
 # in result_STEP and reason_STEP are update, install_new, upgrade_all,
-# clean_system and kernel. Each key KEY is read into RS_KEY in upper case.
+# clean_system and kernel. blacklist_lost is the number of blacklist lines
+# lost during the run; the lines are in the file blacklist-lost of the run
+# directory. Each key KEY is read into RS_KEY in upper case.
 CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
-reason_clean_system result_kernel reason_kernel restart_needed dotnew"
+reason_clean_system result_kernel reason_kernel restart_needed dotnew
+blacklist_lost"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {

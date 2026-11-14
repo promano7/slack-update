@@ -238,15 +238,20 @@ first milestone that runs as root.
 - [ ] Turn that fixture into the cycle tests: more packages, a `.new` file, a
       fake kernel package, a slackpkg self-upgrade, a tagged package and a
       former stock package
-- [ ] Implement the privilege model chosen in D12: an unprivileged front end and
+- [x] Implement the privilege model chosen in D12: an unprivileged front end and
       one root phase with a fixed command set, its own `PATH`, and a root-owned
-      configuration that is parsed and never sourced
+      configuration that is parsed and never sourced (2026-11-14;
+      `slack-update-root run` in `src/slack-update-root.in`, tested by
+      `tests/test-cycle-root.sh`)
 - [x] Implement the pre-flight checks chosen in D13, each marked block, warn or
       info (2026-11-14; `cycle_preflight` in `src/cycle-common.sh`, tested by
       `tests/test-cycle-preflight.sh`)
-- [ ] Record the installed package list and the slackpkg configuration files
-      before the run
-- [ ] Show the new ChangeLog entries after `slackpkg update` and ask to continue
+- [x] Record the installed package list and the slackpkg configuration files
+      before the run (2026-11-14; `packages-before`, `kernel-before` and the
+      copies in the run directory, `root_run_files`)
+- [x] Show the new ChangeLog entries after `slackpkg update` and ask to continue
+      (2026-11-14; `root_step_changelog`, with `less` and `LESSSECURE=1` on a
+      terminal)
 - [x] Handle each slackpkg exit code listed in facts 13 to 15, including
       "nothing to do" (20) and "slackpkg upgraded itself, run again" (50)
       (2026-11-14; `root_slackpkg`, `root_judge` and `root_update` in
@@ -273,8 +278,9 @@ first milestone that runs as root.
       -current already runs it from the kernel package when `AUTO_UPDATE_GRUB`
       is true (facts 38 to 40, read from the scripts and not yet observed).
       (2026-11-14; `root_kernel_check`)
-- [ ] Evaluate the kernel change and the bootloader check even when an earlier
-      step failed
+- [x] Evaluate the kernel change and the bootloader check even when an earlier
+      step failed (2026-11-14; `root_step_kernel`, tested by
+      `tests/test-cycle-root.sh`)
 - [ ] Keep the run alive when the terminal or the session closes, as chosen in
       D15, and support running from a plain console without a graphical session
 - [x] Write the lock and the states "run in progress" and "run incomplete at
@@ -288,8 +294,9 @@ first milestone that runs as root.
       `release-changed` warning of `cycle_preflight`, with `cycle_ask`)
 - [ ] Run the breakage check from Milestone 1 before and after the upgrade, as
       the invoking user, and report only the difference
-- [ ] Write a run journal for each run: step, command, exit code, duration,
-      packages changed
+- [x] Write a run journal for each run: step, command, exit code, duration,
+      packages changed (2026-11-14; `journal` in the run directory, one line
+      per slackpkg call and per check, the last 50 runs kept)
 - [ ] End each run with a summary: each step done, skipped (with reason) or
       failed; leftover `.new` files; next action; run journal path
 - [ ] Make the script safe against being replaced while it runs

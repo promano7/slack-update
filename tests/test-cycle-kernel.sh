@@ -62,6 +62,7 @@ grub_ran() {
 new_kernel
 assert_equal "the records name the version" \
 	"kernel-generic-7.3.4-x86_64-1${TAB}7.3.4" "${OUT}"
+assert_equal "the records exit 0 when the last record is not a kernel" 0 "${STATUS}"
 pkg_add kernel-headers-7.3.4-x86-1 usr/include/linux/
 run_root --kernel-records
 assert_equal "a package without boot/vmlinuz is not a kernel record" \

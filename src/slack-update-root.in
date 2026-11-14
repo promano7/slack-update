@@ -28,11 +28,6 @@ readonly EXIT_REFUSED=3
 
 # @CYCLE_COMMON@
 
-# root_run - the root phase of the upgrade. Filled in by later steps.
-root_run() {
-	return 0
-}
-
 # root_lock_test ACTION - test command of the run lock. "take" takes the lock
 # and prints taken; "held" prints whether another process holds it; "take-held"
 # takes it, then prints whether the lock is seen as held from a new descriptor.
@@ -140,7 +135,13 @@ root_update() {
 	local log=$1
 	root_slackpkg update "${log}"
 	root_slackpkg check-updates "${log}.check"
-	if root_log_text "${log}.check" | LC_ALL=C grep -qFx 'Slackpkg: No updated packages since last check.'; then
+	root_update_judge "${log}"
+}
+
+# root_update_judge LOG - print done when LOG.check, the recorded output of
+# check-updates after update, has the line of fact 1; failed otherwise.
+root_update_judge() {
+	if root_log_text "$1.check" | LC_ALL=C grep -qFx 'Slackpkg: No updated packages since last check.'; then
 		echo done
 	else
 		echo failed
@@ -296,9 +297,14 @@ root_guard() {
 # root_blacklist_lost COPY - print every line of COPY, a copy of the
 # blacklist, that the current blacklist lacks. Lines are read as slackpkg
 # reads them: blanks at both ends removed, empty and comment lines dropped.
+# Return 1 with a message when COPY cannot be read.
 root_blacklist_lost() {
 	local copy=$1 line
 	local -A current=()
+	if [ ! -f "${copy}" ] || [ ! -r "${copy}" ]; then
+		printf 'slack-update: the copy of the blacklist %s cannot be read\n' "${copy}" >&2
+		return 1
+	fi
 	if [ -r "${CY_ETC}/slackpkg/blacklist" ]; then
 		while IFS= read -r line || [ -n "${line}" ]; do
 			line=${line#"${line%%[![:space:]]*}"}
@@ -315,8 +321,9 @@ root_blacklist_lost() {
 		case "${line}" in
 		"" | '#'*) continue ;;
 		esac
-		[ -z "${current[${line}]+x}" ] && printf '%s\n' "${line}"
+		[ -n "${current[${line}]+x}" ] || printf '%s\n' "${line}"
 	done <"${copy}"
+	return 0
 }
 
 # root_kernel_records - print every record of the package database that ships
@@ -345,6 +352,7 @@ root_kernel_records() {
 		done <"${file}"
 		[ "${kernel}" -eq 1 ] && printf '%s\t%s\n' "${file##*/}" "${ver}"
 	done
+	return 0
 }
 
 # root_kernel_targets BEFORE_FILE - print the kernel records to check, as
@@ -422,8 +430,8 @@ root_kernel_points() {
 }
 
 # root_kernel_check BEFORE_FILE - compare the kernel records with BEFORE_FILE
-# and print none, ok, fixed, declined or failed, then, after the last two and
-# declined, one failing point per line. update-grub is offered only when every
+# and print none, ok, fixed, declined or failed, then, after declined and
+# failed, one failing point per line. update-grub is offered only when every
 # failing point is one it can fix. Its output and the question go to standard
 # error, so that standard output holds the verdict alone.
 root_kernel_check() {
@@ -471,6 +479,755 @@ root_kernel_check() {
 		echo fixed
 	fi
 	return 0
+}
+
+# --- the run (flow of a run, steps 2 to 7) ---
+
+# The warnings of the pre-flight that --accepted may name.
+readonly ROOT_WARN_CODES="release-changed space-warn blacklist-gap reboot-pending run-interrupted checkgpg-off"
+
+# The steps of a run, in order; the kernel and bootloader check is the last.
+readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel"
+
+# The state of the run. RUN_STOP is failed or cancelled once a step stopped
+# the slackpkg steps, at RUN_STOP_STEP for RUN_STOP_REASON. RUN_RESULT and
+# RUN_REASON hold the result of each step that ran. RUN_SIGNAL is 1 after
+# SIGINT, SIGTERM or SIGHUP.
+declare -A RUN_RESULT=() RUN_REASON=()
+declare -a RUN_WARNINGS=()
+RUN_NO_CLEAN=0
+RUN_ACCEPTED=" "
+RUN_SIGNAL=0
+RUN_STOP=""
+RUN_STOP_STEP=""
+RUN_STOP_REASON=""
+RUN_DIR=""
+RUN_JOURNAL=""
+RUN_PACKAGE_STEPS=0
+RUN_GUARD_SKIPPED=0
+RUN_RESTART=0
+RUN_LOST=""
+RUN_JOURNAL_FAILED=0
+
+# root_run_args ARGS... - read the options of run: --no-clean-system and
+# --accepted=CODE[,CODE...], each CODE a warning of the pre-flight. Return 1
+# with a message for anything else.
+root_run_args() {
+	local arg code
+	local -a codes=()
+	for arg in "$@"; do
+		case "${arg}" in
+		--no-clean-system) RUN_NO_CLEAN=1 ;;
+		--accepted=*)
+			IFS=, read -r -a codes <<<"${arg#--accepted=}"
+			for code in "${codes[@]}"; do
+				[ -n "${code}" ] || continue
+				case "${code}" in
+				*[!a-z-]*) ;;
+				*)
+					case " ${ROOT_WARN_CODES} " in
+					*" ${code} "*)
+						RUN_ACCEPTED+="${code} "
+						continue
+						;;
+					esac
+					;;
+				esac
+				printf 'slack-update: %s: %s is not a warning of the pre-flight\n' \
+					"${PROGRAM_NAME}" "${code}" >&2
+				return 1
+			done
+			;;
+		*)
+			printf 'slack-update: %s: unknown argument %s\n' "${PROGRAM_NAME}" "${arg}" >&2
+			return 1
+			;;
+		esac
+	done
+	return 0
+}
+
+# root_preflight_review - run the pre-flight in root mode and act on it:
+# print each info, print each block on standard error, and ask about each
+# warning whose code is not in RUN_ACCEPTED, adding it once confirmed.
+# Return 0 to go on, 1 for a block (their messages, joined, are in
+# ROOT_PF_BLOCKS), 2 when a warning was not confirmed.
+root_preflight_review() {
+	local findings rc level code message entry blocked=0
+	local -a warns=()
+	ROOT_PF_BLOCKS=""
+	findings=$(cycle_preflight root)
+	rc=$?
+	while IFS=$'\t' read -r level code message; do
+		case "${level}" in
+		block)
+			printf 'slack-update: %s\n' "${message}" >&2
+			ROOT_PF_BLOCKS+="${ROOT_PF_BLOCKS:+; }${message}"
+			blocked=1
+			;;
+		warn) warns+=("${code}"$'\t'"${message}") ;;
+		info) printf 'Note: %s\n' "${message}" ;;
+		esac
+	done <<<"${findings}"
+	if [ "${rc}" -ne 0 ] && [ "${blocked}" -eq 0 ]; then
+		ROOT_PF_BLOCKS="the pre-flight checks did not finish"
+		printf 'slack-update: %s\n' "${ROOT_PF_BLOCKS}" >&2
+		blocked=1
+	fi
+	[ "${blocked}" -eq 0 ] || return 1
+	for entry in "${warns[@]}"; do
+		code=${entry%%$'\t'*}
+		message=${entry#*$'\t'}
+		case "${RUN_ACCEPTED}" in
+		*" ${code} "*) continue ;;
+		esac
+		printf 'slack-update: warning: %s\n' "${message}" >&2
+		cycle_ask "Continue anyway?" || return 2
+		RUN_ACCEPTED+="${code} "
+	done
+	return 0
+}
+
+# root_now_iso NAME - set the variable NAME to the time now, in ISO 8601.
+root_now_iso() {
+	printf -v "$1" '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+}
+
+# root_stop RESULT STEP REASON - record that the slackpkg steps stop at STEP
+# (RESULT failed or cancelled). The first stop counts.
+root_stop() {
+	[ -z "${RUN_STOP}" ] || return 0
+	RUN_STOP=$1
+	RUN_STOP_STEP=$2
+	RUN_STOP_REASON=$3
+}
+
+# root_state_save STEP KEY=VALUE... - write the values into run-state; when
+# that fails, say so and stop the run at STEP.
+root_state_save() {
+	local step=$1
+	shift
+	cycle_state_write "$@" && return 0
+	printf 'slack-update: %s could not be written\n' "${CY_STATE_DIR}/run-state" >&2
+	root_stop failed "${step}" "run-state could not be written"
+	return 1
+}
+
+# root_journal TIME STEP COMMAND EXIT START RESULT CHANGED - append one line
+# to the journal; START is the value of SECONDS when the step began.
+root_journal() {
+	[ -n "${RUN_JOURNAL}" ] || return 0
+	if ! printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" \
+		"$((SECONDS - $5))" "$6" "$7" >>"${RUN_JOURNAL}"; then
+		if [ "${RUN_JOURNAL_FAILED}" -eq 0 ]; then
+			printf 'slack-update: the journal %s could not be written\n' "${RUN_JOURNAL}" >&2
+			RUN_WARNINGS+=("the journal could not be written")
+		fi
+		RUN_JOURNAL_FAILED=1
+	fi
+}
+
+# root_changed_count BEFORE AFTER - print how many package names differ
+# between two package lists: an upgrade counts once.
+root_changed_count() {
+	local record
+	local -A old=() names=()
+	while IFS= read -r record; do
+		[ -n "${record}" ] && old[${record}]=1
+	done <<<"$1"
+	while IFS= read -r record; do
+		[ -n "${record}" ] || continue
+		if [ -n "${old[${record}]+x}" ]; then
+			old[${record}]=0
+		else
+			cycle_pkg_split "${record}"
+			names[${PK_NAME}]=1
+		fi
+	done <<<"$2"
+	for record in "${!old[@]}"; do
+		[ "${old[${record}]}" = 1 ] || continue
+		cycle_pkg_split "${record}"
+		names[${PK_NAME}]=1
+	done
+	printf '%s\n' "${#names[@]}"
+}
+
+# root_run_begin - write run-state "in progress" at step prepare, with the
+# values of the previous run cleared except the releases of the last
+# completed run.
+root_run_begin() {
+	local key now
+	local -a args=(state=in-progress step=prepare)
+	printf -v now '%(%s)T' -1
+	args+=("started=${now}")
+	for key in ${CY_RS_KEYS}; do
+		case "${key}" in
+		state | step | started | last_release_*) ;;
+		*) args+=("${key}=") ;;
+		esac
+	done
+	if ! cycle_state_write "${args[@]}"; then
+		printf 'slack-update: %s could not be written; the run was not started\n' \
+			"${CY_STATE_DIR}/run-state" >&2
+		return 1
+	fi
+	return 0
+}
+
+# root_run_dir_new - create the run directory run-<time> in CY_LOG_DIR,
+# or run-<time>-2, -3 ... when it exists (R8), and set RUN_DIR.
+root_run_dir_new() {
+	local base dir n=1
+	printf -v base '%s/run-%(%Y-%m-%dT%H-%M-%S)T' "${CY_LOG_DIR}" -1
+	dir=${base}
+	until mkdir -m 0755 -- "${dir}" 2>/dev/null; do
+		[ -e "${dir}" ] || [ -L "${dir}" ] || return 1
+		n=$((n + 1))
+		[ "${n}" -le 99 ] || return 1
+		dir=${base}-${n}
+	done
+	RUN_DIR=${dir}
+}
+
+# root_run_files - write the files of the run directory taken before the
+# run: the journal (empty), packages-before, kernel-before, the copies of
+# the slackpkg configuration files that exist, and ChangeLog-first-line,
+# the first line of the local ChangeLog when there is one.
+root_run_files() {
+	local name line="" changelog=${CY_SLACKPKG_LIB}/ChangeLog.txt
+	: >"${RUN_JOURNAL}" || return 1
+	root_pkg_list >"${RUN_DIR}/packages-before" || return 1
+	root_kernel_records >"${RUN_DIR}/kernel-before" || return 1
+	for name in blacklist mirrors slackpkg.conf; do
+		[ -e "${CY_ETC}/slackpkg/${name}" ] || continue
+		cp -- "${CY_ETC}/slackpkg/${name}" "${RUN_DIR}/${name}" || return 1
+		chmod 0644 -- "${RUN_DIR}/${name}" || return 1
+	done
+	if [ -s "${changelog}" ] && { IFS= read -r line || [ -n "${line}" ]; } <"${changelog}"; then
+		printf '%s\n' "${line}" >"${RUN_DIR}/ChangeLog-first-line" || return 1
+	fi
+	return 0
+}
+
+# root_run_prepare - create the run directory with its files and record the
+# journal in run-state. Stops the run at step prepare when that fails.
+root_run_prepare() {
+	if [ ! -e "${CY_LOG_DIR}" ]; then
+		mkdir -p -m 0755 -- "${CY_LOG_DIR}"
+	fi
+	if ! cycle_root_owned_ok "${CY_LOG_DIR}"; then
+		printf 'slack-update: %s is missing, not owned by the current user or can be written by others\n' \
+			"${CY_LOG_DIR}" >&2
+		root_stop failed prepare "${CY_LOG_DIR} cannot be used for the run journal"
+		return 1
+	fi
+	if ! root_run_dir_new; then
+		printf 'slack-update: no run directory could be created in %s\n' "${CY_LOG_DIR}" >&2
+		root_stop failed prepare "no run directory could be created in ${CY_LOG_DIR}"
+		return 1
+	fi
+	RUN_JOURNAL=${RUN_DIR}/journal
+	if ! root_run_files; then
+		printf 'slack-update: the files of the run could not be written in %s\n' "${RUN_DIR}" >&2
+		root_stop failed prepare "the files of the run could not be written in ${RUN_DIR}"
+		return 1
+	fi
+	root_state_save prepare "journal=${RUN_JOURNAL}" || return 1
+	printf 'This run is recorded in %s\n' "${RUN_DIR}"
+}
+
+# root_step_begin STEP - succeed when STEP may run: no step stopped the run
+# and no signal came; record STEP in run-state.
+root_step_begin() {
+	local step=$1
+	[ -z "${RUN_STOP}" ] || return 1
+	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+		RUN_RESULT[${step}]=cancelled
+		RUN_REASON[${step}]="stopped by a signal before the step began"
+		root_stop cancelled "${step}" "${RUN_REASON[${step}]}"
+		return 1
+	fi
+	root_state_save "${step}" "step=${step}" || return 1
+	printf '\n==> %s\n' "${step}"
+}
+
+# root_step_end STEP RESULT REASON - record the result of STEP, in run-state
+# too, and stop the run after a failed or cancelled step.
+root_step_end() {
+	local step=$1 key=${1//-/_}
+	RUN_RESULT[${step}]=$2
+	RUN_REASON[${step}]=$3
+	printf '%s: %s (%s)\n' "${step}" "$2" "$3"
+	case "$2" in
+	failed | cancelled) root_stop "$2" "${step}" "$3" ;;
+	esac
+	root_state_save "${step}" "result_${key}=$2" "reason_${key}=$3"
+}
+
+# root_call_reason STEP RESULT LOG CHANGED - print the reason of a result
+# of root_judge.
+root_call_reason() {
+	case "$2" in
+	done) printf '%s package(s) changed\n' "$4" ;;
+	nothing) printf 'nothing to do\n' ;;
+	declined) printf 'nothing was changed: declined in slackpkg\n' ;;
+	cancelled) printf "cancelled in slackpkg's dialog\\n" ;;
+	self-upgrade) printf 'slackpkg upgraded itself (exit code 50)\n' ;;
+	*)
+		if root_log_text "$3" | LC_ALL=C grep -qF 'Another instance of slackpkg is running'; then
+			printf 'another instance of slackpkg is running\n'
+		else
+			printf 'slackpkg exited with code %s\n' "${SP_EXIT}"
+		fi
+		;;
+	esac
+}
+
+# root_package_call STEP LOG [OPTIONS...] - run one slackpkg package step,
+# judge it (D18), write its journal line and set CALL_RESULT and
+# CALL_REASON. After a signal the step is cancelled, whatever slackpkg did.
+root_package_call() {
+	local step=$1 log=$2 before after iso start changed command
+	shift 2
+	command="slackpkg ${*:+$* }${step}"
+	root_now_iso iso
+	start=${SECONDS}
+	before=$(root_pkg_list)
+	root_slackpkg "${step}" "${log}" "$@"
+	after=$(root_pkg_list)
+	CALL_RESULT=$(root_judge "${step}" "${SP_EXIT}" "${log}" "${before}" "${after}")
+	[ -n "${CALL_RESULT}" ] || CALL_RESULT=failed
+	changed=$(root_changed_count "${before}" "${after}")
+	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+		CALL_RESULT=cancelled
+		CALL_REASON="stopped by a signal; slackpkg exited with code ${SP_EXIT}"
+	else
+		CALL_REASON=$(root_call_reason "${step}" "${CALL_RESULT}" "${log}" "${changed}")
+	fi
+	root_journal "${iso}" "${step}" "${command}" "${SP_EXIT}" "${start}" "${CALL_RESULT}" "${changed}"
+}
+
+# root_step_update - run update, confirmed by check-updates (D18). Succeed
+# when it is done.
+root_step_update() {
+	local log iso start code result reason
+	root_step_begin update || return 1
+	log=${RUN_DIR}/update.log
+	root_now_iso iso
+	start=${SECONDS}
+	root_slackpkg update "${log}"
+	code=${SP_EXIT}
+	if [ "${RUN_SIGNAL}" -eq 0 ]; then
+		root_slackpkg check-updates "${log}.check" >/dev/null
+		result=$(root_update_judge "${log}")
+	fi
+	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+		result=cancelled
+		reason="stopped by a signal; slackpkg exited with code ${code}"
+	elif [ "${result}" = done ]; then
+		reason="check-updates confirms that the package lists match the mirror"
+	else
+		result=failed
+		reason="check-updates did not confirm that the package lists match the mirror (update exited with code ${code})"
+	fi
+	root_journal "${iso}" update "slackpkg update; slackpkg check-updates" "${code}" "${start}" "${result}" 0
+	root_step_end update "${result}" "${reason}"
+	[ "${result}" = done ]
+}
+
+# root_changelog_new OUT - write into OUT the lines of the new ChangeLog
+# above the first line it had before update, and say what OUT holds. When
+# there was no ChangeLog before, or its first line is not in the new one,
+# OUT holds the first 100 lines of the new ChangeLog and the message says so.
+root_changelog_new() {
+	local out=$1 new=${CY_SLACKPKG_LIB}/ChangeLog.txt first=${RUN_DIR}/ChangeLog-first-line old=""
+	: >"${out}"
+	if [ ! -f "${new}" ] || [ ! -r "${new}" ]; then
+		printf 'There is no ChangeLog after the update (%s).\n' "${new}"
+		return 0
+	fi
+	if [ ! -f "${first}" ]; then
+		printf 'There was no ChangeLog before the update; the first 100 lines of the new ChangeLog follow.\n'
+		head -n 100 -- "${new}" >"${out}"
+		return 0
+	fi
+	{ IFS= read -r old || [ -n "${old}" ]; } <"${first}"
+	if CL_OLD=${old} awk 'BEGIN { old = ENVIRON["CL_OLD"] }
+		$0 == old { found = 1; exit }
+		{ print }
+		END { exit !found }' "${new}" >"${out}"; then
+		if [ -s "${out}" ]; then
+			printf 'New ChangeLog entries since the last update:\n'
+		else
+			printf 'No new ChangeLog entries since the last update.\n'
+		fi
+	else
+		printf 'The first line of the old ChangeLog is not in the new ChangeLog; the first 100 lines of the new ChangeLog follow.\n'
+		head -n 100 -- "${new}" >"${out}"
+	fi
+	return 0
+}
+
+# root_step_changelog - show the new ChangeLog entries, with less when
+# standard output is a terminal (LESSSECURE=1: no shell escape as root),
+# and ask whether to continue. Succeed when the user says yes.
+root_step_changelog() {
+	local file=${RUN_DIR}/changelog-new
+	[ -z "${RUN_STOP}" ] || return 1
+	root_changelog_new "${file}"
+	if [ -s "${file}" ]; then
+		if [ -t 1 ]; then
+			LESSSECURE=1 /usr/bin/less -- "${file}"
+		else
+			cat -- "${file}"
+		fi
+	fi
+	if ! cycle_ask "Continue with the upgrade?"; then
+		root_stop cancelled update "the upgrade was not confirmed after the new ChangeLog entries"
+		return 1
+	fi
+	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+		root_stop cancelled update "stopped by a signal"
+		return 1
+	fi
+	return 0
+}
+
+# root_step_install_new - run install-new.
+root_step_install_new() {
+	root_step_begin install-new || return 1
+	RUN_PACKAGE_STEPS=1
+	root_package_call install-new "${RUN_DIR}/install-new.log"
+	root_step_end install-new "${CALL_RESULT}" "${CALL_REASON}"
+}
+
+# root_step_upgrade_all - run upgrade-all. After exit 50 (slackpkg upgraded
+# itself) the pre-flight runs again: a block fails the step, this run's own
+# "in progress" counts as accepted, any other new warning is asked; then
+# upgrade-all runs once more, and a second exit 50 is a failure.
+root_step_upgrade_all() {
+	local rc
+	root_step_begin upgrade-all || return 1
+	RUN_PACKAGE_STEPS=1
+	root_package_call upgrade-all "${RUN_DIR}/upgrade-all.log"
+	if [ "${CALL_RESULT}" = self-upgrade ]; then
+		printf 'slackpkg upgraded itself; the checks run again before upgrade-all runs once more.\n'
+		RUN_ACCEPTED+="run-interrupted "
+		root_preflight_review
+		rc=$?
+		if [ "${RUN_SIGNAL}" -eq 1 ]; then
+			CALL_RESULT=cancelled
+			CALL_REASON="stopped by a signal after slackpkg upgraded itself"
+		elif [ "${rc}" -eq 1 ]; then
+			CALL_RESULT=failed
+			CALL_REASON="after slackpkg upgraded itself the pre-flight found: ${ROOT_PF_BLOCKS}"
+		elif [ "${rc}" -ne 0 ]; then
+			CALL_RESULT=cancelled
+			CALL_REASON="a warning found after slackpkg upgraded itself was not confirmed"
+		else
+			root_package_call upgrade-all "${RUN_DIR}/upgrade-all-2.log"
+			if [ "${CALL_RESULT}" = self-upgrade ]; then
+				CALL_RESULT=failed
+				CALL_REASON="slackpkg exited with code 50 twice"
+			fi
+		fi
+	fi
+	root_step_end upgrade-all "${CALL_RESULT}" "${CALL_REASON}"
+}
+
+# root_step_blacklist - after the package steps, report every line of the
+# blacklist copy that the blacklist lost; the lines go to blacklist-lost in
+# the run directory.
+root_step_blacklist() {
+	local copy=${RUN_DIR}/blacklist lost line
+	[ "${RUN_PACKAGE_STEPS}" -eq 1 ] || return 0
+	if [ ! -e "${copy}" ]; then
+		# There was no blacklist before the run, so no line can be lost.
+		RUN_LOST=0
+		return 0
+	fi
+	if ! lost=$(root_blacklist_lost "${copy}"); then
+		RUN_WARNINGS+=("the blacklist could not be compared with its copy")
+		return 0
+	fi
+	RUN_LOST=0
+	[ -n "${lost}" ] || return 0
+	printf '%s\n' "${lost}" >"${RUN_DIR}/blacklist-lost"
+	printf 'slack-update: warning: these lines of %s were lost during the run:\n' \
+		"${CY_ETC}/slackpkg/blacklist" >&2
+	while IFS= read -r line; do
+		RUN_LOST=$((RUN_LOST + 1))
+		printf 'slack-update:   %s\n' "${line}" >&2
+	done <<<"${lost}"
+	RUN_WARNINGS+=("${RUN_LOST} blacklist line(s) lost (see ${RUN_DIR}/blacklist-lost)")
+}
+
+# root_guard_report VERDICT - explain a skip of the guard on standard error
+# and print the skipped records, joined, for the reason.
+root_guard_report() {
+	local kind record suggestion names=""
+	printf "slack-update: clean-system was skipped: it would remove packages that are not known to be former stock:\\n" >&2
+	while IFS=$'\t' read -r kind record suggestion; do
+		[ "${kind}" = skip ] || continue
+		names+="${names:+, }${record}"
+		if [ "${suggestion:--}" = - ]; then
+			printf 'slack-update:   %s\n' "${record}" >&2
+		else
+			printf 'slack-update:   %s (the blacklist line that covers it: %s)\n' \
+				"${record}" "${suggestion}" >&2
+		fi
+	done <<<"$1"
+	if [ -z "${names}" ]; then
+		names="(the guard gave no verdict)"
+		printf 'slack-update:   %s\n' "${names}" >&2
+	fi
+	printf 'slack-update: If a package is yours, add its line to %s; if you know it is an old stock package, remove it with removepkg.\n' \
+		"${CY_ETC}/slackpkg/blacklist" >&2
+	printf '%s\n' "${names}"
+}
+
+# root_step_clean_system - clean-system unless --no-clean-system, and only
+# when the guard finds every candidate former stock (D26).
+root_step_clean_system() {
+	local verdict iso start names
+	local list="slackpkg -dialog=off -batch=on -default_answer=n clean-system"
+	root_step_begin clean-system || return 1
+	root_now_iso iso
+	start=${SECONDS}
+	if [ "${RUN_NO_CLEAN}" -eq 1 ]; then
+		root_journal "${iso}" clean-system - - "${start}" skipped 0
+		root_step_end clean-system skipped "--no-clean-system was given"
+		return 0
+	fi
+	verdict=$(root_guard "${RUN_DIR}/clean-system-list.log")
+	if [ "${RUN_SIGNAL}" -eq 1 ]; then
+		root_journal "${iso}" clean-system "${list}" - "${start}" cancelled 0
+		root_step_end clean-system cancelled "stopped by a signal while the candidates were listed"
+		return 0
+	fi
+	case "${verdict}" in
+	run)
+		root_package_call clean-system "${RUN_DIR}/clean-system.log"
+		root_step_end clean-system "${CALL_RESULT}" "${CALL_REASON}"
+		return 0
+		;;
+	nothing)
+		root_journal "${iso}" clean-system "${list}" - "${start}" nothing 0
+		root_step_end clean-system nothing "slackpkg found no package to remove"
+		return 0
+		;;
+	esac
+	names=$(root_guard_report "${verdict}")
+	RUN_GUARD_SKIPPED=1
+	root_journal "${iso}" clean-system "${list}" - "${start}" skipped 0
+	root_step_end clean-system skipped "skipped by its guard; not known to be former stock: ${names}"
+}
+
+# root_step_kernel - the kernel and bootloader check (D14). It runs after
+# every run that got its run directory, also when a step failed.
+root_step_kernel() {
+	local out verdict points="" reason iso start line
+	[ -f "${RUN_DIR}/kernel-before" ] || return 0
+	cycle_state_write step=kernel || true
+	printf '\n==> kernel and bootloader check\n'
+	root_now_iso iso
+	start=${SECONDS}
+	out=$(root_kernel_check "${RUN_DIR}/kernel-before")
+	verdict=${out%%$'\n'*}
+	[[ ${out} != *$'\n'* ]] || points=${out#*$'\n'}
+	case "${verdict}" in
+	none) reason="no kernel package changed" ;;
+	ok)
+		reason="the new kernel is in grub.cfg, with its modules and initrd"
+		RUN_RESTART=1
+		;;
+	fixed)
+		reason="update-grub ran; the new kernel is in grub.cfg, with its modules and initrd"
+		RUN_RESTART=1
+		;;
+	declined | failed)
+		reason=""
+		while IFS= read -r line; do
+			[ -n "${line}" ] && reason+="${reason:+; }${line}"
+		done <<<"${points}"
+		[ "${verdict}" = failed ] || reason="update-grub was declined; ${reason}"
+		;;
+	*)
+		verdict=failed
+		reason="the kernel check did not finish"
+		;;
+	esac
+	root_journal "${iso}" kernel "kernel and bootloader check" - "${start}" "${verdict}" -
+	RUN_RESULT[kernel]=${verdict}
+	RUN_REASON[kernel]=${reason}
+	printf 'kernel: %s (%s)\n' "${verdict}" "${reason}"
+	case "${verdict}" in
+	declined | failed)
+		printf 'slack-update: the kernel and bootloader check failed. Do not restart the machine until this is fixed:\n' >&2
+		while IFS= read -r line; do
+			[ -n "${line}" ] && printf 'slack-update:   %s\n' "${line}" >&2
+		done <<<"${points:-${reason}}"
+		printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
+		;;
+	esac
+	cycle_state_write "result_kernel=${verdict}" "reason_kernel=${reason}" || true
+}
+
+# root_run_end_state - set END_STATE, END_STEP and END_REASON from the
+# results: a failed step, else a failed kernel check, else a cancelled step,
+# else the warnings, else completed.
+root_run_end_state() {
+	local warning
+	local -a warnings=()
+	END_STEP=""
+	END_REASON=""
+	[ "${RUN_GUARD_SKIPPED}" -eq 0 ] || warnings+=("clean-system skipped by its guard")
+	[ "${END_DOTNEW}" -eq 0 ] || warnings+=("${END_DOTNEW} .new file(s) left in ${CY_ETC}")
+	[ "${RUN_RESTART}" -eq 0 ] || warnings+=("a restart is needed for the new kernel")
+	warnings+=("${RUN_WARNINGS[@]}")
+	case "${RUN_STOP}:${RUN_RESULT[kernel]:-}" in
+	failed:failed | failed:declined)
+		END_STATE=failed
+		END_STEP=${RUN_STOP_STEP}
+		END_REASON="${RUN_STOP_REASON}; the kernel and bootloader check failed too: do not restart the machine"
+		;;
+	failed:*)
+		END_STATE=failed
+		END_STEP=${RUN_STOP_STEP}
+		END_REASON=${RUN_STOP_REASON}
+		;;
+	*:failed | *:declined)
+		END_STATE=failed
+		END_STEP=kernel
+		END_REASON="the kernel and bootloader check failed: ${RUN_REASON[kernel]}; do not restart the machine"
+		[ -z "${RUN_STOP}" ] || END_REASON+=" (the run was ${RUN_STOP} at step ${RUN_STOP_STEP} before)"
+		;;
+	cancelled:*)
+		END_STATE=cancelled
+		END_STEP=${RUN_STOP_STEP}
+		END_REASON=${RUN_STOP_REASON}
+		;;
+	*)
+		END_STATE=completed
+		if [ "${#warnings[@]}" -gt 0 ]; then
+			END_STATE=completed-with-warnings
+			for warning in "${warnings[@]}"; do
+				END_REASON+="${END_REASON:+; }${warning}"
+			done
+		fi
+		;;
+	esac
+}
+
+# root_run_summary - print the result of the run and of each step.
+root_run_summary() {
+	local step
+	printf '\n'
+	case "${END_STATE}" in
+	completed) printf 'The run completed.\n' ;;
+	completed-with-warnings) printf 'The run completed with warnings: %s.\n' "${END_REASON}" ;;
+	failed) printf 'The run failed at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
+	cancelled) printf 'The run was cancelled at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
+	esac
+	for step in ${ROOT_STEPS}; do
+		if [ -n "${RUN_RESULT[${step}]+x}" ]; then
+			printf '  %-13s %s (%s)\n' "${step}" "${RUN_RESULT[${step}]}" "${RUN_REASON[${step}]}"
+		else
+			printf '  %-13s not run\n' "${step}"
+		fi
+	done
+	printf 'Journal: %s\n' "${RUN_JOURNAL:-none}"
+}
+
+# root_prune - keep the 50 newest run directories: only run-* entries that
+# are directories and not symbolic links, oldest name first; the directory
+# of this run is never removed.
+root_prune() {
+	local dir remove
+	local -a dirs=()
+	for dir in "${CY_LOG_DIR}"/run-*; do
+		[ -d "${dir}" ] && [ ! -L "${dir}" ] || continue
+		dirs+=("${dir}")
+	done
+	remove=$((${#dirs[@]} - 50))
+	[ "${remove}" -gt 0 ] || return 0
+	while IFS= read -r -d '' dir; do
+		[ "${remove}" -gt 0 ] || break
+		[ "${dir}" != "${RUN_DIR}" ] || continue
+		rm -rf -- "${dir}" ||
+			printf 'slack-update: the old run directory %s could not be removed\n' "${dir}" >&2
+		remove=$((remove - 1))
+	done < <(printf '%s\0' "${dirs[@]}" | LC_ALL=C sort -z)
+}
+
+# root_run_finish - write the end of the run into run-state, print the
+# summary, prune the run directories and return the exit code: 0 completed,
+# 1 completed with warnings, 2 failed or cancelled.
+root_run_finish() {
+	local ended installed="" url="" line count=0
+	local -a args=()
+	END_DOTNEW=$(find "${CY_ETC}" -name '*.new' ! -type d 2>/dev/null | wc -l)
+	root_run_end_state
+	printf -v ended '%(%s)T' -1
+	args=("state=${END_STATE}" "step=${END_STEP}" "ended=${ended}" "reason=${END_REASON}"
+		"restart_needed=${RUN_RESTART}" "dotnew=${END_DOTNEW}" "blacklist_lost=${RUN_LOST}")
+	case "${END_STATE}" in
+	completed | completed-with-warnings)
+		# Read again now: an aaa_base upgrade may have changed them (D16).
+		installed=$(cycle_installed_release)
+		while IFS= read -r line; do
+			count=$((count + 1))
+			url=${line}
+		done < <(cycle_mirror_lines)
+		if [ -n "${installed}" ] && [ "${count}" -eq 1 ]; then
+			args+=("last_release_installed=${installed}"
+				"last_release_mirror=$(cycle_mirror_release "${url}")")
+		fi
+		;;
+	esac
+	if ! cycle_state_write "${args[@]}"; then
+		printf 'slack-update: %s could not be written at the end of the run; the result of the run is not recorded\n' \
+			"${CY_STATE_DIR}/run-state" >&2
+		return 2
+	fi
+	root_run_summary
+	root_prune
+	case "${END_STATE}" in
+	completed) return 0 ;;
+	completed-with-warnings) return 1 ;;
+	esac
+	return 2
+}
+
+# root_run [--no-clean-system] [--accepted=CODE,...] - the root phase of
+# the upgrade: the run lock, the pre-flight and its questions, then the
+# steps, the kernel check and the end of the run. Exit codes: 0 completed,
+# 1 completed with warnings, 2 failed or cancelled, 3 refused, 64 usage.
+root_run() {
+	local rc
+	umask 022
+	root_run_args "$@" || return "${EXIT_USAGE}"
+	cycle_lock_take >&2 || return "${EXIT_REFUSED}"
+	root_preflight_review
+	rc=$?
+	if [ "${rc}" -ne 0 ]; then
+		printf 'slack-update: the run was not started\n' >&2
+		return "${EXIT_REFUSED}"
+	fi
+	trap 'RUN_SIGNAL=1' INT TERM HUP
+	# cycle_preflight read run-state in a subshell; read it here before the
+	# first write merges into it.
+	cycle_state_read
+	root_run_begin || return "${EXIT_REFUSED}"
+	if root_run_prepare; then
+		root_step_update && root_step_changelog
+		root_step_install_new
+		root_step_upgrade_all
+		root_step_blacklist
+		root_step_clean_system
+		root_step_kernel
+	fi
+	root_run_finish
 }
 
 # root_step_test STEP LOG [OPTIONS...] - test command: run one step and print
@@ -604,7 +1361,10 @@ root_main() {
 			root_state_test "$@"
 		fi
 		;;
-	run) root_run ;;
+	run)
+		shift
+		root_run "$@"
+		;;
 	esac
 }
 
