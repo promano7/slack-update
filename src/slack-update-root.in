@@ -56,7 +56,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config) ;;
+	run | --print-config | --gate) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -77,6 +77,14 @@ root_main() {
 
 	case "${command}" in
 	--print-config) cycle_print_config ;;
+	--gate)
+		# Hidden test command.
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		cycle_gate
+		;;
 	run) root_run ;;
 	esac
 }

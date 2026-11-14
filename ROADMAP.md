@@ -223,9 +223,11 @@ first milestone that runs as root.
       `docs/design/milestone-3-slackpkg-cycle.md`)
 - [x] Write the exit criteria of this milestone and complete its design
       (2026-11-14, approved by the author)
-- [ ] Build the gate for the root rule: read the configuration (Slackware
+- [x] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
+      (2026-11-14; `cycle_gate` in `src/cycle-common.sh`, tests in
+      `tests/test-cycle-gate.sh`)
 - [x] Build the test seam: every external command resolved through one table,
       and a test mode that a root run never takes from its environment. Cycle
       tests run as root only in a separate root directory, or on the test

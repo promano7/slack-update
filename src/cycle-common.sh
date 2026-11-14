@@ -173,3 +173,174 @@ cycle_clean_env_ok() {
 	done < <(declare -Fx)
 	[ $((have_path + have_lc + have_home + have_term)) -eq 4 ]
 }
+
+# cycle_pkg_split RECORD - split a package record name into PK_NAME,
+# PK_VERSION, PK_ARCH, PK_BUILD and PK_TAG by taking the last three "-"
+# fields from the right. PK_TAG is the part of the build field after its
+# leading digits (empty for a stock package).
+cycle_pkg_split() {
+	local rest=$1
+	PK_BUILD=${rest##*-}
+	rest=${rest%-*}
+	PK_ARCH=${rest##*-}
+	rest=${rest%-*}
+	PK_VERSION=${rest##*-}
+	PK_NAME=${rest%-*}
+	PK_TAG=${PK_BUILD#"${PK_BUILD%%[!0-9]*}"}
+}
+
+# cycle_installed_release - print the installed release from os-release:
+# "current" for VERSION_CODENAME=current, the VERSION_ID for
+# VERSION_CODENAME=stable, nothing otherwise. The file is read, not sourced.
+cycle_installed_release() {
+	local line key value codename="" version_id=""
+	[ -r "${CY_ETC}/os-release" ] || return 0
+	while IFS= read -r line || [ -n "${line}" ]; do
+		key=${line%%=*}
+		value=${line#*=}
+		value=${value#\"}
+		value=${value%\"}
+		case "${key}" in
+		VERSION_CODENAME) codename=${value} ;;
+		VERSION_ID) version_id=${value} ;;
+		esac
+	done <"${CY_ETC}/os-release"
+	case "${codename}" in
+	current) printf 'current\n' ;;
+	stable) [ -z "${version_id}" ] || printf '%s\n' "${version_id}" ;;
+	esac
+}
+
+# cycle_mirror_lines - print the mirror lines of slackpkg: the non-comment,
+# non-blank lines of the mirrors file, without leading and trailing blanks.
+cycle_mirror_lines() {
+	local line
+	[ -r "${CY_ETC}/slackpkg/mirrors" ] || return 0
+	while IFS= read -r line || [ -n "${line}" ]; do
+		line=${line#"${line%%[![:space:]]*}"}
+		line=${line%"${line##*[![:space:]]}"}
+		case "${line}" in
+		"" | "#"*) ;;
+		*) printf '%s\n' "${line}" ;;
+		esac
+	done <"${CY_ETC}/slackpkg/mirrors"
+}
+
+# cycle_mirror_release URL - the release slackpkg reads from a mirror URL
+# (fact 61): the text after the last "-", without its final character.
+cycle_mirror_release() {
+	local tail=${1##*-}
+	printf '%s\n' "${tail%?}"
+}
+
+# cycle_bootloader - print grub-efi, several (GRUB together with lilo or
+# elilo) or unknown.
+cycle_bootloader() {
+	local grub=0 other=0 file
+	if [ -e "${CY_BOOT}/grub/grub.cfg" ]; then
+		for file in "${CY_BOOT}"/efi/EFI/*/grubx64.efi; do
+			[ -e "${file}" ] && grub=1
+		done
+	fi
+	[ -e "${CY_ETC}/lilo.conf" ] && other=1
+	for file in "${CY_BOOT}"/efi/EFI/elilo.conf "${CY_BOOT}"/efi/EFI/*/elilo.conf; do
+		[ -e "${file}" ] && other=1
+	done
+	if [ "${grub}" -eq 1 ] && [ "${other}" -eq 0 ]; then
+		printf 'grub-efi\n'
+	elif [ "${grub}" -eq 1 ]; then
+		printf 'several\n'
+	else
+		printf 'unknown\n'
+	fi
+}
+
+# cycle_variant - print plain when the *.sh files of slackpkg's functions.d
+# are exactly those the installed slackpkg package lists, slackpkg+ when
+# slackpkgplus.sh is there, else unknown:<first unexpected file name>.
+cycle_variant() {
+	local record listed="" line in_list=0 file name
+	[ -e "${CY_FUNCTIONS_D}/slackpkgplus.sh" ] && {
+		printf 'slackpkg+\n'
+		return 0
+	}
+	for record in "${CY_PKG_DB}"/slackpkg-*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		[ "${PK_NAME}" = slackpkg ] || continue
+		in_list=0
+		while IFS= read -r line || [ -n "${line}" ]; do
+			if [ "${in_list}" -eq 1 ]; then
+				case "${line}" in
+				usr/libexec/slackpkg/functions.d/*.sh)
+					listed="${listed}
+${line##*/}"
+					;;
+				esac
+			elif [ "${line}" = "FILE LIST:" ]; then
+				in_list=1
+			fi
+		done <"${record}"
+	done
+	for file in "${CY_FUNCTIONS_D}"/*.sh; do
+		[ -e "${file}" ] || continue
+		name=${file##*/}
+		case "${listed}" in
+		*"
+${name}"*) ;;
+		*)
+			printf 'unknown:%s\n' "${name}"
+			return 0
+			;;
+		esac
+	done
+	printf 'plain\n'
+}
+
+# cycle_gate - compare the machine with the support table (release current,
+# bootloader grub-efi, variant plain). Print one line per mismatch, naming
+# the value found. Return 0 when the row matches.
+cycle_gate() {
+	local ok=0 installed mirror_release bootloader variant count=0 url="" line
+
+	installed=$(cycle_installed_release)
+	if [ -z "${installed}" ]; then
+		printf 'installed release is unknown (/etc/os-release); only current is supported\n'
+		ok=1
+	elif [ "${installed}" != current ]; then
+		printf 'installed release is %s; only current is supported\n' "${installed}"
+		ok=1
+	fi
+
+	while IFS= read -r line; do
+		count=$((count + 1))
+		url=${line}
+	done < <(cycle_mirror_lines)
+	if [ "${count}" -ne 1 ]; then
+		printf 'slackpkg has %s mirrors selected; exactly one is needed\n' "${count}"
+		ok=1
+	else
+		mirror_release=$(cycle_mirror_release "${url}")
+		if [ "${mirror_release}" != current ]; then
+			printf 'mirror release is %s; only current is supported\n' "${mirror_release}"
+			ok=1
+		elif [ -n "${installed}" ] && [ "${installed}" != "${mirror_release}" ]; then
+			printf 'installed release %s differs from mirror release %s\n' \
+				"${installed}" "${mirror_release}"
+			ok=1
+		fi
+	fi
+
+	bootloader=$(cycle_bootloader)
+	if [ "${bootloader}" != grub-efi ]; then
+		printf 'bootloader is %s; only grub-efi is supported\n' "${bootloader}"
+		ok=1
+	fi
+
+	variant=$(cycle_variant)
+	if [ "${variant}" != plain ]; then
+		printf 'slackpkg variant is %s; only plain is supported\n' "${variant}"
+		ok=1
+	fi
+	return "${ok}"
+}
