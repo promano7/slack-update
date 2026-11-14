@@ -426,7 +426,7 @@ slack-update attach
 ```
 
 To leave the session without ending the run, detach with `Ctrl+b d`. `upgrade`
-then ends with status 0 and tells you how to attach again. When you run
+then ends with status 4 and tells you how to attach again. When you run
 `upgrade` while a run holds the lock, it refuses and tells you to use `attach`.
 It attaches to the session itself only when the session exists and no run holds
 the lock: before the root phase started, after it ended, or at "Press Enter to
@@ -440,10 +440,11 @@ that runs as root. This is the same as typing `su` in your own terminal.
 
 | Code | `upgrade` | `attach` |
 | --- | --- | --- |
-| 0 | The run completed; or the terminal was only detached and the run goes on | Attached |
+| 0 | Completed | Attached |
 | 1 | Completed with warnings | |
 | 2 | Failed or cancelled at a step; or the run recorded no result | |
 | 3 | Refused before anything ran: a block, a warning you declined, a run in progress, no root phase started (`su` or `sudo` failed), or a missing program | No run in progress |
+| 4 | The terminal was detached and the run goes on in its tmux session | |
 | 64 | Wrong command line | Wrong command line |
 
 A run is **completed with warnings** when `clean-system` was skipped by its

@@ -467,13 +467,13 @@ new_upgrade
 program upgrade-all status 7
 program upgrade-all run "printf '0\\n' >'${FAKE_TMUX_HAS_SESSION}'"
 run_with "${ANSWERS_OK}" upgrade
-assert_equal "the session lives on after tmux returns: exit 0" 0 "${STATUS}"
+assert_equal "the session lives on after tmux returns: exit 4" 4 "${STATUS}"
 assert_contains "the session lives on: the attach hint" "slack-update attach" "${OUT}"
 
 new_upgrade
 printf '0\n' >"${FAKE_TMUX_HAS_SESSION}"
 run_with "${ANSWERS_OK}" upgrade
-assert_equal "a session that exists already: attached, exit 0" 0 "${STATUS}"
+assert_equal "a session that exists already: attached and detached, exit 4" 4 "${STATUS}"
 assert_contains "a session that exists already: the user is told" "already" "${OUT}"
 assert_equal "a session that exists already: attach is called" 1 \
 	"$(count "-L slack-update attach -t slack-update" "$(logged "${FAKE_TMUX_LOG}")")"

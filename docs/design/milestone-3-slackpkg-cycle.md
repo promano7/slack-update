@@ -370,6 +370,7 @@ Exit codes of `upgrade`, in line with the other commands:
 | 1 | Completed with warnings |
 | 2 | Failed or cancelled at a step |
 | 3 | Refused before anything ran: a block of the pre-flight, the gate, or a run already in progress |
+| 4 | The terminal was detached and the run goes on in its tmux session (chosen by the author on 2026-11-14; it was 0 before, which a caller could not tell from "Completed") |
 | 64 | Wrong command line |
 
 ## Flow of a run

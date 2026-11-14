@@ -29,6 +29,7 @@ readonly EXIT_FAILED=2
 readonly EXIT_UPDATES=1
 readonly EXIT_UNKNOWN=3
 readonly EXIT_REFUSED=3
+readonly EXIT_DETACHED=4
 
 # Exit code for a wrong command line. It is kept apart from the low exit
 # codes, which commands use to report their own results.
@@ -64,8 +65,8 @@ Options:
   -V, --version  show the version and exit
 
 Exit status of "upgrade": 0 completed, 1 completed with warnings, 2 failed
-or cancelled at a step, 3 refused before anything ran, 64 wrong command line.
-When the terminal is detached from the run, 0: the run goes on.
+or cancelled at a step, 3 refused before anything ran, 4 the terminal was
+detached and the run goes on, 64 wrong command line.
 
 Exit status of "attach": 0 attached, 3 no run in progress, 64 wrong command
 line.
@@ -1549,14 +1550,14 @@ upgrade_exit_read() {
 }
 
 # upgrade_after_tmux FILE - the tmux client has returned. When the session
-# still exists, the terminal was only detached and the run goes on: exit 0.
+# still exists, the terminal was only detached and the run goes on: exit 4.
 # Otherwise exit with the code the run recorded in FILE, 2 when there is none.
 upgrade_after_tmux() {
 	local code
 	if upgrade_has_session; then
 		printf 'The run goes on in its tmux session. Attach to it again with: %s attach\n' \
 			"${PROGRAM_NAME}"
-		exit 0
+		exit "${EXIT_DETACHED}"
 	fi
 	if ! code=$(upgrade_exit_read "$1"); then
 		printf '%s: the run recorded no result in %s\n' "${PROGRAM_NAME}" "$1" >&2
@@ -1955,9 +1956,9 @@ upgrade_in_session() {
 
 # upgrade_main ARGS... - the "upgrade" command: the refusals and the
 # pre-flight questions as the user, before any password, then the run in a
-# tmux session of this program. Exit 0 completed (or the terminal was only
-# detached), 1 completed with warnings, 2 failed or cancelled, 3 refused, 64
-# wrong command line.
+# tmux session of this program. Exit 0 completed, 1 completed with
+# warnings, 2 failed or cancelled, 3 refused, 4 the terminal was detached and
+# the run goes on, 64 wrong command line.
 upgrade_main() {
 	local arg sudo=0 no_clean=0 dir self
 	local -a args=(upgrade --in-session)
