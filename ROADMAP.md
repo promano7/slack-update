@@ -12,11 +12,10 @@ is written for a reader who administers a Slackware system.
 parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 is implemented on the branch `milestone-3-slackpkg-cycle`
-(`upgrade`, `attach`, the root phase, the tests of `make check` and their
-documentation in `README.md` and `BUILD.md`). `sudo make check-root` passed its
-first run as root on 2026-11-14 (facts 75 to 77), and the exit criteria on the
-test machine are not started. Milestones 4 to 8 are not started; a few
+Milestone 3 is implemented and merged into `main` (`upgrade`, `attach`, the
+root phase, the tests of `make check` and their documentation in `README.md`
+and `BUILD.md`). `sudo make check-root` passed twice as root on 2026-11-14
+(facts 75 to 77), and the exit criteria on the test machine are not started. Milestones 4 to 8 are not started; a few
 measurements for them were made early and are already ticked.
 
 ## How to read this file
