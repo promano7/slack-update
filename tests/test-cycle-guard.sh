@@ -212,8 +212,33 @@ for variant in 'l/libsigc-2.12.1-x86_64-1.txz:  Removed.' \
 	printf '%s\n' "${variant}" >>"${R}/var/lib/slackpkg/ChangeLog.txt"
 	dry_run 'libsigc++-2.12.1-x86_64-1'
 	guard_is "no metacharacter acts as one: '${variant}' is not the record" \
-		"skip${TAB}libsigc++-2.12.1-x86_64-1${TAB}libsigc++"
+		"skip${TAB}libsigc++-2.12.1-x86_64-1${TAB}libsigc\\+\\+"
 done
+
+# The suggested line, used as slackpkg uses a blacklist line (" LINE " with
+# grep -E on a pkglist-style line), covers the package and not a lookalike.
+new_guard
+pkg_add 'libsigc++-2.12.1-x86_64-1'
+dry_run 'libsigc++-2.12.1-x86_64-1'
+run_root --guard "${FIXTURE}/guard.log"
+line=${OUT##*"${TAB}"}
+assert_equal "the suggested line escapes the plus signs" 'libsigc\+\+' "${line}"
+if printf 'local libsigc++ 2.12.1 x86_64 1\n' | grep -qE " ${line} "; then
+	pass "the suggested line matches the package"
+else
+	fail "the suggested line matches the package" "no match for '${line}'"
+fi
+if printf 'local libsigcc 2.12.1 x86_64 1\n' | grep -qE " ${line} "; then
+	fail "the suggested line does not match a lookalike" "matched libsigcc"
+else
+	pass "the suggested line does not match a lookalike"
+fi
+
+new_guard
+pkg_add 'foo-1.0-x86_64-1_a+b'
+dry_run 'foo-1.0-x86_64-1_a+b'
+guard_is "a plus in a tag is escaped" \
+	"skip${TAB}foo-1.0-x86_64-1_a+b${TAB}[0-9]+_a\\+b"
 
 # --- several candidates ---
 new_guard

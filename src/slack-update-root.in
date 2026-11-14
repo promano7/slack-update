@@ -251,7 +251,8 @@ root_former_stock() {
 # former stock), nothing (no candidates), or one skip line per problem:
 # skip<TAB>RECORD<TAB>SUGGESTION. The suggestion is the blacklist line that
 # would cover the record: [0-9]+<TAG> for a tagged one, its name for an
-# untagged one, - when the candidate is not an installed record or the list
+# untagged one, each + written \+ because slackpkg reads a blacklist line as an
+# extended regular expression; - when the candidate is not an installed record or the list
 # was not recognised (then RECORD is a text in parentheses).
 root_guard() {
 	local log=$1 candidates rc record bad=0
@@ -282,10 +283,10 @@ root_guard() {
 			printf 'skip%s%s%s-\n' "${tab}" "${record}" "${tab}"
 			bad=1
 		elif [ -n "${PK_TAG}" ]; then
-			printf 'skip\t%s\t[0-9]+%s\n' "${record}" "${PK_TAG}"
+			printf 'skip\t%s\t[0-9]+%s\n' "${record}" "${PK_TAG//+/\\+}"
 			bad=1
 		elif ! root_former_stock "${record}"; then
-			printf 'skip\t%s\t%s\n' "${record}" "${PK_NAME}"
+			printf 'skip\t%s\t%s\n' "${record}" "${PK_NAME//+/\\+}"
 			bad=1
 		fi
 	done <<<"${candidates}"
