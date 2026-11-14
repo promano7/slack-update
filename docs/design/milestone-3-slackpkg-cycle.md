@@ -374,7 +374,10 @@ Exit codes of `upgrade`, in line with the other commands:
    asks whether to continue. (The builder's call, recorded here.)
 2. **Root phase**, started once with `su` or `sudo` (D12) by absolute path,
    inside the tmux session. Take the run lock. Run the whole pre-flight again:
-   the root phase trusts nothing the front end found. Write `run-state`
+   the root phase trusts nothing the front end found. Warnings the user already
+   confirmed in step 1 are passed by code (`--accepted=`) and not asked
+   again; any other warning found here is asked. (The builder's call, recorded
+   here.) Write `run-state`
    ("in progress"). Create the run directory and copy into it the package list
    and `/etc/slackpkg/{blacklist,mirrors,slackpkg.conf}`.
 3. `update`, confirmed by `check-updates` (D18). Show the new ChangeLog
