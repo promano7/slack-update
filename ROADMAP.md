@@ -271,7 +271,8 @@ first milestone that runs as root.
 - [x] Compare the slackpkg configuration files after `.new` handling with the
       copy from the start, and report lost blacklist lines (2026-11-14; the
       comparison is `root_blacklist_lost`, tested by
-      `tests/test-cycle-guard.sh`; the run flow calls it later)
+      `tests/test-cycle-guard.sh`; the run flow calls it after `upgrade-all`
+      in `root_step_blacklist`, tested by `tests/test-cycle-root.sh`)
 - [x] Detect a kernel change from the package database before and after
       (2026-11-14; `root_kernel_records` and `root_kernel_targets` in
       `src/slack-update-root.in`, tested by `tests/test-cycle-kernel.sh`)

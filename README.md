@@ -13,9 +13,13 @@ stock Slackware update cycle in a terminal with checks, guards and a summary
 that an upgrade has broken (`slack-update broken`) and tell when new
 Slackware updates exist (`slack-update check`, `status` and `watch`).
 `upgrade` runs commands as root, so it runs only on the tested configuration:
-Slackware -current with GRUB on EFI and plain slackpkg. It has been tested by
-the author only. Flatpak, SlackBuilds.org and Cinnamon SlackBuilds updates are
-not covered yet.
+Slackware -current with GRUB on EFI and plain slackpkg. What has been tested
+so far: `make check`, with fakes for slackpkg, su, sudo, tmux and update-grub,
+and `make check-root`, which runs a test copy of the root phase as root with
+the real slackpkg and `script` on dummy packages in a separate root (first
+passed on 2026-11-14). The front end, `slack-update upgrade` with the real
+tmux, su and sudo, has not yet run on the author's machine. Flatpak, SlackBuilds.org and Cinnamon SlackBuilds updates are not
+covered yet.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
 
