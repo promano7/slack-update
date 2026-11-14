@@ -8,12 +8,13 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-12):** Milestone 0 is closed. Milestone 1 is in progress:
-parts 1a and 1b are done (the command `slack-update broken` exists), and 1 of
-the 5 real upgrades of part 1c is recorded. Milestone 2 is built (`check`,
+**Status (2026-11-14):** Milestone 0 is closed. Milestone 1 is in progress:
+parts 1a and 1b are done (the command `slack-update broken` exists), and 2 of
+the 5 real upgrades of part 1c are recorded. Milestone 2 is built (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`) and
-waits for its exit criteria on the test machine. Milestones 3 to 8 are not
-started; a few measurements for them were made early and are already ticked.
+has met its exit criteria on the test machine; it closes when the `mv -fT` fix
+of the status write is done. Milestones 3 to 8 are not started; a few
+measurements for them were made early and are already ticked.
 
 ## How to read this file
 
@@ -148,7 +149,7 @@ This part does not wait for part 1c.
 
 - [ ] Run the check before and after each real system upgrade, for at least five
       upgrades, and record each in the breakage journal: packages changed,
-      findings before, findings after (1 of 5 recorded). Use the prototype until
+      findings before, findings after (2 of 5 recorded). Use the prototype until
       the command exists.
 - [ ] For each upgrade, record whether anything stopped working, and whether the
       check reported it. A breakage that the check missed adds a check for that
@@ -198,6 +199,11 @@ process; an outdated `slackpkg.conf`. In the Cinnamon session: the autostart
 entry starts `watch`, shows in the startup applications settings and can be
 turned off there; `watch` ends after logout; a new login less than a minute
 after logout, also while a check runs, gets a running `watch`.
+
+All met on 2026-11-13 and 2026-11-14 with the per-user entry in
+`~/.config/autostart/` (facts 59 to 69). Turning off the system-wide entry of
+`make install` needs root to set up and is checked on a clone in Milestone 3.
+The milestone closes when the `mv -fT` task above is done.
 
 ## Milestone 3 - slackpkg cycle in a terminal
 
