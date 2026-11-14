@@ -188,6 +188,7 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 | 71 | `dialog --checklist` runs inside a detached tmux session (tmux 3.8, `tmux new-session -d -x 100 -y 30`): `tmux capture-pane` showed the box with both entries checked; keys sent with `tmux send-keys` (Space, Enter) unchecked the first entry and confirmed; `dialog` exited 0 and printed the remaining tag. Checked as a normal user on 2026-11-14, without slackpkg. | run |
 | 72 | On this -current machine the release files disagree. `/etc/os-release` (from `aaa_base-16.0`) has `VERSION_ID=16.0` and `VERSION_CODENAME=current`, but `PRETTY_NAME` says "Slackware 15.0 x86_64 (post 15.0 -current)" and `CPE_NAME` ends in `15.0`. `/etc/slackware-version` says "Slackware 15.0+". So `VERSION_ID` alone would take -current for 16.0; only `VERSION_CODENAME` tells them apart. The mirror is `https://mirrors.slackware.com/slackware/slackware64-current/`, and `/var/lib/slackpkg/current` exists. | run |
 | 73 | `slackpkg update` ends through `cleanup`, which exits 0 unless an error was written to slackpkg's `error.log`. So it exits 0 after "Error downloading from ... Please check your mirror", after a failed GPG check of `CHECKSUMS.md5`, and after the user answers no to "No changes in ChangeLog.txt ... download all other files" or to "FILELIST.TXT seems to be older than the last one" (`updatefilelists` and `cleanup` in `core-functions.sh`, slackpkg 16.0.1). | source |
+| 74 | `/usr/sbin/slackpkg` sources every `/usr/libexec/slackpkg/functions.d/*.sh` (line 310). The stock directory holds `dialog-functions.sh` and `post-functions.sh`, both shipped by the `slackpkg` package. slackpkg+ is not installed on this machine. | source, run |
 
 ## Not yet verified
 
@@ -218,5 +219,7 @@ outside source. Each names the milestone of the roadmap that will check it.
 - That a released Slackware 16.0 has `VERSION_CODENAME=stable` and
   `VERSION_ID=16.0` in `/etc/os-release`. -current has `current` (fact 72).
   (Publication, the 16.0 test)
+- What `slackpkg check-updates` prints and returns with slackpkg+ installed.
+  (The slackpkg+ row of the support matrix)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)

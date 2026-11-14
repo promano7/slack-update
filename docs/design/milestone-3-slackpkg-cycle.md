@@ -6,7 +6,7 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12 to D16 and D18 are settled. The other decisions are open.
+Status: D12 to D16, D18 and D19 are settled. The other decisions are open.
 
 ## Intent
 
@@ -204,6 +204,23 @@ run again, because a new slackpkg may bring a `slackpkg.conf.new`, and
   left, or a restart needed;
 - failed at step X;
 - cancelled at step X.
+
+## slackpkg+ (D19)
+
+slackpkg sources every `*.sh` file in `/usr/libexec/slackpkg/functions.d/`
+(fact 74). slackpkg+ works by adding `slackpkgplus.sh` there, and so would any
+local plug-in. The variant is therefore read from that directory, not from a
+package name:
+
+- only the files that the installed `slackpkg` package ships: `plain`;
+- `slackpkgplus.sh` present: `slackpkg+`;
+- any other file: unknown.
+
+With `slackpkg+` or an unknown variant the configuration matches no row of the
+support table, so the root cycle is blocked, and the message names the file
+found. The unprivileged check of Milestone 2 is not changed: it already treats
+any output it does not recognise as a failed check. Supporting slackpkg+ is a
+later row of the support matrix, not part of this milestone.
 
 ## Left out of this milestone
 
