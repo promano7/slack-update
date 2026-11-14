@@ -15,7 +15,10 @@ the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 Milestone 3 is implemented and merged into `main` (`upgrade`, `attach`, the
 root phase, the tests of `make check` and their documentation in `README.md`
 and `BUILD.md`). `sudo make check-root` passed twice as root on 2026-11-14
-(facts 75 to 77), and the exit criteria on the test machine are not started. Milestones 4 to 8 are not started; a few
+(facts 75 to 77), and a third time with the refusals added (fact 78). Of the
+exit criteria, the guards that a separate root can show are met (criteria 1,
+2, 5, 6 and 9 of the design); the tests on the test machine itself are not
+started. Milestones 4 to 8 are not started; a few
 measurements for them were made early and are already ticked.
 
 ## How to read this file
