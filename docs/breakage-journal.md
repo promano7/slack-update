@@ -158,10 +158,44 @@ Stock upgrade only. No SBo package and no flatpak was updated.
 - `slack-update broken` after the upgrade: exit 0, 52 third-party packages and
   150 ELF files, the same result as the prototype, in about 12 seconds.
 
-Breakage noticed by the user: not yet confirmed by the author.
+Breakage noticed by the user: none. The author confirmed on 2026-11-14 that
+nothing broke or stopped working after this upgrade.
 
 What this entry shows: a library name change in the stock system broke no
 third-party package, because none of them links to `libjxl`. It is again not
 evidence that the check finds real breakage.
 
 Upgrades recorded so far: 2 of the 5 the roadmap asks for.
+
+### 2026-11-14 - upgrade 3
+
+Snapshots: `2026-11-14T10-51-59` (before `slackpkg update`, which ran at 10:52)
+and `2026-11-14T11-04-53` (after the upgrade). The mirror's newest ChangeLog
+entry was `Fri Nov 13 22:45:28 UTC 2026`.
+
+Stock upgrade only. No SBo package and no flatpak was updated.
+
+- 79 stock packages were upgraded or rebuilt. None was added and none was
+  removed, so the third-party packages stayed at 52 and the ELF files checked
+  at 150. The kernel stayed at 7.3.4 and Python at 3.12.
+- 73 of them are KDE Frameworks, 6.31.0 to 6.32.0. The other 6 are `dbus`
+  1.16.2 to 1.16.4, `udisks2` 2.11.2 to 2.12.0, `libsigsegv` 2.15 to 2.16,
+  `localed` 0.3.beta to 0.3.rc, `stb` and `flex`.
+- `flex` went from 2.6.10 back to 2.6.4 (build 6). The ChangeLog says the newer
+  flex could not build the Plasma frameworks and that it was reverted.
+  `upgrade-all` installed the lower version like any other change (fact 70).
+- Findings that appeared: none. Findings that went away: none.
+- Informational: unchanged (the `muffin` plugin).
+- `slack-update broken` after the upgrade: exit 0, 52 third-party packages and
+  150 ELF files, the same result as the prototype, in about 10 seconds.
+
+The machine was restarted at 10:50, before the upgrade; `last` shows no restart
+after it.
+
+Breakage noticed by the user: not yet confirmed by the author.
+
+What this entry shows: no third-party package links to the KDE Frameworks or to
+the other changed libraries, so a large KDE update did not touch them. It is
+again not evidence that the check finds real breakage.
+
+Upgrades recorded so far: 3 of the 5 the roadmap asks for.

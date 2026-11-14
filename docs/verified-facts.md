@@ -180,6 +180,12 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 | 68 | Logout during a check and a new login in under a minute. For this test the entry's `Exec=` set `SLACK_UPDATE_SLACKPKG` to a wrapper that waits 100 seconds and then runs `/usr/sbin/slackpkg`, and `checked` in the status file was moved 7 hours back, keeping `notified`, so the next wake ran a check. The check of the old session started at 09:42:47; the author logged out during its wait and logged in again; the new `watch` started at 09:43:05. At 09:43:51 both were running, the old one inside its check. The old check was not ended by the logout: slackpkg ran at 09:44:27 and exited 100, the state stayed `updates-available`, and `check.log` recorded no notification, because `notified` was already `updates-available`. By 09:52:09 only the new `watch` was left. | run |
 | 69 | Turning the entry off in Cinnamon's startup applications settings rewrites `~/.config/autostart/slack-update-watch.desktop` in place with `X-GNOME-Autostart-enabled=false`; it writes no `Hidden=` line. The rewritten file keeps the keys and drops the comment lines, including the licence header. The next login (09:53) started no `watch`. The `watch` of the previous session, moved under `init`, ended at its next wake, at 09:56:29, three and a half minutes after the logout. Turning the entry on again wrote `X-GNOME-Autostart-enabled=true`; it takes effect at the next login and starts nothing in the current session. | run |
 
+## Observed in real upgrades
+
+| # | Fact | How |
+| --- | --- | --- |
+| 70 | Stock -current can replace a package with a lower version. On 2026-11-14 the ChangeLog entry of Fri Nov 13 22:45:28 UTC 2026 listed `d/flex-2.6.4-x86_64-6.txz: Rebuilt.` and said the newer flex was reverted. `slackpkg upgrade-all` replaced the installed `flex-2.6.10-x86_64-1` with it, as it did the 78 real upgrades of the same run. A version that goes down in a stock upgrade is therefore normal, and it is slackpkg following the mirror, not a downgrade made by the tool. | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
