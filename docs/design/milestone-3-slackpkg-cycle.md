@@ -6,7 +6,7 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12 to D16, D18 and D19 are settled. The other decisions are open.
+Status: D12 to D16, D18, D19 and D26 are settled. The other decisions are open.
 
 ## Intent
 
@@ -221,6 +221,32 @@ support table, so the root cycle is blocked, and the message names the file
 found. The unprivileged check of Milestone 2 is not changed: it already treats
 any output it does not recognise as a failed check. Supporting slackpkg+ is a
 later row of the support matrix, not part of this milestone.
+
+## Former stock (D26)
+
+The `clean-system` guard allows only former stock candidates. An installed
+package is former stock only when all three hold:
+
+1. it has no tag: its build field is digits only;
+2. its name is not in the stock list `/var/lib/slackpkg/pkglist`;
+3. `/var/lib/slackpkg/ChangeLog.txt` has a line of the form
+   `<series>/<name>-<version>-<arch>-<build>.t?z:  Removed.` that matches the
+   installed package exactly: name, version, architecture and build.
+
+Comment lines such as "Removed: libavcodec.so..." do not count. The local
+ChangeLog starts at the 15.0 release, so a package dropped before that has no
+record.
+
+**When the record is missing** the package is third-party. The guard skips
+`clean-system`, names the package, and says what the user can do: add a line to
+`/etc/slackpkg/blacklist` if the package is theirs (the tool shows the line),
+or remove it with `removepkg` if they know it is an old stock package. The tool
+never treats it as former stock without the record.
+
+Accepted risk, documented: the ChangeLog has no signature of its own, so a
+false mirror could add "Removed." lines to let the guard pass a third-party
+package. slackpkg would still have to propose it and the user to confirm it,
+and a false mirror can already serve altered packages.
 
 ## Left out of this milestone
 
