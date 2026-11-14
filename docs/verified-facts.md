@@ -161,7 +161,7 @@ Checked on 2026-11-11 on the test machine, as a normal user.
 ## Exit criteria of Milestone 2
 
 Checked on 2026-11-13 on the test machine (kernel 7.3.4, slackpkg 16.0.1), as
-a normal user, with `build/slack-update` built from commit `f81a547`. Nothing
+a normal user, with `build/slack-update` built from commit `660aab0`. Nothing
 was installed system-wide. The changed configurations were copies of
 `/etc/slackpkg` passed with `CONF` (fact 8d). Each run of `check` was followed
 by `status`; both gave the same state, and `check.log` got one line per run.
@@ -193,7 +193,7 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 ## The cycle in a separate root (make check-root)
 
 Run by the author on 2026-11-14 on the development machine (slackpkg 16.0.1),
-with `sudo make check-root` at commit `08fa9af`, and again at `0aaf222` after
+with `sudo make check-root` at commit `ca0b639`, and again at `cffae85` after
 the fixes of the final review (`script` under `LC_ALL=C`, the run lock closed
 for children): all 42 checks passed both times. It extends facts 18b, 25b and
 25c from the clone to the real slackpkg driven by the root phase itself.
