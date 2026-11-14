@@ -121,18 +121,22 @@ up by its name.
 fakes above, in test mode. The test mode is read only from the environment of a
 normal user, and the root phase refuses it when it runs as root, so a test
 cannot point a real root run at a fake program. A test that needs root runs in a
-separate root directory whenever it can: slackpkg honours `ROOT` and a `file://` mirror
-(facts 24 and 25b). `make check-root` (`tests/check-root.sh`) builds such a
-mirror and runs the cycle there with the real slackpkg: `installpkg`, which
-slackpkg runs to install the packages, needs root. The test copy of the root phase is built with
-the separate root and the fake `update-grub` fixed in it (the real one always
-writes `/boot/grub/grub.cfg`), and is never installed. The cycle is driven in a
-private tmux server, so slackpkg's dialogs and the tool's questions get their
-answers. Run `make` as your
-user first, then `sudo make check-root`: it builds nothing in the repository,
-and refuses when `build/` is missing or out of date. It works in a directory
-it makes with `mktemp -d` and removes at the end. Outside that directory it
-touches only:
+separate root directory whenever it can: slackpkg honours `ROOT` and a
+`file://` mirror (facts 24 and 25b). `make check-root` (`tests/check-root.sh`)
+builds such a mirror and runs the cycle there with the real slackpkg:
+`installpkg`, which slackpkg runs to install the packages, needs root. The test
+copy of the root phase is built with the separate root and the fake
+`update-grub` fixed in it (the real one always writes `/boot/grub/grub.cfg`),
+and is never installed. The cycle is driven in a private tmux server, so
+slackpkg's dialogs and the tool's questions get their answers.
+
+Run `make` as your user first, then `sudo make check-root`: it builds nothing
+in the repository, and refuses when `build/` is missing or out of date. It also
+refuses when root's keyring has no key of the Slackware Linux Project, because
+`slackpkg update` would then download and import it into root's real keyring
+(fact 76). Run `slackpkg update gpg` as root once, then try again. It works in
+a directory it makes with `mktemp -d` and removes at the end. Outside that
+directory it touches only:
 
 - `/var/lib/slack-update/run.lock` (and its directory), created if missing and
   held for the whole test, so that `slack-update watch` skips its checks

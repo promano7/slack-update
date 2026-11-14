@@ -249,9 +249,24 @@ keep a terminal while its output is recorded.
 | `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). |
 
 The root phase also reads `df`, `uname -r` and `find` to check the free space,
-the running kernel and the `.new` files, and copies four files into the run
-directory. It writes only under `/var/lib/slack-update` and
-`/var/log/slack-update`, and never in a user's home.
+the running kernel and the `.new` files.
+
+What the root phase writes itself: `/var/lib/slack-update/run.lock` and
+`run-state`, and the run directory under `/var/log/slack-update`. In the run
+directory it copies three files (`blacklist`, `mirrors` and `slackpkg.conf` of
+`/etc/slackpkg`) and writes `packages-before`, `kernel-before`,
+`ChangeLog-first-line`, the journal and the logs. After the run it removes the
+oldest `run-*` directories of `/var/log/slack-update` beyond the last 50, and
+nothing else there. It never writes in a user's home. slackpkg and pkgtools
+write what they always write: the package database, `/var/lib/slackpkg`,
+`/etc` (the `.new` files), the packages and, in `update`, root's GnuPG
+keyring (see below).
+
+`slackpkg update` also imports the Slackware key into root's keyring whenever
+the keyring lacks it, whatever `CHECKGPG` says. It then contacts
+www.slackware.com, may ask whether to take the key from the mirror, and writes
+`~/.gnupg` of root. This happens once, in `update`, and only when the key is
+missing.
 
 ### Every question it asks
 
@@ -262,6 +277,7 @@ directory. It writes only under `/var/lib/slack-update` and
 | The root password (`su`) or your password (`sudo`) | su, sudo | Once, when the root phase starts | |
 | `Continue anyway? [y/N]` | root phase | A warning that only the root phase found, or found after slackpkg upgraded itself | The run does not start; after a self-upgrade it ends as cancelled. |
 | `Continue with the upgrade? [y/N]` | root phase | After `update`, once the new ChangeLog entries were shown | The run ends as cancelled at step `update`. Nothing was installed yet. |
+| Whether to take the Slackware key from the mirror (when slackpkg cannot reach www.slackware.com) | slackpkg | In `update`, only when root's keyring lacks the key | slackpkg does not import the key; see slackpkg's own message. |
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
 | `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
@@ -325,7 +341,9 @@ and the run goes on with the next step. Declining `upgrade-all` does not skip
 `clean-system`.
 
 **Cancel** or `Esc` in the dialog, or `Ctrl+C`, stops the whole run: it ends as
-**cancelled** at that step, and no further slackpkg step runs. The kernel check
+**cancelled** at that step, and no further slackpkg step runs. (A Cancel counts
+as cancelled only when slackpkg reported no error and changed nothing; else the
+step has failed.) The kernel check
 and the breakage check after the upgrade still run, and the summary is shown.
 When you cancel by mistake, the summary says how to skip a step instead, and
 `slack-update upgrade` can be run again.
@@ -353,9 +371,11 @@ slack-update:   foo-1.2-x86_64-1_SBo (the blacklist line that covers it: [0-9]+_
 slack-update: If a package is yours, add its line to /etc/slackpkg/blacklist; if you know it is an old stock package, remove it with removepkg.
 ```
 
-A line of the blacklist is a regular expression (slackpkg reads it with
-`grep -E`), so the line the tool shows has every `+` written `\+`: for the
-package `libfoo++-1.0-x86_64-1` it is `libfoo\+\+`. Copy it as it is shown.
+A line of the blacklist is an extended regular expression, so a `+` that
+belongs to the name or to the tag is written `\+` in the line the tool shows.
+The `+` of the `[0-9]+` quantifier stays as it is. For the package
+`libfoo++-1.0-x86_64-1` the line is `libfoo\+\+`; for a tag `_c++` it is
+`[0-9]+_c\+\+`. Copy it as it is shown.
 
 `--no-clean-system` skips the step too, but it is your choice, so it does not by
 itself make the run "completed with warnings".
@@ -395,10 +415,11 @@ slack-update attach
 
 To leave the session without ending the run, detach with `Ctrl+b d`. `upgrade`
 then ends with status 0 and tells you how to attach again. When you run
-`upgrade` while your own run is open in its session, or after the root phase
-ended and the summary waits for Enter, it attaches to that session instead of
-starting a new one. When another run holds the lock, `upgrade` refuses; `attach`
-with no session says `No run is in progress.` and exits with 3.
+`upgrade` while a run holds the lock, it refuses and tells you to use `attach`.
+It attaches to the session itself only when the session exists and no run holds
+the lock: before the root phase started, after it ended, or at "Press Enter to
+close.". `attach` with no session says `No run is in progress.` and exits
+with 3.
 
 Any process of your user can type into that tmux session, including the part
 that runs as root. This is the same as typing `su` in your own terminal.
