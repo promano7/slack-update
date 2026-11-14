@@ -12,8 +12,8 @@ is written for a reader who administers a Slackware system.
 parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 has started: the snapshot procedure is in `BUILD.md`; its decisions
-come next. Milestones 3 to 8 are not started; a few measurements for them
+Milestone 3 has started: the snapshot procedure is in `BUILD.md` and its
+decisions are settled; its exit criteria and the rest of its design come next. Milestones 3 to 8 are not started; a few measurements for them
 were made early and are already ticked.
 
 ## How to read this file
@@ -219,7 +219,9 @@ first milestone that runs as root.
 - [x] Author: write down the snapshot and restore procedure in `BUILD.md`
       (2026-11-14; a bundle written to a cloud drive in the guest reached the
       server. No restore has been made yet.)
-- [ ] Settle D12 to D16, D18, D19, D26 and D27 (all but D27 settled)
+- [x] Settle D12 to D16, D18, D19, D26 and D27 (2026-11-14;
+      `docs/design/milestone-3-slackpkg-cycle.md`)
+- [ ] Write the exit criteria of this milestone and complete its design
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
@@ -261,6 +263,8 @@ first milestone that runs as root.
       D15, and support running from a plain console without a graphical session
 - [ ] Write the lock and the states "run in progress" and "run incomplete at
       step X" as D27 defines
+- [ ] Make `check` and `watch` skip their check while a run holds the lock,
+      and check again after a run has ended (D27)
 - [ ] Refuse the cycle when the installed release and the mirror target disagree
       or have changed since the last run
 - [ ] Run the breakage check from Milestone 1 before and after the upgrade, as
@@ -424,7 +428,6 @@ settled decision moves to the decision log.
 | D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files |
 | D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot |
 | D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild |
-| D27 | M3 | Contract between the unprivileged check and the root cycle: who writes which state file, and the tool's own lock |
 
 ## Decision log
 
@@ -472,3 +475,4 @@ settled decision moves to the decision log.
 | 2026-11-14 | D18: each step is confirmed by a separate check, not by its exit code alone: `update` by a following `check-updates` that reports no updates; the package steps by exit 20 or by a change in the package database. Exit 50 reruns the pre-flight and `upgrade-all` once. A failed step stops the slackpkg steps; a declined step does not. The run ends completed, completed with warnings, failed at a step or cancelled at a step. Table in `docs/design/milestone-3-slackpkg-cycle.md`. |
 | 2026-11-14 | D19: the slackpkg variant is read from the files in `/usr/libexec/slackpkg/functions.d/`: only the stock files is `plain`, `slackpkgplus.sh` is slackpkg+, anything else is unknown. slackpkg+ and unknown variants block the root cycle as untested; the unprivileged check is unchanged. |
 | 2026-11-14 | D26: a package is former stock only when it has no tag, its name is not in the stock list, and the local ChangeLog has a `Removed.` line for exactly that name, version, architecture and build. Without the record it is third-party: the guard skips `clean-system` and tells the user how to blacklist or remove it. |
+| 2026-11-14 | D27: the root phase holds `/var/lib/slack-update/run.lock` and writes `/var/lib/slack-update/run-state`; run journals go to `/var/log/slack-update/` (last 50 kept). `check` and `watch` skip their check while the lock is held, and check again after a run has ended. The run ends with `slack-update check` as the user. A step that prints "Another instance of slackpkg is running" has failed. Details in `docs/design/milestone-3-slackpkg-cycle.md`. |

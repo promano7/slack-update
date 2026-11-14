@@ -6,7 +6,8 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12 to D16, D18, D19 and D26 are settled. The other decisions are open.
+Status: every decision of this milestone (D12 to D16, D18, D19, D26, D27) is
+settled. The goals, the exit criteria and the tests are written next.
 
 ## Intent
 
@@ -196,6 +197,8 @@ run again, because a new slackpkg may bring a `slackpkg.conf.new`, and
   depend on the upgrade.
 - Ctrl+C: slackpkg traps it and may exit 0, so the tool traps it too and
   records the run as cancelled at the current step.
+- A step whose output contains "Another instance of slackpkg is running" has
+  failed, whatever its exit code; it is never counted as declined (D27).
 
 **Result of the run**, shown in the summary:
 
@@ -247,6 +250,43 @@ Accepted risk, documented: the ChangeLog has no signature of its own, so a
 false mirror could add "Removed." lines to let the guard pass a third-party
 package. slackpkg would still have to propose it and the user to confirm it,
 and a false mirror can already serve altered packages.
+
+## The check and the root cycle (D27)
+
+Two problems this solves. After a run, the user's `status` still says
+"updates available" until the next timed check (seen after upgrade 3). And a
+`check-updates` started by `watch` at the moment a step starts holds slackpkg's
+lock, so the step does nothing and exits 0 (fact 10), which D18 would read as
+declined.
+
+**The tool's own lock** is `/var/lib/slack-update/run.lock`, owned by root and
+readable by everyone. The root phase holds it with `flock` for the whole run.
+It is system-wide because every user of the machine has a `watch`.
+
+- `check` and `watch` try to take it without waiting. When it is held they run
+  no check and record no failure; they try again at the next wake.
+- The front end tests the same lock before asking for the password, so the user
+  is not asked for a password only to be told that a run is in progress.
+
+**Who writes what:**
+
+- The root phase writes `/var/lib/slack-update/run-state`: `key=value` lines
+  with a format number, written to a temporary file and renamed, never sourced,
+  like `status`. It holds the state (in progress, completed, completed with
+  warnings, failed, cancelled), the step, the start and end times, the installed
+  and mirror releases (D16) and the path of the run journal. Root writes it so
+  that no user can forge it. A state "in progress" while nobody holds the lock
+  means the run stopped at that step: the "previous run did not finish" warning
+  of D13.
+- Run journals go to `/var/log/slack-update/`, readable by everyone. The last 50
+  are kept.
+- The invoking user remains the only writer of `~/.local/state/slack-update/`.
+  The root phase never writes in a user's home.
+
+**After a run**, the last phase, as the invoking user, runs
+`slack-update check`, so `status` is current at once. The `watch` of any other
+user sees an end time in `run-state` newer than its own last check and runs a
+check at its next wake.
 
 ## Left out of this milestone
 
