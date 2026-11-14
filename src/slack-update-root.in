@@ -147,6 +147,177 @@ root_update() {
 	fi
 }
 
+# root_clean_candidates LOG - run clean-system without acting and print the
+# candidates, one per line, trimmed. slackpkg prints, with these options, a
+# line starting "Looking for packages to remove", one line per candidate,
+# and "Total package(s): N" (core-functions.sh, makelist, showlist and
+# countpkg). Return 0 for a list, 2 for "No packages match the pattern for
+# clean-system" at exit 20, 3 when the package database changed, and 1 for
+# anything else: the guard then fails closed.
+root_clean_candidates() {
+	local log=$1 before after text line started=0 total="" count=0
+	local -a found=()
+	before=$(root_pkg_list)
+	root_slackpkg clean-system "${log}" -dialog=off -batch=on -default_answer=n >/dev/null
+	after=$(root_pkg_list)
+	[ "${before}" = "${after}" ] || return 3
+	text=$(root_log_text "${log}")
+	if printf '%s\n' "${text}" | LC_ALL=C grep -qF 'No packages match the pattern for clean-system'; then
+		[ "${SP_EXIT}" = 20 ] && return 2
+		return 1
+	fi
+	[ "${SP_EXIT}" = 0 ] || return 1
+	while IFS= read -r line; do
+		line=${line#"${line%%[![:space:]]*}"}
+		line=${line%"${line##*[![:space:]]}"}
+		if [ "${started}" -eq 0 ]; then
+			case "${line}" in
+			'Looking for packages to remove'*) started=1 ;;
+			esac
+			continue
+		fi
+		[ -n "${line}" ] || continue
+		case "${line}" in
+		'Total package(s): '*)
+			total=${line#'Total package(s): '}
+			break
+			;;
+		esac
+		found+=("${line}")
+		count=$((count + 1))
+	done <<<"${text}"
+	case "${total}" in
+	"" | *[!0-9]*) return 1 ;;
+	esac
+	[ "${count}" -ge 1 ] && [ "${total}" -eq "${count}" ] || return 1
+	printf '%s\n' "${found[@]}"
+}
+
+# root_installed_record RECORD - succeed when RECORD is the full name of an
+# installed package record: plain characters, name, version, architecture
+# and a build that starts with a digit, and a file of the package database.
+root_installed_record() {
+	local record=$1
+	case "${record}" in
+	"" | [-.]* | *[!A-Za-z0-9._+-]*) return 1 ;;
+	*-*-*-*) ;;
+	*) return 1 ;;
+	esac
+	cycle_pkg_split "${record}"
+	[ -n "${PK_NAME}" ] && [ -n "${PK_VERSION}" ] && [ -n "${PK_ARCH}" ] || return 1
+	case "${PK_BUILD}" in
+	[0-9]*) ;;
+	*) return 1 ;;
+	esac
+	[ -f "${CY_PKG_DB}/${record}" ]
+}
+
+# root_changelog_removed RECORD - succeed when the local ChangeLog has a line
+# of the form <series>/RECORD.t[gx]z:  Removed. The record is taken
+# literally: grep -F finds the candidate lines and the rest is compared with
+# quoted strings, so no character of RECORD acts as an operator.
+root_changelog_removed() {
+	local record=$1 line series rest tail
+	[ -r "${CY_SLACKPKG_LIB}/ChangeLog.txt" ] || return 1
+	while IFS= read -r line; do
+		series=${line%%/*}
+		case "${series}" in
+		"" | *[!abcdefghijklmnopqrstuvwxyz]*) continue ;;
+		esac
+		rest=${line#*/}
+		[[ ${rest} == "${record}".t[gx]z:* ]] || continue
+		tail=${rest#"${record}".t[gx]z:}
+		[[ ${tail} =~ ^[[:space:]]+Removed\.$ ]] && return 0
+	done < <(LC_ALL=C grep -F -e "/${record}.t" "${CY_SLACKPKG_LIB}/ChangeLog.txt")
+	return 1
+}
+
+# root_former_stock RECORD - succeed only when RECORD is former stock (D26):
+# an installed record without a tag, whose name is not in the stock list, and
+# that the ChangeLog marks "Removed." with this exact name, version,
+# architecture and build.
+root_former_stock() {
+	local record=$1 list=${CY_SLACKPKG_LIB}/pkglist
+	root_installed_record "${record}" || return 1
+	[ -z "${PK_TAG}" ] || return 1
+	[ -s "${list}" ] || return 1
+	if PK_NAME=${PK_NAME} awk '$2 == ENVIRON["PK_NAME"] { found = 1 } END { exit !found }' "${list}"; then
+		return 1
+	fi
+	root_changelog_removed "${record}"
+}
+
+# root_guard LOG - dry-run clean-system and print run (every candidate is
+# former stock), nothing (no candidates), or one skip line per problem:
+# skip<TAB>RECORD<TAB>SUGGESTION. The suggestion is the blacklist line that
+# would cover the record: [0-9]+<TAG> for a tagged one, its name for an
+# untagged one, - when the candidate is not an installed record or the list
+# was not recognised (then RECORD is a text in parentheses).
+root_guard() {
+	local log=$1 candidates rc record bad=0
+	local tab=$'\t'
+	if [ ! -s "${CY_SLACKPKG_LIB}/pkglist" ]; then
+		printf 'skip\t(the stock list is missing or empty)\t-\n'
+		return 0
+	fi
+	candidates=$(root_clean_candidates "${log}")
+	rc=$?
+	case "${rc}" in
+	0) ;;
+	2)
+		echo nothing
+		return 0
+		;;
+	3)
+		printf 'skip\t(the dry run changed the package database)\t-\n'
+		return 0
+		;;
+	*)
+		printf 'skip\t(the clean-system list was not recognised)\t-\n'
+		return 0
+		;;
+	esac
+	while IFS= read -r record; do
+		if ! root_installed_record "${record}"; then
+			printf 'skip%s%s%s-\n' "${tab}" "${record}" "${tab}"
+			bad=1
+		elif [ -n "${PK_TAG}" ]; then
+			printf 'skip\t%s\t[0-9]+%s\n' "${record}" "${PK_TAG}"
+			bad=1
+		elif ! root_former_stock "${record}"; then
+			printf 'skip\t%s\t%s\n' "${record}" "${PK_NAME}"
+			bad=1
+		fi
+	done <<<"${candidates}"
+	[ "${bad}" -eq 1 ] || echo run
+}
+
+# root_blacklist_lost COPY - print every line of COPY, a copy of the
+# blacklist, that the current blacklist lacks. Lines are read as slackpkg
+# reads them: blanks at both ends removed, empty and comment lines dropped.
+root_blacklist_lost() {
+	local copy=$1 line
+	local -A current=()
+	if [ -r "${CY_ETC}/slackpkg/blacklist" ]; then
+		while IFS= read -r line || [ -n "${line}" ]; do
+			line=${line#"${line%%[![:space:]]*}"}
+			line=${line%"${line##*[![:space:]]}"}
+			case "${line}" in
+			"" | '#'*) ;;
+			*) current[${line}]=1 ;;
+			esac
+		done <"${CY_ETC}/slackpkg/blacklist"
+	fi
+	while IFS= read -r line || [ -n "${line}" ]; do
+		line=${line#"${line%%[![:space:]]*}"}
+		line=${line%"${line##*[![:space:]]}"}
+		case "${line}" in
+		"" | '#'*) continue ;;
+		esac
+		[ -z "${current[${line}]+x}" ] && printf '%s\n' "${line}"
+	done <"${copy}"
+}
+
 # root_step_test STEP LOG [OPTIONS...] - test command: run one step and print
 # its judgement.
 root_step_test() {
@@ -186,7 +357,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -238,6 +409,19 @@ root_main() {
 		fi
 		shift
 		root_step_test "$@"
+		;;
+	--guard | --blacklist-lost)
+		# Hidden test commands: --guard LOG, --blacklist-lost COPY.
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		[ -n "${2:-}" ] || return "${EXIT_USAGE}"
+		if [ "${command}" = --guard ]; then
+			root_guard "$2"
+		else
+			root_blacklist_lost "$2"
+		fi
 		;;
 	--lock-test | --state-test)
 		# Hidden test commands.

@@ -251,13 +251,18 @@ first milestone that runs as root.
       "nothing to do" (20) and "slackpkg upgraded itself, run again" (50)
       (2026-11-14; `root_slackpkg`, `root_judge` and `root_update` in
       `src/slack-update-root.in`, tested by `tests/test-cycle-steps.sh`)
-- [ ] Guard `clean-system` at the point of use: get the removal candidates
+- [x] Guard `clean-system` at the point of use: get the removal candidates
       without acting (`-dialog=off -batch=on -default_answer=n`, fact 18b), and
       run the step only if every candidate is former stock. Otherwise skip it,
       name the candidates that are not, and name the blacklist line that would
       cover them.
-- [ ] Compare the slackpkg configuration files after `.new` handling with the
-      copy from the start, and report lost blacklist lines
+      (2026-11-14; `root_guard`, `root_clean_candidates` and
+      `root_former_stock` in `src/slack-update-root.in`, tested by
+      `tests/test-cycle-guard.sh`)
+- [x] Compare the slackpkg configuration files after `.new` handling with the
+      copy from the start, and report lost blacklist lines (2026-11-14; the
+      comparison is `root_blacklist_lost`, tested by
+      `tests/test-cycle-guard.sh`; the run flow calls it later)
 - [ ] Detect a kernel change from the package database before and after
 - [ ] After a kernel change with GRUB, check that `grub.cfg` names the new
       kernel and that its module directory exists
