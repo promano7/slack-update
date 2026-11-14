@@ -193,7 +193,9 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 ## The cycle in a separate root (make check-root)
 
 Run by the author on 2026-11-14 on the development machine (slackpkg 16.0.1),
-with `sudo make check-root` at commit `08fa9af`. It extends facts 18b, 25b and
+with `sudo make check-root` at commit `08fa9af`, and again at `0aaf222` after
+the fixes of the final review (`script` under `LC_ALL=C`, the run lock closed
+for children): all 42 checks passed both times. It extends facts 18b, 25b and
 25c from the clone to the real slackpkg driven by the root phase itself.
 
 | # | Fact | How |
