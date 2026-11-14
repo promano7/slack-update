@@ -103,19 +103,26 @@ root_slackpkg() {
 		printf -v marker ': >%q' "${ROOT_SIGNAL_MARKER}"
 		printf -v command 'trap %q INT TERM HUP; %s; exit $?' "${marker}" "${command}"
 	fi
-	"${CY_SCRIPT}" -q -e -c "${command}" "${log}"
+	# script itself runs under LC_ALL=C too, so that its header and footer
+	# are the English ones root_log_text knows.
+	LC_ALL=C "${CY_SCRIPT}" -q -e -c "${command}" "${log}"
 	SP_EXIT=$?
 }
 
 # root_log_text LOG - print the lines script recorded for the command: no
-# header and footer line of script, no \r. The header holds the command line;
-# header and footer are localised, so the header is found by its [COMMAND=
-# field and the footer is then the last line.
+# header and footer line of script, no \r. The header holds the command line
+# and is found by its [COMMAND= field on the first line; the footer is the
+# last line only when it holds [COMMAND_EXIT_CODE=, so that a log without a
+# footer (script killed) keeps the last line of slackpkg.
 root_log_text() {
-	local text
+	local text last
 	text=$(tr -d '\r' <"$1")
 	case "${text%%$'\n'*}" in
-	*'[COMMAND='*) text=$(printf '%s\n' "${text}" | sed -e '1d' -e '$d') ;;
+	*'[COMMAND='*) text=$(printf '%s\n' "${text}" | sed -e '1d') ;;
+	esac
+	last=${text##*$'\n'}
+	case "${last}" in
+	*'[COMMAND_EXIT_CODE='*) text=$(printf '%s\n' "${text}" | sed -e '$d') ;;
 	esac
 	printf '%s\n' "${text}"
 }

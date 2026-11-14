@@ -152,4 +152,46 @@ case "$(cat "${FIXTURE}/step.log")" in
 *) fail "the real log has \\r line ends" "no carriage return found" ;;
 esac
 
+# script runs under LC_ALL=C, so that its header and footer are English
+# whatever the locale of the caller.
+other_locale=""
+for name in es_ES.utf8 de_DE.utf8 fr_FR.utf8; do
+	if locale -a 2>/dev/null | grep -qx "${name}"; then
+		other_locale=${name}
+		break
+	fi
+done
+if [ -n "${other_locale}" ]; then
+	new_step
+	export SLACK_UPDATE_SCRIPT=/usr/bin/script
+	export LC_ALL=${other_locale}
+	program install-new stdout $'Another instance of slackpkg is running\n'
+	run_root --step install-new "${FIXTURE}/step.log" </dev/null
+	unset LC_ALL
+	assert_equal "under ${other_locale}: the last line of slackpkg is judged" failed "${OUT}"
+	assert_contains "under ${other_locale}: the header of script is English" "Script started" \
+		"$(head -n 1 "${FIXTURE}/step.log")"
+	assert_contains "under ${other_locale}: the footer of script is English" "[COMMAND_EXIT_CODE=" \
+		"$(tail -n 1 "${FIXTURE}/step.log")"
+else
+	pass "no other locale is installed to run script under"
+fi
+unset SLACK_UPDATE_SCRIPT
+
+# A log with the header of script but no footer (script was killed): its
+# last line is slackpkg's and is kept.
+new_step
+cat >"${FIXTURE}/header-script.sh" <<'EOF'
+#!/bin/bash
+log=${!#}
+printf 'Script started on 2026-11-14 [COMMAND="x"]\n' >"${log}"
+bash -c "$4" >>"${log}" 2>&1
+EOF
+chmod 755 "${FIXTURE}/header-script.sh"
+export SLACK_UPDATE_SCRIPT="${FIXTURE}/header-script.sh"
+program install-new stdout $'Another instance of slackpkg is running\n'
+run_root --step install-new "${FIXTURE}/step.log" </dev/null
+unset SLACK_UPDATE_SCRIPT
+assert_equal "no footer: the last line of slackpkg is kept" failed "${OUT}"
+
 finish
