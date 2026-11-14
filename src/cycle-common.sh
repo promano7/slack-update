@@ -396,9 +396,12 @@ cycle_lock_held() {
 # message when another process holds it, or when the directory or the file
 # could be written by anyone but the effective user.
 #
-# Descriptor 7 stays open for the rest of the run, and so does the lock. Every
-# child process inherits the descriptor, so the lock outlives the root phase
-# itself for as long as any child still runs.
+# Descriptor 7 stays open for the rest of the run, and so does the lock. The
+# root phase closes it for the long-running children it starts (script with
+# slackpkg, update-grub, less), so that a daemon started by a package script
+# cannot keep the run lock after the run; slackpkg's own lock in /var/lock
+# still keeps two slackpkg runs apart. The short helpers (cp, find, sed ...)
+# inherit it and end before the root phase.
 cycle_lock_take() {
 	local dir=${CY_STATE_DIR} file=${CY_STATE_DIR}/run.lock
 	if [ ! -e "${dir}" ]; then

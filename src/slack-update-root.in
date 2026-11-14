@@ -104,8 +104,9 @@ root_slackpkg() {
 		printf -v command 'trap %q INT TERM HUP; %s; exit $?' "${marker}" "${command}"
 	fi
 	# script itself runs under LC_ALL=C too, so that its header and footer
-	# are the English ones root_log_text knows.
-	LC_ALL=C "${CY_SCRIPT}" -q -e -c "${command}" "${log}"
+	# are the English ones root_log_text knows. It does not get descriptor 7,
+	# so that a daemon a package script starts cannot keep the run lock.
+	LC_ALL=C "${CY_SCRIPT}" -q -e -c "${command}" "${log}" 7>&-
 	SP_EXIT=$?
 }
 
@@ -494,7 +495,8 @@ root_kernel_check() {
 		printf '%s\n' "${points}" | sed 's/^[gx]\t//'
 		return 0
 	fi
-	"${CY_UPDATE_GRUB}" >&2
+	# Without descriptor 7: no child of update-grub keeps the run lock.
+	"${CY_UPDATE_GRUB}" >&2 7>&-
 	grc=$?
 	rest=$(root_kernel_points <<<"${targets}")
 	if [ "${grc}" -ne 0 ]; then
@@ -963,7 +965,7 @@ root_step_changelog() {
 	root_changelog_new "${file}"
 	if [ -s "${file}" ]; then
 		if [ -t 1 ]; then
-			LESSSECURE=1 /usr/bin/less -- "${file}"
+			LESSSECURE=1 /usr/bin/less -- "${file}" 7>&-
 		else
 			cat -- "${file}"
 		fi

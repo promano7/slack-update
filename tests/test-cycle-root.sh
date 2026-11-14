@@ -600,6 +600,30 @@ run_with $'y\n'
 assert_equal "the run after it checks the kernel again: ok, no restart" "0 completed ok 0" \
 	"${STATUS} $(state_get state) $(state_get result_kernel) $(state_get restart_needed)"
 
+# --- the run lock is not passed to the children ---
+# A daemon started by a package script (here a background sleep started by
+# the fake slackpkg, and one started by the fake update-grub) must not keep
+# the run lock after the root phase has ended.
+new_run
+program install-new run "sleep 30 >/dev/null 2>&1 </dev/null & echo \$! >'${FIXTURE}/daemon-slackpkg.pid'"
+program upgrade-all run "$(kernel_script 7.4.0 1)
+touch -d '2025-01-01 00:00:00' '${R}/boot/grub/grub.cfg'"
+export FAKE_UPDATE_GRUB_RUN="sleep 30 >/dev/null 2>&1 </dev/null & echo \$! >'${FIXTURE}/daemon-grub.pid'
+touch '${R}/boot/grub/grub.cfg'"
+run_with $'y\ny\n'
+unset FAKE_UPDATE_GRUB_RUN
+assert_equal "the daemons were started" yes \
+	"$([ -s "${FIXTURE}/daemon-slackpkg.pid" ] && [ -s "${FIXTURE}/daemon-grub.pid" ] && echo yes)"
+assert_equal "the run with the daemons ended" "fixed" "$(state_get result_kernel)"
+run_root --lock-test held
+assert_equal "after the run a daemon started by a step does not hold the run lock" free "${OUT}"
+for name in slackpkg grub; do
+	pid=$(cat "${FIXTURE}/daemon-${name}.pid" 2>/dev/null)
+	assert_equal "the daemon started by ${name} has no descriptor of run.lock" no \
+		"$([ -n "${pid}" ] && [ "$(readlink "/proc/${pid}/fd/7" 2>/dev/null)" = "${R}/var/lib/slack-update/run.lock" ] && echo yes || echo no)"
+	[ -n "${pid}" ] && kill "${pid}" 2>/dev/null
+done
+
 # --- pruning ---
 new_run
 for i in $(seq -w 1 50); do
