@@ -207,6 +207,7 @@ outside source. Each names the milestone of the roadmap that will check it.
   turned off per user in Cinnamon's startup applications settings. The design
   expects a copy in `~/.config/autostart` that turns it off; fact 69 shows only
   what the settings do with a file that is already per user. Installing the
-  system-wide entry needs root, so this is checked on a clone. (Milestone 3)
+  system-wide entry needs root, so this is checked with a snapshot taken.
+  (Milestone 3)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)

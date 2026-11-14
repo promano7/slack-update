@@ -100,3 +100,99 @@ make clean
 Create `tests/test-<area>.sh`. Source `tests/lib.sh`, use `assert_equal` and
 `assert_contains`, and end the file with `finish`. `make check` picks the file
 up by its name.
+
+## Tests that need root
+
+`make check` never needs root. A test that needs root runs in a separate root
+directory whenever it can: slackpkg honours `ROOT` and a `file://` mirror
+(facts 24 and 25b), and `prototype/make-slackpkg-fixture.sh` builds such a
+mirror. Note that slackpkg's lock in `/var/lock` is shared with the real system
+even then (fact 25d).
+
+A test that needs the real system as root, such as a `clean-system` guard test
+or removing a library, runs on the test machine only after a snapshot of the
+virtual machine. The test machine is a VirtualBox guest with the Guest
+Additions installed. Commands typed on the host are marked **host**; the others
+run inside the guest. `VM` stands for the name of the machine in VirtualBox.
+
+### Once: a shared folder for the repository
+
+The repository has no remote. A restore would lose every commit made after the
+snapshot, so the commits are copied to the host first, through a shared folder.
+
+1. **host**: in the machine's settings, under "Shared Folders", add a host
+   directory with the name `slack-update-out`, with "Auto-mount" on and
+   "Read-only" off. From the command line:
+
+   ```sh
+   VBoxManage sharedfolder add VM --name slack-update-out \
+       --hostpath /path/on/host --automount
+   ```
+
+2. As root, add your user to the `vboxsf` group, then log out and in again:
+
+   ```sh
+   usermod -a -G vboxsf USER
+   ```
+
+3. Check that the folder is mounted and writable:
+
+   ```sh
+   ls -ld /media/sf_slack-update-out
+   touch /media/sf_slack-update-out/test && rm /media/sf_slack-update-out/test
+   ```
+
+### Before the test
+
+1. Commit everything: `git status` shows a clean tree.
+2. **host**: take a snapshot. The machine may keep running. From the menu:
+   Machine, Take Snapshot. From the command line:
+
+   ```sh
+   VBoxManage snapshot VM take before-TOPIC-YYYY-MM-DD
+   ```
+
+### During the test
+
+Commands that need root are started in a terminal of the session and the
+author types the password; no passwordless sudo is set up for these tests.
+
+After each commit, and before each command that could leave the machine
+unable to boot, copy the repository out:
+
+```sh
+git bundle create /media/sf_slack-update-out/slack-update.bundle --all
+```
+
+### After the test
+
+If the system is fine and the test needs no undoing, keep working and delete
+the snapshot later, because each snapshot keeps a differencing disk image:
+
+```sh
+VBoxManage snapshot VM delete before-TOPIC-YYYY-MM-DD   # host
+```
+
+To undo the test:
+
+1. Copy the repository out as above, if the machine still runs.
+2. **host**: power the machine off and restore the snapshot. From the menu:
+   select the snapshot and choose Restore. From the command line:
+
+   ```sh
+   VBoxManage controlvm VM poweroff
+   VBoxManage snapshot VM restore before-TOPIC-YYYY-MM-DD
+   VBoxManage startvm VM
+   ```
+
+3. In the restored machine, bring back the commits made after the snapshot:
+
+   ```sh
+   git fetch /media/sf_slack-update-out/slack-update.bundle main
+   git merge --ff-only FETCH_HEAD
+   ```
+
+A restore also brings back everything else as it was at the snapshot: the
+installed packages, `~/.local/state/slack-update/` and the snapshots of the
+breakage journal. Record the results of the test in the repository before the
+restore.

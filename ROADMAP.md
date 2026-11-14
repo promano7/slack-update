@@ -12,8 +12,8 @@ is written for a reader who administers a Slackware system.
 parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 is next; its first tasks are the clone procedure in `BUILD.md` and
-its decisions. Milestones 3 to 8 are not started; a few measurements for them
+Milestone 3 is next; its first tasks are the snapshot procedure in `BUILD.md`
+and its decisions. Milestones 3 to 8 are not started; a few measurements for them
 were made early and are already ticked.
 
 ## How to read this file
@@ -63,8 +63,11 @@ Terms used by the rules:
   `.new` file. What the user chooses in slackpkg's own prompts is the user's
   action.
 - The breakage check never runs as root.
-- Tests that need root run only on a clone of the test machine or in a separate
-  root directory, never on the test machine itself.
+- Tests that need root run in a separate root directory whenever they can. A
+  test that needs the real system as root runs on the test machine only after a
+  VirtualBox snapshot has been taken, as `BUILD.md` describes. Real cycles with
+  real updates run on the test machine once the guards they rely on have passed
+  those tests.
 - Required dependencies, at build time and at run time, are stock Slackware
   packages. Other tools (sbopkg, flatpak) are used only when they are installed.
 - A published version contains only milestones that have met their exit
@@ -154,12 +157,12 @@ This part does not wait for part 1c.
 - [ ] For each upgrade, record whether anything stopped working, and whether the
       check reported it. A breakage that the check missed adds a check for that
       kind of breakage (see the decision log, D5).
-- [ ] On a clone, remove a library that a third-party program needs, and confirm
-      that the command reports that program and that library
+- [ ] With a snapshot taken, remove a library that a third-party program needs,
+      and confirm that the command reports that program and that library
 
 Exit criteria: on the test machine every finding of the command is either a real
 breakage or explained in the breakage journal; a check that cannot finish exits
-2, shown by a test; the removed library on the clone was reported; five real
+2, shown by a test; the removed library was reported; five real
 upgrades are recorded in the breakage journal.
 
 ## Milestone 2 - Update check and notification
@@ -204,7 +207,8 @@ after logout, also while a check runs, gets a running `watch`.
 
 All met on 2026-11-13 and 2026-11-14 with the per-user entry in
 `~/.config/autostart/` (facts 59 to 69). Turning off the system-wide entry of
-`make install` needs root to set up and is checked on a clone in Milestone 3.
+`make install` needs root to set up and is checked in Milestone 3, with a
+snapshot taken.
 
 ## Milestone 3 - slackpkg cycle in a terminal
 
@@ -212,14 +216,15 @@ Goal: run `slackpkg update`, `install-new`, `upgrade-all` and `clean-system` in
 order, in a terminal, with guards. slackpkg keeps its own dialogs. This is the
 first milestone that runs as root.
 
-- [ ] Author: write down the clone and restore procedure in `BUILD.md`
+- [ ] Author: write down the snapshot and restore procedure in `BUILD.md`
 - [ ] Settle D12 to D16, D18, D19, D26 and D27
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
 - [ ] Build the test seam: every external command resolved through one table,
       and a test mode that a root run never takes from its environment. Cycle
-      tests run as root only in a separate root directory or on a clone.
+      tests run as root only in a separate root directory, or on the test
+      machine with a snapshot taken.
 - [x] Test whether slackpkg can run against a local mirror of dummy packages in
       a separate root (it can; see `prototype/make-slackpkg-fixture.sh`)
 - [ ] Turn that fixture into the cycle tests: more packages, a `.new` file, a
@@ -270,10 +275,10 @@ Exit criteria: each guard gets its own criterion; the full list is written when
 the decisions above are settled. It includes at least these. Ten runs, recorded
 in run journals, that together include a kernel upgrade, a `.new` prompt, a
 slackpkg self-upgrade, a failed step and a cancelled run, each ending in the
-expected state. On a clone, the `clean-system` guard refused a run with a tagged
-candidate, and allowed a run whose only candidate was former stock. On a clone
-or in a separate root, the gate refused a configuration that is not in the
-table.
+expected state. On the test machine, with a snapshot taken, the `clean-system`
+guard refused a run with a tagged candidate, and allowed a run whose only
+candidate was former stock. In a separate root, or with a snapshot taken, the
+gate refused a configuration that is not in the table.
 
 ## Milestone 4 - Tray icon
 
@@ -344,7 +349,7 @@ exact command that rebuilds it.
 - [ ] Add an offer to run the rebuild only if the breakage journal shows
       repeated breakage
 
-Exit criteria: one real breakage, or one made on a clone as in Milestone 1c,
+Exit criteria: one real breakage, or one made as in Milestone 1c,
 listed with a command that repaired it when the user ran it.
 
 ## Milestone 8 - Cinnamon SlackBuilds (csb)
@@ -464,3 +469,4 @@ settled decision moves to the decision log.
 | 2026-11-12 | D8: an XDG autostart entry, installed for every user and turned off per user, starts `slack-update watch`, a loop that wakes every 5 minutes, 2 minutes after login. A check is due 6 hours after the last one; after a failure the wait grows 15 min, 30 min, 1 h, 2 h, 4 h, then 6 h. A notification is sent when updates become available, and when the check has been failing for 24 hours; never twice for the same state. Full rules in `docs/design/milestone-2-update-check.md`. |
 | 2026-11-12 | D8, refined during the build after the final review: the "check failing" notification also needs 3 failed checks in a row, so a failure before a shutdown and a short outage at the next login do not notify; `watch` never starts a check less than 15 minutes after its last one; a new `watch` waits up to 450 s for the lock of the previous session's `watch`; slackpkg is run as `/usr/sbin/slackpkg`; `check.log` gets a sixth field with the notification result. |
 | 2026-11-12 | D9, the rest: the status file `status` and the log `check.log` (last 1000 lines) live next to the baseline. `status` is `key=value` lines with a format number, written to a temporary file and renamed, and never sourced. |
+| 2026-11-14 | Root tests no longer need a clone. A test runs in a separate root when it can; a test that needs the real system as root runs on the test machine after a VirtualBox snapshot, and the repository is copied out of the machine before a restore (procedure in `BUILD.md`). Real cycles run on the test machine once their guards have passed. No passwordless sudo: the author types the password in a terminal, which also exercises the password prompt of D12. |
