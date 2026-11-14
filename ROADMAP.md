@@ -265,8 +265,9 @@ first milestone that runs as root.
       step X" as D27 defines
 - [ ] Make `check` and `watch` skip their check while a run holds the lock,
       and check again after a run has ended (D27)
-- [ ] Refuse the cycle when the installed release and the mirror target disagree
-      or have changed since the last run
+- [ ] Refuse the cycle when the installed release and the mirror target
+      disagree, and ask for confirmation when they have changed since the last
+      completed run (D16)
 - [ ] Run the breakage check from Milestone 1 before and after the upgrade, as
       the invoking user, and report only the difference
 - [ ] Write a run journal for each run: step, command, exit code, duration,
@@ -476,3 +477,4 @@ settled decision moves to the decision log.
 | 2026-11-14 | D19: the slackpkg variant is read from the files in `/usr/libexec/slackpkg/functions.d/`: only the stock files is `plain`, `slackpkgplus.sh` is slackpkg+, anything else is unknown. slackpkg+ and unknown variants block the root cycle as untested; the unprivileged check is unchanged. |
 | 2026-11-14 | D26: a package is former stock only when it has no tag, its name is not in the stock list, and the local ChangeLog has a `Removed.` line for exactly that name, version, architecture and build. Without the record it is third-party: the guard skips `clean-system` and tells the user how to blacklist or remove it. |
 | 2026-11-14 | D27: the root phase holds `/var/lib/slack-update/run.lock` and writes `/var/lib/slack-update/run-state`; run journals go to `/var/log/slack-update/` (last 50 kept). `check` and `watch` skip their check while the lock is held, and check again after a run has ended. The run ends with `slack-update check` as the user. A step that prints "Another instance of slackpkg is running" has failed. Details in `docs/design/milestone-3-slackpkg-cycle.md`. |
+| 2026-11-14 | D16 and D18 amended after the builder check of the Milestone 3 design. D16: a release that differs from the last completed run, while installed and mirror releases agree, is a warning with confirmation, not a block; only a completed run stores the releases, read at its end. D18: Cancel or Esc in slackpkg's dialog, with no slackpkg error and no package change, ends the run as cancelled, not failed. |

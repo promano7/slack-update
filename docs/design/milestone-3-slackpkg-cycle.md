@@ -2,12 +2,9 @@
 
 This document is the design of Milestone 3 of the [roadmap](../../ROADMAP.md):
 running `slackpkg update`, `install-new`, `upgrade-all` and `clean-system` in
-order, in a terminal, with guards. It is written while decisions D12 to D16,
-D18, D19, D26 and D27 are settled, and is completed before the first task that
-builds on them. Where it and the roadmap differ, the roadmap is right.
-
-Status: every decision of this milestone (D12 to D16, D18, D19, D26, D27) is
-settled. The goals, the exit criteria and the tests are written next.
+order, in a terminal, with guards. It records decisions D12 to D16, D18, D19,
+D26 and D27, all settled on 2026-11-14. Where it and the roadmap differ, the
+roadmap is right.
 
 ## Intent
 
@@ -17,6 +14,47 @@ adds what slackpkg does not do: checks before it starts, a guard on
 `clean-system`, a kernel and bootloader check, the breakage check before and
 after, and a summary of what happened. A result the tool does not positively
 recognise is a failure.
+
+## Goals
+
+- `slack-update upgrade`: one command that runs the stock cycle `update`,
+  `install-new`, `upgrade-all`, `clean-system`, with the checks, guards and
+  summary below.
+- `slack-update attach`: attach again to a run whose terminal was closed.
+- The run works the same from a terminal in the desktop and from a plain
+  console with no X.
+- Every guard fails closed, and every guard has a test or an exit criterion
+  that shows it refusing.
+- A root-owned record of each run, readable by every user, that the tray of
+  Milestone 4 can read without running shell code.
+
+## Non-goals
+
+- Flatpak, SBo and csb (Milestones 5 to 8).
+- The tray icon and the choice of a terminal emulator (Milestone 4, D11 and
+  D17).
+- lilo, elilo, slackpkg+ and Slackware 16.0. They are blocked as untested here;
+  16.0 is tested before publication.
+- Resolving `.new` files, editing the blacklist, removing a stale slackpkg
+  lock, or choosing packages. These stay with slackpkg's own prompts and with
+  the user.
+- Predicting breakage before the upgrade (D6).
+- A configuration file. Nothing in this milestone needs one: the bootloader is
+  detected (D14) and the choices are command-line options. The root phase is
+  written so that a future configuration is parsed as `key=value` and never
+  sourced.
+
+## Anti-goals
+
+The milestone fails, even if every step works, if:
+
+- the tool reports a step as done, or a run as completed, that it did not
+  confirm (D18);
+- `clean-system` removes a package that is not former stock;
+- the root phase reads, runs or writes a file that a normal user can write, or
+  writes anything in a user's home;
+- a closed terminal leaves the upgrade half done with no record of the step;
+- the tool asks for the password and only then says it cannot run.
 
 ## Privilege (D12)
 
@@ -69,7 +107,8 @@ Each check has a level:
 | Another run of slack-update is in progress | block | The tool's own lock (D27). |
 | A slackpkg lock exists in `/var/lock`, whether its process runs or not | block | slackpkg would do nothing and exit 0 (facts 9 and 10). |
 | No mirror is selected, or more than one | block | Fact 8b. |
-| The release of the mirror differs from the installed release, or has changed since the last run | block | A roadmap task of this milestone; how the release is read is D16. |
+| The release of the mirror differs from the installed release | block | How the release is read is D16. |
+| Both releases agree but differ from those of the last completed run | warn | The old and new releases are shown (D16, amended). |
 | `slackpkg.conf` is outdated | block | Fact 5. |
 | `BATCH=on`, or `DEFAULT_ANSWER=y` | block | slackpkg would answer its own prompts, and those prompts are the user's confirmation. |
 | Less than 5 GB free in slackpkg's `TEMP` directory or in `/` | block | A large upgrade downloads and installs thousands of packages; upgrade 1 replaced 1854. |
@@ -160,9 +199,16 @@ these fields are read.
 `/etc/slackpkg/mirrors` by slackpkg's own rule (fact 61):
 `slackware64-current/` gives `current`, `slackware64-16.0/` gives `16.0`.
 
-The run is blocked when the two differ. The release of each run is stored,
-and a run whose installed or mirror release differs from the stored one is
-blocked too.
+The run is blocked when the two differ, and the message says what the user can
+do: change the mirror, or run that upgrade by hand with slackpkg.
+
+When the two agree but differ from the releases stored by the last completed
+run, for example after the user changed the mirror on purpose, the tool warns,
+shows the old and the new releases, and asks for confirmation. Only a run that
+ends completed or completed with warnings stores the releases, and it reads
+them at the end of the run, so a change made by an `aaa_base` upgrade during
+the run is seen by the next run. (Amended on 2026-11-14 after the builder
+check: the first version blocked on any change and had no way past it.)
 
 Whether a 16.0 release has `VERSION_CODENAME=stable` is not verified; 15.0
 had it. It is checked by the 16.0 test before publication.
@@ -182,7 +228,15 @@ step is confirmed by a separate check.
 | Step | Done | Nothing to do | Declined by the user | Failed |
 | --- | --- | --- | --- | --- |
 | `update` | Afterwards, `slackpkg check-updates` prints exactly the line of fact 1: the local copy matches the mirror. | - | Counted as failed: the lists are not up to date. | Anything else. |
-| `install-new`, `upgrade-all`, `clean-system` | Exit 0 and the package database changed. | Exit 20. | Exit 0 and the package database did not change. | Exit 1, or any other code. |
+| `install-new`, `upgrade-all`, `clean-system` | Exit 0 and the package database changed. | Exit 20. | Exit 0 and the package database did not change. | Exit 1 not caused by Cancel (below), or any other code. |
+
+**Cancel or Esc in slackpkg's dialog** prints "DIALOG ERROR" and exits 1
+(fact 17). When the output has that line, has no block of errors from
+slackpkg's `error.log`, and the package database did not change, the run ends
+as cancelled at that step, not failed. With tmux the terminal is never lost
+(D15), so that line comes from the user's Cancel. To skip one step and go on,
+the user confirms the dialog with nothing selected; the summary and the README
+say so. (Amended on 2026-11-14 after the builder check.)
 
 **Exit 50 from `upgrade-all`**: slackpkg upgraded itself. The pre-flight checks
 run again, because a new slackpkg may bring a `slackpkg.conf.new`, and
@@ -287,6 +341,202 @@ It is system-wide because every user of the machine has a `watch`.
 `slack-update check`, so `status` is current at once. The `watch` of any other
 user sees an end time in `run-state` newer than its own last check and runs a
 check at its next wake.
+
+## Command line
+
+```
+slack-update upgrade [--sudo] [--no-clean-system]
+slack-update attach
+```
+
+`upgrade` starts a run. If the terminal is not already inside a tmux session of
+this tool, it creates one and attaches to it (D15). `attach` attaches to the
+running session; with no run in progress it says so and exits 3.
+
+Exit codes of `upgrade`, in line with the other commands:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Completed |
+| 1 | Completed with warnings |
+| 2 | Failed or cancelled at a step |
+| 3 | Refused before anything ran: a block of the pre-flight, the gate, or a run already in progress |
+| 64 | Wrong command line |
+
+## Flow of a run
+
+1. **Front end, as the user.** Refuse if run as root (D13). Test the run lock
+   (D27). Run every pre-flight check that needs no root, so that a block is
+   reported before the password is asked for. Ask about warnings. Run
+   `slack-update broken --tsv` and keep its result. Findings that already
+   exist are shown as information. If the check cannot finish (exit 2) the
+   tool warns that the difference after the upgrade cannot be computed, and
+   asks whether to continue. (The builder's call, recorded here.)
+2. **Root phase**, started once with `su` or `sudo` (D12) by absolute path,
+   inside the tmux session. Take the run lock. Run the whole pre-flight again:
+   the root phase trusts nothing the front end found. Write `run-state`
+   ("in progress"). Create the run directory and copy into it the package list
+   and `/etc/slackpkg/{blacklist,mirrors,slackpkg.conf}`.
+3. `update`, confirmed by `check-updates` (D18). Show the new ChangeLog
+   entries: the lines above the old first line of the copy taken before. Ask
+   whether to continue; "no" ends the run as cancelled before any package
+   changed.
+4. `install-new`, then `upgrade-all` (with the exit 50 rule), each judged by
+   D18. After `upgrade-all`, compare the slackpkg configuration files with the
+   copies and report every blacklist line that is gone.
+5. `clean-system` unless `--no-clean-system`: list the candidates without
+   acting (fact 18b), run the step only if every candidate is former stock
+   (D26), otherwise skip it and say why.
+6. Kernel and bootloader check (D14), also when a step before failed.
+7. Write `run-state` with the result, write the journal, release the lock, and
+   return to the front end.
+8. **Front end, as the user.** Run `slack-update broken --tsv` again and report
+   only the findings that are new since step 1. A new finding makes the run
+   "completed with warnings" and the exit code at least 1. `run-state` keeps
+   the root phase's result only; the breakage result stays in the user's
+   `broken-last`, where the tray can read it. (The builder's call, recorded
+   here.) Run `slack-update check`
+   (D27). Print the summary: each step done, nothing to do, declined, skipped
+   (with the reason) or failed; leftover `.new` files; a restart needed; the
+   next action; the path of the run journal.
+
+## Files
+
+| Path | Owner | Content |
+| --- | --- | --- |
+| `/usr/bin/slack-update` | root | The command, as today. |
+| `/usr/libexec/slack-update/slack-update-root` | root | The root phase. |
+| `/var/lib/slack-update/run.lock` | root, 0644 | The run lock (D27). |
+| `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run (D27). |
+| `/var/log/slack-update/run-<date>/` | root, 0755 | One directory per run: `journal` (step, command, exit code, duration, packages changed), `packages-before`, and the copies of the slackpkg configuration files. The last 50 are kept. |
+
+The support table of the gate is part of the root phase, not a separate file,
+so it cannot be changed without replacing the program.
+
+## Test seam
+
+- Every external command the cycle runs (`slackpkg`, `su`, `sudo`, `tmux`,
+  `flock`, `update-grub`, `df`, `uname`) is resolved through one table, and
+  every system path (`/etc`, `/var/lib/pkgtools`, `/var/lib/slackpkg`,
+  `/var/lib/slack-update`, `/var/log/slack-update`, `/boot`, `/lib/modules`)
+  is prefixed by one root variable.
+- The table and the root variable can be overridden only in test mode. Test
+  mode is ignored, and the run is refused, when the effective user is root and
+  the request came from the environment. So a test cannot point a real root
+  run at a fake `slackpkg`, and a stray variable in root's environment cannot
+  either.
+- `make check` runs the cycle as a normal user, with the fake `slackpkg` of
+  Milestone 2 extended to `update`, `install-new`, `upgrade-all` and
+  `clean-system`, and with a fake package database in a test directory. No
+  test in `make check` needs root.
+- A second target, `make check-root`, runs the real slackpkg against the
+  fixture mirror of `prototype/make-slackpkg-fixture.sh` in a separate root.
+  It needs root, because `installpkg` does, and is run by the author by hand.
+  It does not use the installed root phase. It builds a test copy of the root
+  phase whose test root and command table are fixed when the copy is built,
+  in a directory that `make check-root` creates as root, together with the
+  separate root and the fixture. Every file that copy reads is then owned by
+  root. `update-grub` is faked in that table, because the real one always
+  writes `/boot/grub/grub.cfg` (fact 41). The test copy is never installed.
+  (The builder's call, recorded here.)
+
+## Tests
+
+In `make check`, with fakes:
+
+- each block of D13 blocks, each warning asks, and the run-as-root check comes
+  first;
+- the gate refuses each unknown value: release, mirror release, bootloader,
+  slackpkg variant;
+- the run lock: a second run is refused with exit 3 before any password;
+  `check` and `watch` skip while it is held and check after a newer end time;
+- every row of the D18 table, exit 50 once and twice, "Another instance",
+  Ctrl+C;
+- the `clean-system` guard: a tagged candidate, an untagged candidate with no
+  ChangeLog record, a record with another build number, and a former stock
+  candidate;
+- a lost blacklist line is reported;
+- the kernel rule: a change in a package shipping `/boot/vmlinuz*` is a kernel
+  change, one in `kernel-headers` is not; each point of the GRUB check failing
+  alone;
+- `run-state` and the journal after each kind of end; "in progress" with no
+  lock held gives the warning of D13;
+- the breakage difference: a finding present before is not reported as new;
+- the root phase refuses test mode from the environment when run as root.
+
+In `make check-root`, in a separate root with the real slackpkg: a whole
+cycle with a new package, an upgrade, a `.new` file, a fake kernel package, a
+slackpkg self-upgrade (exit 50), a tagged package and a former stock package.
+
+## Exit criteria
+
+Each item is recorded in `docs/verified-facts.md` or in a run journal.
+
+**Guards, shown refusing:**
+
+1. Run as root: refused with exit 3 before anything else.
+2. Gate: in a separate root, each of an unknown release, a mirror of another
+   release, a lilo configuration and a `slackpkg+` file was refused, by the
+   front end and by the root phase started directly.
+3. Run lock: a second `upgrade` during a run was refused without asking for a
+   password; `watch` ran no check while the run held the lock and checked
+   after it ended.
+4. `clean-system` guard, on the test machine with a snapshot taken: with a
+   dummy package carrying an untested tag installed, the step was skipped and
+   the package and the blacklist line were named; with a dummy untagged
+   package matching a `Removed.` record as the only candidate, the step ran.
+5. Lost blacklist line: in a separate root, a `.new` blacklist without one line
+   was accepted at the prompt and the line was reported.
+6. Kernel: in a separate root, a fake kernel package with a stale `grub.cfg`
+   made the tool offer `update-grub`; with a current `grub.cfg` it offered
+   nothing.
+7. Closed terminal: during a real run the terminal window was closed; the run
+   went on, `attach` from another terminal showed it waiting at a prompt, and
+   it ended in the expected state. The same run from a plain console worked.
+8. Interrupted run: a run whose root phase was killed left `run-state` "in
+   progress"; the next run warned with the step.
+9. Test mode: the root phase run as root with test variables in its
+   environment refused to run.
+
+**Real runs:** ten runs on the test machine, each recorded in its run journal
+and each ending in the expected state. Together they include a kernel upgrade
+(which also checks whether the kernel package ran `update-grub` by itself), a
+`.new` prompt, a failed step and a cancelled run. A slackpkg self-upgrade is
+included if one is published during the milestone; otherwise exit 50 is shown
+by `make check-root`. Right after each run, `status` showed the state of a
+check made at the end of the run.
+
+**Other points carried into this milestone:**
+
+- `su` with the root password typed by the author, and `--sudo` with the
+  author's password, each started one root phase (the first item of "Not yet
+  verified").
+- After the ten runs, no file owned by root was found in the author's home.
+- The system-wide autostart entry of `make install`, turned off in Cinnamon's
+  startup applications settings, started no `watch` at the next login (carried
+  from Milestone 2), with a snapshot taken.
+- Replacing the installed program during a run did not change the run.
+
+## Documentation
+
+- `README.md`: the two commands, the options, what the tool runs as root and
+  every confirmation it asks for, the exit codes, the files, and what the
+  summary means.
+- `BUILD.md`: `make check-root`, the libexec directory and the new install
+  variables.
+
+## Left to the builder
+
+- The tmux session name, and how `upgrade` notices that it is already inside
+  it.
+- The exact wording of the messages and of the summary.
+- How the script is protected against being replaced while it runs (for
+  example by reading the whole program into functions before running
+  `main`).
+- The format of the journal, as long as it is plain text, readable by every
+  user and never sourced.
+- Which pre-flight checks the front end can run without root; every one of
+  them also runs in the root phase.
 
 ## Left out of this milestone
 
