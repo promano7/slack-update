@@ -115,32 +115,32 @@ virtual machine. The test machine is a VirtualBox guest with the Guest
 Additions installed. Commands typed on the host are marked **host**; the others
 run inside the guest. `VM` stands for the name of the machine in VirtualBox.
 
-### Once: a shared folder for the repository
+### Once: a place outside the machine for the repository
 
 The repository has no remote. A restore would lose every commit made after the
-snapshot, so the commits are copied to the host first, through a shared folder.
+snapshot, so the commits are first copied to a directory whose content does not
+live on the machine's disk. `OUT` stands for that directory. Either of these
+can be used:
 
-1. **host**: in the machine's settings, under "Shared Folders", add a host
-   directory with the name `slack-update-out`, with "Auto-mount" on and
-   "Read-only" off. From the command line:
+- A network or cloud drive mounted in the guest, whose files are kept by the
+  server. Nothing needs to be set up on the host. Two cautions: the drive
+  uploads in the background, so before a command that could leave the machine
+  unable to boot, wait until its client shows no pending upload; and a restore
+  also brings back the client's local cache as it was, so take the snapshot
+  when no upload is pending.
+- A VirtualBox shared folder. **host**: in the machine's settings, under
+  "Shared Folders", add a host directory named `slack-update-out`, with
+  "Auto-mount" on and "Read-only" off (or `VBoxManage sharedfolder add VM
+  --name slack-update-out --hostpath /path/on/host --automount`). Then, as
+  root, add your user to the `vboxsf` group with `usermod -a -G vboxsf USER`
+  and log in again. `OUT` is `/media/sf_slack-update-out`.
 
-   ```sh
-   VBoxManage sharedfolder add VM --name slack-update-out \
-       --hostpath /path/on/host --automount
-   ```
+Check that `OUT` is writable and that a bundle written there reads back:
 
-2. As root, add your user to the `vboxsf` group, then log out and in again:
-
-   ```sh
-   usermod -a -G vboxsf USER
-   ```
-
-3. Check that the folder is mounted and writable:
-
-   ```sh
-   ls -ld /media/sf_slack-update-out
-   touch /media/sf_slack-update-out/test && rm /media/sf_slack-update-out/test
-   ```
+```sh
+git bundle create OUT/slack-update.bundle --all
+git bundle verify OUT/slack-update.bundle
+```
 
 ### Before the test
 
@@ -161,7 +161,7 @@ After each commit, and before each command that could leave the machine
 unable to boot, copy the repository out:
 
 ```sh
-git bundle create /media/sf_slack-update-out/slack-update.bundle --all
+git bundle create OUT/slack-update.bundle --all
 ```
 
 ### After the test
@@ -188,7 +188,7 @@ To undo the test:
 3. In the restored machine, bring back the commits made after the snapshot:
 
    ```sh
-   git fetch /media/sf_slack-update-out/slack-update.bundle main
+   git fetch OUT/slack-update.bundle main
    git merge --ff-only FETCH_HEAD
    ```
 
