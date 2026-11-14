@@ -127,11 +127,15 @@ cannot point a real root run at a fake program. A test that needs root runs in a
 separate root directory whenever it can: slackpkg honours `ROOT` and a
 `file://` mirror (facts 24 and 25b). `make check-root` (`tests/check-root.sh`)
 builds such a mirror and runs the cycle there with the real slackpkg:
-`installpkg`, which slackpkg runs to install the packages, needs root. The test
-copy of the root phase is built with the separate root and the fake
-`update-grub` fixed in it (the real one always writes `/boot/grub/grub.cfg`),
-and is never installed. The cycle is driven in a private tmux server, so
-slackpkg's dialogs and the tool's questions get their answers.
+`installpkg`, which slackpkg runs to install the packages, needs root. It also
+checks that the normal build refuses to run as root, and that the root phase,
+started directly in the separate root, refuses each case of the gate: an
+unknown release, a mirror of another release, a lilo configuration and a
+`slackpkg+` file. The test copy of the root phase is built with the separate
+root and the fake `update-grub` fixed in it (the real one always writes
+`/boot/grub/grub.cfg`), and is never installed. The cycle is driven in a
+private tmux server, so slackpkg's dialogs and the tool's questions get their
+answers.
 
 Run `make` as your user first, then `sudo make check-root`: it builds nothing
 in the repository, and refuses when `build/` is missing or out of date. It also

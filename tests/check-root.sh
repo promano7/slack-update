@@ -10,6 +10,10 @@
 # duration so that a "slack-update watch" skips its checks: the slackpkg lock
 # in /var/lock is shared with the real system (fact 25d).
 #
+# Besides the two whole cycles it checks that the normal build refuses to run
+# as root (the front end) and refuses test mode as root (the root phase), and
+# that the test copy, started directly, refuses each case of the gate.
+#
 # Run by hand: "make" as your user, then "sudo make check-root".
 #
 # Copyright (C) 2026 promano7
@@ -809,6 +813,70 @@ cr_check_installed_refusal() {
 		'refusing to run as root with SLACK_UPDATE_' "${out}"
 }
 
+# cr_check_root_refusal - the normal build of the front end, run as root,
+# refuses with exit 3 before it looks at anything else: this test holds the
+# run lock, and the refusal must not be the one for a run in progress
+# (exit criterion 1). Standard input is empty, so that nothing could be
+# answered even if it went on.
+cr_check_root_refusal() {
+	local out status
+	out=$(/usr/bin/env -i PATH=/usr/sbin:/sbin:/usr/bin:/bin HOME=/root TERM=dumb \
+		"${CR_REPO}/build/slack-update" upgrade 2>&1 </dev/null)
+	status=$?
+	assert_equal "the front end run as root: exit 3" 3 "${status}"
+	assert_contains "the front end run as root: the reason" \
+		'must be run as a normal user, not as root' "${out}"
+	assert_equal "the front end run as root: refused before the run lock is looked at" \
+		0 "$(printf '%s\n' "${out}" | grep -c 'in progress')"
+}
+
+# cr_gate_refused NAME REASON - the test copy of the root phase, started
+# directly as root with "run" in the separate root as the caller changed it,
+# refuses with exit 3, names REASON and starts no run (exit criterion 2).
+# The run-state of the run before must still be there. timeout ends it if the
+# gate let it go on; standard input is empty, so it could answer nothing.
+cr_gate_refused() {
+	local name="gate, $1" out status
+	cr_copy_words
+	out=$(timeout "${CR_TIMEOUT}" "${CR_WORDS[@]}" TERM=dumb "${CR_COPY}" run \
+		"--accepted=${CR_ACCEPTED}" 2>&1 </dev/null)
+	status=$?
+	printf '%s\n' "${out}" >"${CR_DIR}/out/gate-${1// /-}"
+	assert_equal "${name}: the root phase exits 3" 3 "${status}"
+	assert_contains "${name}: the reason is printed" "$2" "${out}"
+	assert_contains "${name}: the run was not started" 'the run was not started' "${out}"
+	assert_equal "${name}: run-state is that of the run before" completed "$(cr_state state)"
+}
+
+# cr_check_gate - each case of the gate, one at a time, in the separate root
+# left by the second run; each change is undone before the next.
+cr_check_gate() {
+	local etc=${CR_SEP}/etc fd=${CR_SEP}/usr/libexec/slackpkg/functions.d made_fd=0
+	cp -p "${etc}/os-release" "${CR_DIR}/os-release.saved" &&
+		cp -p "${etc}/slackpkg/mirrors" "${CR_DIR}/mirrors.saved" || {
+		fail "gate: the files of the separate root are saved" "cp failed"
+		return
+	}
+
+	printf 'NAME=Slackware\nVERSION_ID=16.0\n' >"${etc}/os-release"
+	cr_gate_refused "an unknown release" "installed release is unknown"
+	cp -p "${CR_DIR}/os-release.saved" "${etc}/os-release"
+
+	printf 'file://%s/slackware64-15.0/\n' "${CR_DIR}/mirror" >"${etc}/slackpkg/mirrors"
+	cr_gate_refused "a mirror of another release" "mirror release is 15.0"
+	cp -p "${CR_DIR}/mirrors.saved" "${etc}/slackpkg/mirrors"
+
+	: >"${etc}/lilo.conf"
+	cr_gate_refused "a lilo configuration" "bootloader is several"
+	rm -f "${etc}/lilo.conf"
+
+	[ -d "${fd}" ] || { mkdir -p "${fd}" && made_fd=1; }
+	: >"${fd}/slackpkgplus.sh"
+	cr_gate_refused "a slackpkg+ file" "slackpkg variant is slackpkg+"
+	rm -f "${fd}/slackpkgplus.sh"
+	[ "${made_fd}" -eq 0 ] || rmdir "${fd}"
+}
+
 # cr_compare_snapshots - the real paths are as they were.
 cr_compare_snapshots() {
 	local diff paths
@@ -840,6 +908,7 @@ main() {
 	cr_snapshot "${CR_DIR}/snapshot/before"
 
 	cr_check_installed_refusal
+	cr_check_root_refusal
 
 	if ! cr_fixture; then
 		fail "the fixture is built" "see fixture.log in the log"
@@ -853,6 +922,7 @@ main() {
 		cr_run_first
 		if [ "${CR_CODE}" = 1 ]; then
 			cr_run_second
+			cr_check_gate
 		else
 			fail "run-2: the second run" "not started, because run-1 did not end as expected"
 		fi

@@ -278,6 +278,33 @@ assert_contains "two mirrors: the reason is printed" "slack-update: 2 usable mir
 assert_equal "two mirrors: su not called" "" "$(logged "${FAKE_SU_LOG}")"
 assert_equal "two mirrors: no tmux session" 0 "$(count new-session "$(logged "${FAKE_TMUX_LOG}")")"
 
+# The gate, one refusal at a time, before the password (exit criterion 2).
+# gate_refused NAME REASON - upgrade in the fixture as changed by the caller
+# is refused with exit 3, names REASON, calls no su and starts no session.
+gate_refused() {
+	run_with "${ANSWERS_OK}" upgrade
+	assert_equal "gate, $1: exit 3" 3 "${STATUS}"
+	assert_contains "gate, $1: the reason is printed" "$2" "${ERR}"
+	assert_equal "gate, $1: su not called" "" "$(logged "${FAKE_SU_LOG}")"
+	assert_equal "gate, $1: no tmux session" 0 "$(count new-session "$(logged "${FAKE_TMUX_LOG}")")"
+}
+
+new_upgrade
+printf 'VERSION_ID=16.0\n' >"${R}/etc/os-release"
+gate_refused "an unknown release" "installed release is unknown"
+
+new_upgrade
+printf 'https://mirrors.slackware.com/slackware/slackware64-15.0/\n' >"${R}/etc/slackpkg/mirrors"
+gate_refused "a mirror of another release" "mirror release is 15.0"
+
+new_upgrade
+: >"${R}/etc/lilo.conf"
+gate_refused "a lilo configuration" "bootloader is several"
+
+new_upgrade
+: >"${R}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+gate_refused "a slackpkg+ file" "slackpkg variant is slackpkg+"
+
 new_upgrade
 hold_lock
 run_with "${ANSWERS_OK}" upgrade
