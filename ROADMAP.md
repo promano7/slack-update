@@ -17,8 +17,9 @@ root phase, the tests of `make check` and their documentation in `README.md`
 and `BUILD.md`). `sudo make check-root` passed twice as root on 2026-11-14
 (facts 75 to 77), and a third time with the refusals added (fact 78). Of the
 exit criteria, the guards that a separate root can show are met (criteria 1,
-2, 5, 6 and 9 of the design); the tests on the test machine itself are not
-started. Milestones 4 to 8 are not started; a few
+2, 5, 6 and 9 of the design). On the test machine, after `make install`, the
+system-wide autostart entry turned off per user started no `watch` (fact 79);
+the other tests there are not started. Milestones 4 to 8 are not started; a few
 measurements for them were made early and are already ticked.
 
 ## How to read this file
@@ -213,7 +214,7 @@ after logout, also while a check runs, gets a running `watch`.
 All met on 2026-11-13 and 2026-11-14 with the per-user entry in
 `~/.config/autostart/` (facts 59 to 69). Turning off the system-wide entry of
 `make install` needs root to set up and is checked in Milestone 3, with a
-snapshot taken.
+snapshot taken (met on 2026-11-14, fact 79).
 
 ## Milestone 3 - slackpkg cycle in a terminal
 

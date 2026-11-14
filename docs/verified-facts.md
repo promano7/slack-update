@@ -207,6 +207,15 @@ with the refusals of fact 78 added, passed all 61 checks. It extends facts
 | 77 | After `install`, `upgrade`, `upgrade-all` and `install-new`, slackpkg runs `lookoldpkgfiles` (`/usr/sbin/slackpkg` line 633, when `POSTINST` is not off). When `KEEP_N_LAST_PKG_METADATA` is set above 0 (`post-functions.sh` line 358) it deletes old entries from `removed_packages` and `removed_scripts` under `/var/lib/pkgtools`, or `/var/log` when that directory is missing (lines 362-364 and 397). It ignores `ROOT`, so a run in a separate root would delete on the real system. `make check-root` writes its own `slackpkg.conf` for that reason. | source |
 | 78 | Run as root by `sudo make check-root` on 2026-11-14 (exit criteria 1 and 2 of Milestone 3). The normal build of the front end, `slack-update upgrade` with an empty environment and empty standard input, exited 3 with "must be run as a normal user, not as root", and said nothing of a run in progress although the test held the run lock. The test copy of the root phase, started directly with `run` in the separate root left by the second run of fact 75, exited 3 with "the run was not started" and left `run-state` as that run wrote it, for each of: an `os-release` without `VERSION_CODENAME` ("installed release is unknown"), a mirror line ending in `slackware64-15.0/` ("mirror release is 15.0"), an `/etc/lilo.conf` next to GRUB ("bootloader is several") and a `slackpkgplus.sh` in `functions.d` ("slackpkg variant is slackpkg+"). The front end refuses the same four cases before asking for a password; that is tested by `make check` (`tests/test-upgrade.sh`). | run |
 
+## Exit criteria of Milestone 3 on the test machine
+
+Checked on the test machine after `sudo make install` at commit `e420805`, with
+the VirtualBox snapshot `before-install-2026-11-14` taken.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 79 | The system-wide autostart entry, turned off per user, starts no `watch`. On 2026-11-14 the per-user entry of fact 66 (which has the same file name and pointed at `build/`) was moved out of `~/.config/autostart/`. At the next login (18:45) the system-wide entry `/etc/xdg/autostart/slack-update-watch.desktop` started `/usr/bin/slack-update watch`; the `watch` of the old session, from `build/`, ended at 18:50 when its session bus no longer answered (as in fact 67). The entry was then turned off in Cinnamon's startup applications settings: they created `~/.config/autostart/slack-update-watch.desktop` (18:52:35) with the keys of the system-wide entry and `X-GNOME-Autostart-enabled=false`, and no `Hidden=` line. After a logout and a login at 18:56, no `slack-update watch` was running at 19:00; the one of the session before had ended. | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -224,12 +233,6 @@ outside source. Each names the milestone of the roadmap that will check it.
   observed. (Milestone 3)
 - The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled.
   (Milestone 4)
-- The system-wide autostart entry `/etc/xdg/autostart/slack-update-watch.desktop`
-  turned off per user in Cinnamon's startup applications settings. The design
-  expects a copy in `~/.config/autostart` that turns it off; fact 69 shows only
-  what the settings do with a file that is already per user. Installing the
-  system-wide entry needs root, so this is checked with a snapshot taken.
-  (Milestone 3)
 - slackpkg's own dialogs inside tmux, with a real terminal that is attached,
   closed and attached again during a run. Fact 71 covers `dialog` alone.
   (Milestone 3)
