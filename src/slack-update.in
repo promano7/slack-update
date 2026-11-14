@@ -371,7 +371,7 @@ broken_state_write() {
 			printf '%s\t%s\t%s\t%s\n' "${kind}" \
 				"$(broken_package_name "${full}")" "${path}" "${detail}"
 		done <"$3"
-	} >"${tmp}" 2>/dev/null && mv -f "${tmp}" "${file}" 2>/dev/null && return 0
+	} >"${tmp}" 2>/dev/null && mv -fT "${tmp}" "${file}" 2>/dev/null && return 0
 	rm -f "${tmp}" 2>/dev/null
 	return 1
 }
@@ -419,7 +419,7 @@ broken_state_update() {
 	fi
 	if [ "${BROKEN_REFERENCE_FROM}" = "${last}" ]; then
 		if ! { cp -f "${last}" "${reference}.tmp.$$" 2>/dev/null &&
-			mv -f "${reference}.tmp.$$" "${reference}" 2>/dev/null; }; then
+			mv -fT "${reference}.tmp.$$" "${reference}" 2>/dev/null; }; then
 			rm -f "${reference}.tmp.$$" 2>/dev/null
 			broken_warn "cannot write ${reference}; the baseline was not saved"
 			return 0
@@ -1144,7 +1144,7 @@ update_check_once() {
 			# Not sent: store the old `notified` so the next check tries again.
 			update_status_stage "${tmp}" || saved=1
 		fi
-		if [ "${saved}" -eq 0 ] && ! mv -f "${tmp}" "${dir}/status" 2>/dev/null; then
+		if [ "${saved}" -eq 0 ] && ! mv -fT "${tmp}" "${dir}/status" 2>/dev/null; then
 			rm -f "${tmp}"
 			saved=1
 		fi

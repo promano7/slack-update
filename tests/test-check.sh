@@ -406,4 +406,21 @@ assert_contains "log: unwritable log warns" "slack-update: warning:" "${ERR}"
 assert_equal "log: every stderr line is ours" 0 \
 	"$(printf '%s\n' "${ERR}" | grep -vc '^slack-update: ')"
 
+# A status that is a directory is a write that failed: the result must not
+# be moved into it, or every later check would read no status and notify.
+update_fixture_new
+slackpkg_updates
+mkdir -p "${XDG_STATE_HOME}/slack-update/status"
+run_update check
+assert_equal "status directory: exit 2" 2 "${STATUS}"
+assert_contains "status directory: says it cannot save" \
+	"cannot save the check result" "${ERR}"
+assert_equal "status directory: nothing moved into it" "" \
+	"$(ls -A "${XDG_STATE_HOME}/slack-update/status")"
+if ls "${XDG_STATE_HOME}"/slack-update/status.tmp.* >/dev/null 2>&1; then
+	fail "status directory: no temporary file left" "found one"
+else
+	pass "status directory: no temporary file left"
+fi
+
 finish

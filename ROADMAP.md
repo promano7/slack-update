@@ -10,11 +10,11 @@ is written for a reader who administers a Slackware system.
 
 **Status (2026-11-14):** Milestone 0 is closed. Milestone 1 is in progress:
 parts 1a and 1b are done (the command `slack-update broken` exists), and 2 of
-the 5 real upgrades of part 1c are recorded. Milestone 2 is built (`check`,
-`status` and `watch`; design in `docs/design/milestone-2-update-check.md`) and
-has met its exit criteria on the test machine; it closes when the `mv -fT` fix
-of the status write is done. Milestones 3 to 8 are not started; a few
-measurements for them were made early and are already ticked.
+the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
+`status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
+Milestone 3 is next; its first tasks are the clone procedure in `BUILD.md` and
+its decisions. Milestones 3 to 8 are not started; a few measurements for them
+were made early and are already ticked.
 
 ## How to read this file
 
@@ -165,6 +165,7 @@ upgrades are recorded in the breakage journal.
 ## Milestone 2 - Update check and notification
 
 Goal: without root, know whether stock updates exist and tell the user once.
+Closed on 2026-11-14.
 
 - [x] Measure the exit code and output of `slackpkg check-updates` with no
       updates, with an unreachable mirror, with a lock held and with an outdated
@@ -189,8 +190,9 @@ Goal: without root, know whether stock updates exist and tell the user once.
 - [x] Send one desktop notification per change of state, not one per check
 - [x] Run the check on a timer inside the user's session, as D8 defines
 - [x] Test the check logic with the fake `slackpkg`, without a graphical session
-- [ ] Make the status write fail when `status` is a directory (`mv -fT`):
-      today `mv` moves the file into it, and the check notifies on every run
+- [x] Make the status write fail when `status` is a directory (`mv -fT`);
+      before, `mv` moved the file into it and the check notified on every run.
+      The baseline files of `broken` had the same fault and got the same fix.
 
 Exit criteria: each of these was produced on the test machine, reported with the
 right state, and recorded in `docs/verified-facts.md`: no updates; real updates,
@@ -203,7 +205,6 @@ after logout, also while a check runs, gets a running `watch`.
 All met on 2026-11-13 and 2026-11-14 with the per-user entry in
 `~/.config/autostart/` (facts 59 to 69). Turning off the system-wide entry of
 `make install` needs root to set up and is checked on a clone in Milestone 3.
-The milestone closes when the `mv -fT` task above is done.
 
 ## Milestone 3 - slackpkg cycle in a terminal
 
@@ -395,7 +396,7 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | none yet (Milestone 1 is under test) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 2 (2026-11-14); Milestone 1 is under test |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for Milestone 4. Planned rows, not started: Slackware 16.0; KDE

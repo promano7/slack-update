@@ -223,7 +223,8 @@ as it is. So running the command many times after one upgrade keeps comparing
 with the check made before that upgrade.
 
 Each file is written to a temporary name in the same directory and then
-renamed. If the state cannot be written, the command prints a warning and keeps
+renamed with `mv -fT`, so a state file that is a directory makes the rename
+fail instead of receiving the file. If the state cannot be written, the command prints a warning and keeps
 the exit code of the check: the check itself was complete.
 
 ### Marks

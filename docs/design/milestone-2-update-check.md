@@ -288,9 +288,11 @@ not valid, a `format` other than 1, or a file that cannot be read gives
 from nothing, so `failures` and `notified` start over.
 
 **Writing.** The whole file is written to `status.tmp.<pid>` in the same
-directory, every write is checked, and the file is renamed over `status`. When
-any step fails (a full disk, for example), the temporary file is removed, the
-old `status` is left as it was, and `check` exits 2.
+directory, every write is checked, and the file is renamed over `status` with
+`mv -fT`, so a `status` that is a directory makes the rename fail instead of
+receiving the file. When any step fails (a full disk, for example), the
+temporary file is removed, the old `status` is left as it was, and `check`
+exits 2.
 
 ### The log
 

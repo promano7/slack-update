@@ -147,4 +147,30 @@ run_broken --tsv
 assert_equal "corrupt broken-last keeps exit 1" 1 "${STATUS}"
 assert_equal "corrupt broken-last gives unknown" "unknown" "$(mark_of foo)"
 
+# A state file that is a directory is a write that failed: nothing is moved
+# into it, the result is unchanged and a warning names the file.
+new_case
+mkdir -p "${STATE}/broken-last"
+run_broken --tsv
+assert_equal "broken-last directory keeps exit 1" 1 "${STATUS}"
+assert_contains "broken-last directory warns" "cannot write ${STATE}/broken-last" "${ERR}"
+assert_equal "broken-last directory: nothing moved into it" "" \
+	"$(ls -A "${STATE}/broken-last")"
+
+new_case
+run_broken --tsv
+fixture_package other-1.0-x86_64-1_SBo usr/share/other/data
+mkdir -p "${STATE}/broken-reference"
+run_broken --tsv
+assert_equal "broken-reference directory keeps exit 1" 1 "${STATUS}"
+assert_contains "broken-reference directory warns" \
+	"cannot write ${STATE}/broken-reference" "${ERR}"
+assert_equal "broken-reference directory: nothing moved into it" "" \
+	"$(ls -A "${STATE}/broken-reference")"
+if ls "${STATE}"/*.tmp.* >/dev/null 2>&1; then
+	fail "state directories: no temporary file left" "$(ls "${STATE}")"
+else
+	pass "state directories: no temporary file left"
+fi
+
 finish
