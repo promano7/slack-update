@@ -485,11 +485,14 @@ For `kernel` the results are `none` (no kernel package changed), `ok`, `fixed`
 (`update-grub` ran), `declined` and `failed`.
 
 After the steps come, when they apply: the points of a failed kernel check and
-the commands to fix it, with "Do not restart the machine"; the hint to skip a
-step instead of cancelling; the blacklist lines lost during the run; the number
+the commands to fix it, with "Do not restart the machine"; after a Cancel in
+slackpkg's dialog, the hint to skip a step instead of cancelling; the blacklist
+lines lost during the run; the number
 of `.new` files left in `/etc`; "A restart is needed to use the new kernel";
 the result of the breakage check, which reports only the findings that are new
-since before the upgrade; a "Next:" list; and the path of the journal.
+since before the upgrade; a "Next:" list, which after a `clean-system` skipped
+by its guard says what to do with the packages it named; and the path of the
+journal.
 
 ### Files
 

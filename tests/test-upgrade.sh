@@ -389,6 +389,33 @@ assert_equal "a program that is not executable: exit 3" 3 "${STATUS}"
 assert_contains "a program that is not executable: the reason" "${FIXTURE}/bin/slack-update" "${ERR}"
 assert_equal "a program that is not executable: no tmux call" "" "$(logged "${FAKE_TMUX_LOG}")"
 
+# --- declined after the ChangeLog, and the guard in the summary ---
+# Declined at "Continue with the upgrade?" with no new ChangeLog entries: the
+# reason does not speak of new entries, and the hint about slackpkg's dialog,
+# which was not cancelled, is not given.
+new_upgrade
+run_with $'n\n\n' upgrade
+assert_equal "declined after the ChangeLog: cancelled" cancelled "$(state_get state)"
+assert_equal "declined with no new ChangeLog entries: the reason says so" \
+	"the upgrade was not confirmed (no new ChangeLog entries)" "$(state_get reason)"
+assert_equal "declined after the ChangeLog: no hint about slackpkg's dialog" 0 \
+	"$(summary | grep -c -F 'nothing selected')"
+
+# The guard skips clean-system: the next actions say what to do with the
+# packages it named.
+new_upgrade
+pkg_add foo-1.0-x86_64-1_sut
+program clean-system.1 stdout $'Looking for packages to remove. Please wait... DONE\n\nfoo-1.0-x86_64-1_sut\n\nTotal package(s): 1\n\nDo you wish to remove selected packages (Y/n)? n\n'
+program clean-system.1 status 0
+# Yes to the warning that no blacklist line covers the tag, then the usual.
+run_with $'y\n'"${ANSWERS_OK}" upgrade
+assert_contains "guard skip: the tag is a warning first" "Continue anyway?" "${OUT}"
+assert_equal "guard skip: clean-system skipped" skipped "$(state_get result_clean_system)"
+assert_contains "guard skip: the next actions name the blacklist" \
+	"add its line to ${R}/etc/slackpkg/blacklist" "$(summary | sed -n '/^Next:$/,$p')"
+assert_contains "guard skip: the next actions name removepkg" \
+	"remove it with removepkg" "$(summary | sed -n '/^Next:$/,$p')"
+
 # --- the wording of the summary ---
 # The front end gives each result in the words of the root phase, and the
 # section of the breakage check after the upgrade says what it found.

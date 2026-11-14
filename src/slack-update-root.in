@@ -976,7 +976,11 @@ root_step_changelog() {
 		fi
 	fi
 	if ! cycle_ask "Continue with the upgrade?"; then
-		root_stop cancelled update "the upgrade was not confirmed after the new ChangeLog entries"
+		if [ -s "${file}" ]; then
+			root_stop cancelled update "the upgrade was not confirmed after the new ChangeLog entries"
+		else
+			root_stop cancelled update "the upgrade was not confirmed (no new ChangeLog entries)"
+		fi
 		return 1
 	fi
 	if root_signal_seen; then

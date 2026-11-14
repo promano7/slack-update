@@ -1776,6 +1776,12 @@ upgrade_summary_next() {
 	"" | 0) ;;
 	*) next+=("add the lost lines back to ${CY_ETC}/slackpkg/blacklist") ;;
 	esac
+	# The reason the root phase gives when its guard skipped clean-system.
+	case "${RS_RESULT_CLEAN_SYSTEM}|${RS_REASON_CLEAN_SYSTEM}" in
+	"skipped|skipped by its guard"*)
+		next+=("for each package the guard named under clean-system: if it is yours, add its line to ${CY_ETC}/slackpkg/blacklist; if it is an old stock package, remove it with removepkg")
+		;;
+	esac
 	case "${RS_DOTNEW}" in
 	"" | 0) ;;
 	*) next+=("merge or remove the .new files in ${CY_ETC}") ;;
@@ -1834,7 +1840,9 @@ upgrade_summary() {
 		fi
 	done
 	upgrade_summary_kernel
-	if [ "${state}" = cancelled ]; then
+	# The hint is for a Cancel in slackpkg's dialog, the one way a package
+	# step ends "cancelled"; a no after the ChangeLog cancels no step.
+	if [ "${state}" = cancelled ] && [[ " ${RS_RESULT_INSTALL_NEW} ${RS_RESULT_UPGRADE_ALL} ${RS_RESULT_CLEAN_SYSTEM} " == *" cancelled "* ]]; then
 		printf "\\nTo skip one step and go on with the next one, confirm slackpkg's dialog with nothing selected instead of cancelling it.\\n"
 	fi
 	upgrade_summary_blacklist
