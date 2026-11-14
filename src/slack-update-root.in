@@ -75,6 +75,94 @@ root_state_test() {
 	done < <(compgen -v RS_ | LC_ALL=C sort)
 }
 
+# root_pkg_list - print the sorted record names of the package database.
+root_pkg_list() {
+	local record
+	for record in "${CY_PKG_DB}"/*; do
+		[ -e "${record}" ] || continue
+		printf '%s\n' "${record##*/}"
+	done | LC_ALL=C sort
+}
+
+# root_slackpkg STEP LOG [OPTIONS...] - run slackpkg through script, so it
+# keeps a terminal and its output is recorded in LOG. Sets SP_EXIT.
+root_slackpkg() {
+	local step=$1 log=$2 command
+	local -a words=(LC_ALL=C)
+	shift 2
+	[ -z "${CY_ROOT}" ] || words+=("ROOT=${CY_ROOT}")
+	words+=("${CY_SLACKPKG}" "$@" "${step}")
+	printf -v command '%q ' "${words[@]}"
+	"${CY_SCRIPT}" -q -e -c "${command}" "${log}"
+	SP_EXIT=$?
+}
+
+# root_log_text LOG - print the lines script recorded for the command: no
+# header and footer line of script, no \r. The header holds the command line;
+# header and footer are localised, so the header is found by its [COMMAND=
+# field and the footer is then the last line.
+root_log_text() {
+	local text
+	text=$(tr -d '\r' <"$1")
+	case "${text%%$'\n'*}" in
+	*'[COMMAND='*) text=$(printf '%s\n' "${text}" | sed -e '1d' -e '$d') ;;
+	esac
+	printf '%s\n' "${text}"
+}
+
+# root_judge STEP EXIT LOG BEFORE AFTER - print done, nothing, declined,
+# cancelled, self-upgrade or failed (D18). BEFORE and AFTER are package lists.
+root_judge() {
+	local step=$1 code=$2 log=$3 before=$4 after=$5 text changed=1
+	text=$(root_log_text "${log}")
+	[ "${before}" != "${after}" ] || changed=0
+	if printf '%s\n' "${text}" | LC_ALL=C grep -qF 'Another instance of slackpkg is running'; then
+		echo failed
+	elif [ "${code}" = 20 ]; then
+		echo nothing
+	elif [ "${code}" = 0 ]; then
+		if [ "${changed}" -eq 1 ]; then echo done; else echo declined; fi
+	elif [ "${code}" = 1 ] && [ "${changed}" -eq 0 ] &&
+		printf '%s\n' "${text}" | LC_ALL=C grep -qF 'DIALOG ERROR' &&
+		! printf '%s\n' "${text}" | LC_ALL=C grep -qF 'One or more errors occurred while slackpkg was running'; then
+		echo cancelled
+	elif [ "${code}" = 50 ] && [ "${step}" = upgrade-all ]; then
+		echo self-upgrade
+	else
+		echo failed
+	fi
+}
+
+# root_update LOG - run update, then check-updates; print done only when the
+# second one reports the local copy up to date. The second output is in
+# LOG.check.
+root_update() {
+	local log=$1
+	root_slackpkg update "${log}"
+	root_slackpkg check-updates "${log}.check"
+	if root_log_text "${log}.check" | LC_ALL=C grep -qFx 'Slackpkg: No updated packages since last check.'; then
+		echo done
+	else
+		echo failed
+	fi
+}
+
+# root_step_test STEP LOG [OPTIONS...] - test command: run one step and print
+# its judgement.
+root_step_test() {
+	local step=${1:-} log=${2:-} before after
+	[ -n "${step}" ] && [ -n "${log}" ] || return "${EXIT_USAGE}"
+	shift 2
+	if [ "${step}" = update ]; then
+		root_update "${log}" | tail -n 1
+		return 0
+	fi
+	before=$(root_pkg_list)
+	root_slackpkg "${step}" "${log}" "$@" >/dev/null
+	after=$(root_pkg_list)
+	root_judge "${step}" "${SP_EXIT}" "${log}" "${before}" "${after}"
+}
+
 root_main() {
 	local command=${1:-} clean=0 reason
 
@@ -98,7 +186,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -141,6 +229,15 @@ root_main() {
 		else
 			cycle_ask "${2:-}"
 		fi
+		;;
+	--step)
+		# Hidden test command: --step STEP LOG [OPTIONS...].
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		shift
+		root_step_test "$@"
 		;;
 	--lock-test | --state-test)
 		# Hidden test commands.

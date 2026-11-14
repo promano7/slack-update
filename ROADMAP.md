@@ -247,8 +247,10 @@ first milestone that runs as root.
 - [ ] Record the installed package list and the slackpkg configuration files
       before the run
 - [ ] Show the new ChangeLog entries after `slackpkg update` and ask to continue
-- [ ] Handle each slackpkg exit code listed in facts 13 to 15, including
+- [x] Handle each slackpkg exit code listed in facts 13 to 15, including
       "nothing to do" (20) and "slackpkg upgraded itself, run again" (50)
+      (2026-11-14; `root_slackpkg`, `root_judge` and `root_update` in
+      `src/slack-update-root.in`, tested by `tests/test-cycle-steps.sh`)
 - [ ] Guard `clean-system` at the point of use: get the removal candidates
       without acting (`-dialog=off -batch=on -default_answer=n`, fact 18b), and
       run the step only if every candidate is former stock. Otherwise skip it,

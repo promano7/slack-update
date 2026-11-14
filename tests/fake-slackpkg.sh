@@ -5,6 +5,8 @@
 # SUB.N.run or SUB.run (a bash script run first), SUB.sleep (seconds to
 # sleep), SUB.N.stdout or SUB.stdout, SUB.N.stderr or SUB.stderr and
 # SUB.N.status or SUB.status (default 0). Every call is logged in calls.log.
+# SUB is the first argument that does not start with a dash; the options
+# before it are logged as one extra field, opts=OPTIONS.
 #
 # Copyright (C) 2026 promano7
 #
@@ -25,7 +27,17 @@
 set -u
 
 dir=${FAKE_SLACKPKG_DIR:?FAKE_SLACKPKG_DIR must be set}
-sub=${1:-}
+sub=""
+opts=()
+for arg in "$@"; do
+	case "${arg}" in
+	-*) opts+=("${arg}") ;;
+	*)
+		sub=${arg}
+		break
+		;;
+	esac
+done
 
 n=0
 [ -f "${dir}/${sub}.count" ] && n=$(cat "${dir}/${sub}.count")
@@ -34,7 +46,9 @@ printf '%s\n' "${n}" >"${dir}/${sub}.count"
 
 clock=-
 [ -n "${FAKE_CLOCK_FILE:-}" ] && [ -f "${FAKE_CLOCK_FILE}" ] && clock=$(cat "${FAKE_CLOCK_FILE}")
-printf '%s\tLC_ALL=%s\tclock=%s\n' "${sub}" "${LC_ALL:-}" "${clock}" >>"${dir}/calls.log"
+extra=""
+[ "${#opts[@]}" -eq 0 ] || extra=$(printf '\topts=%s' "${opts[*]}")
+printf '%s\tLC_ALL=%s\tclock=%s%s\n' "${sub}" "${LC_ALL:-}" "${clock}" "${extra}" >>"${dir}/calls.log"
 
 # pick EXT - print the path of SUB.N.EXT, else SUB.EXT, if either exists.
 pick() {
