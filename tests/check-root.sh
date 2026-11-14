@@ -52,8 +52,11 @@ CR_TIMEOUT=180
 # The warnings of the pre-flight that the separate root raises on purpose or
 # that depend on the machine; they are confirmed as the front end would.
 CR_ACCEPTED=checkgpg-off,reboot-pending,space-warn,blacklist-gap
-# The real paths whose listing must not change.
-CR_WATCHED="/var/lib/pkgtools /var/lib/slackpkg /etc/slackpkg /boot /var/lib/slack-update /var/log/slack-update"
+# The real paths whose listing must not change. /var/log/pkgtools holds
+# removed_packages and removed_scripts, which /var/lib/pkgtools only links to;
+# /var/cache/packages is the real TEMP of slackpkg.
+CR_WATCHED=(/var/lib/pkgtools /var/log/pkgtools /var/lib/slackpkg /etc/slackpkg /boot
+	/var/cache/packages /var/lib/slack-update /var/log/slack-update)
 
 # Set by cr_setup_dir and the fixture.
 CR_DIR=""
@@ -106,6 +109,20 @@ cr_require_no_slackpkg_lock() {
 		if [ -e "${file}" ] || [ -L "${file}" ]; then
 			cr_refuse "${file} exists: slackpkg is running. Wait until it ends, or stop slack-update watch, and try again"
 		fi
+	done
+}
+
+# cr_require_plain_slackpkg - the real slackpkg sources, as root, every *.sh of
+# its functions.d; the gate of the test copy sees only the separate root, so
+# refuse here unless the real one holds just the two stock files (fact 74).
+cr_require_plain_slackpkg() {
+	local file
+	for file in /usr/libexec/slackpkg/functions.d/*.sh; do
+		[ -e "${file}" ] || continue
+		case "${file##*/}" in
+		dialog-functions.sh | post-functions.sh) ;;
+		*) cr_refuse "${file} is not a file of stock slackpkg; this test runs only with plain slackpkg" ;;
+		esac
 	done
 }
 
@@ -211,22 +228,59 @@ cr_stop_runs() {
 	done
 }
 
+# cr_dir_used - succeed when a process other than this shell has CR_DIR in its
+# arguments or as (or under) its working directory.
+cr_dir_used() {
+	local proc cwd
+	local -a args
+	for proc in /proc/[0-9]*; do
+		[ "${proc##*/}" != "$$" ] || continue
+		args=()
+		mapfile -d '' args <"${proc}/cmdline" 2>/dev/null || continue
+		case " ${args[*]} " in
+		*"${CR_DIR}"*) return 0 ;;
+		esac
+		cwd=$(readlink -- "${proc}/cwd" 2>/dev/null) || continue
+		case "${cwd}" in
+		"${CR_DIR}" | "${CR_DIR}"/*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+# cr_wait_unused - wait up to 10 s until no process uses CR_DIR.
+cr_wait_unused() {
+	local i
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		cr_dir_used || return 0
+		sleep 1
+	done
+	! cr_dir_used
+}
+
 cr_cleanup() {
 	local status=$?
-	local file
+	local file used=0
 	trap - EXIT INT TERM HUP
 	if [ -n "${CR_DIR}" ] && [ -d "${CR_DIR}" ]; then
 		cr_stop_runs
 		"${CR_TMUX[@]}" kill-server >/dev/null 2>&1
+		cd / || true
 		for file in /var/lock/slackpkg.*; do
 			[ -e "${file}" ] || [ -L "${file}" ] || continue
 			printf 'check-root: %s is left; remove it when no slackpkg is running\n' "${file}"
 			status=1
 		done
+		cr_wait_unused || used=1
+		[ "${used}" -eq 0 ] || status=1
 		[ "${status}" -eq 0 ] || cr_keep_log
-		case "${CR_DIR}" in
-		"${CR_TEMPLATE%.*}".*) rm -rf -- "${CR_DIR}" ;;
-		esac
+		if [ "${used}" -eq 1 ]; then
+			printf 'check-root: processes still use %s; it is kept\n' "${CR_DIR}"
+		else
+			case "${CR_DIR}" in
+			"${CR_TEMPLATE%.*}".*) rm -rf -- "${CR_DIR}" ;;
+			esac
+		fi
 	fi
 	exit "${status}"
 }
@@ -237,7 +291,7 @@ cr_cleanup() {
 # mode and owner.
 cr_snapshot() {
 	local path
-	for path in ${CR_WATCHED}; do
+	for path in "${CR_WATCHED[@]}"; do
 		[ -e "${path}" ] || continue
 		find "${path}" -printf '%p\t%y\t%s\t%T@\t%m\t%U\n' 2>&1
 	done | sort >"$1"
@@ -260,7 +314,7 @@ cr_pkg_dir() {
 cr_pkg_make() {
 	local full=$1-$2-noarch-$3
 	(cd "${CR_DIR}/pkgwork/${full}" &&
-		makepkg -l y -c n "${CR_DIR}/pkgs/${full}.txz") >>"${CR_DIR}/out/fixture.log" 2>&1
+		makepkg -l n -c n "${CR_DIR}/pkgs/${full}.txz") >>"${CR_DIR}/out/fixture.log" 2>&1
 }
 
 # cr_pkg NAME VERSION BUILD - a package with only its data file.
@@ -508,6 +562,7 @@ cr_start_run() {
 	local name=$1 script=${CR_DIR}/bin/pane-$1 command
 	cr_copy_words
 	printf -v command '%q ' "${CR_WORDS[@]}"
+	# shellcheck disable=SC2016 # ${TERM} and ${code} expand in the pane script.
 	{
 		printf '#!/bin/bash\n'
 		printf '%s TERM="${TERM:-vt100}" %q run %q\n' "${command}" "${CR_COPY}" \
@@ -755,13 +810,15 @@ cr_check_installed_refusal() {
 
 # cr_compare_snapshots - the real paths are as they were.
 cr_compare_snapshots() {
-	local diff
+	local diff paths
+	paths=$(printf '%s, ' "${CR_WATCHED[@]}")
+	paths=${paths%, }
 	cr_snapshot "${CR_DIR}/snapshot/after"
 	diff=$(diff "${CR_DIR}/snapshot/before" "${CR_DIR}/snapshot/after")
 	if [ -z "${diff}" ]; then
-		pass "the real ${CR_WATCHED// /, } are unchanged"
+		pass "the real ${paths} are unchanged"
 	else
-		fail "the real ${CR_WATCHED// /, } are unchanged" "differences (< before, > after):"
+		fail "the real ${paths} are unchanged" "differences (< before, > after):"
 		printf '%s\n' "${diff}" >"${CR_DIR}/out/snapshot-diff"
 		head -n 40 "${CR_DIR}/out/snapshot-diff" | sed 's/^/    | /'
 	fi
@@ -770,10 +827,14 @@ cr_compare_snapshots() {
 main() {
 	cr_require_root
 	cr_require_build
-	cr_require_no_slackpkg_lock
+	cr_require_plain_slackpkg
 	cr_require_gpg_key
+	# The run lock first: once it is held, no new check of a watch starts.
 	cr_take_run_lock
+	cr_require_no_slackpkg_lock
 	cr_setup_dir
+	# No relative path of any tool can then land in the repository.
+	cd "${CR_DIR}" || exit 2
 	printf '# check-root in %s\n' "${CR_DIR}"
 	cr_snapshot "${CR_DIR}/snapshot/before"
 

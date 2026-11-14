@@ -109,11 +109,19 @@ directory whenever it can: slackpkg honours `ROOT` and a `file://` mirror
 (facts 24 and 25b). `make check-root` (`tests/check-root.sh`) builds such a
 mirror and runs the cycle there with the real slackpkg. Run `make` as your
 user first, then `sudo make check-root`: it builds nothing in the repository,
-and refuses when `build/` is missing or out of date. It writes only in a
-directory it makes with `mktemp -d` and removes at the end, and in
-`/var/lib/slack-update/run.lock`, which it holds so that `slack-update watch`
-skips its checks meanwhile: slackpkg's lock in `/var/lock` is shared with the
-real system even then (fact 25d).
+and refuses when `build/` is missing or out of date. It works in a directory
+it makes with `mktemp -d` and removes at the end. Outside that directory it
+touches only:
+
+- `/var/lib/slack-update/run.lock` (and its directory), created if missing and
+  held for the whole test, so that `slack-update watch` skips its checks
+  meanwhile: slackpkg's lock in `/var/lock` is shared with the real system
+  even then (fact 25d);
+- while it runs, slackpkg's `/var/lock/slackpkg.<pid>` and the lock files of
+  pkgtools in `/run/lock/pkgtools`;
+- possibly `/root/.gnupg/trustdb.gpg`, which `gpg --list-keys` may create;
+- on failure only, the log `/tmp/slack-update-check-root-log.*`, which it
+  keeps for you to read.
 
 A test that needs the real system as root, such as a `clean-system` guard test
 or removing a library, runs on the test machine only after a snapshot of the
