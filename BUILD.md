@@ -54,7 +54,10 @@ The default prefix is `/usr`, so the command is installed as
 `/usr/bin/slack-update`. The root phase is installed as
 `/usr/libexec/slack-update/slack-update-root`, and the command starts it by
 that absolute path. It is never run from `build/`, because it must be a file
-that only root can change. The autostart entry that starts `slack-update watch`
+that only root can change: before asking for the password, `upgrade` refuses
+to run it unless the file and every directory from it up to `/` are owned by
+root and cannot be written by group or others, so an installation with a
+`PREFIX` in your home does not run `upgrade`. The autostart entry that starts `slack-update watch`
 at login is installed as `/etc/xdg/autostart/slack-update-watch.desktop`.
 
 These variables change where files go:

@@ -1436,6 +1436,39 @@ upgrade_commands_ok() {
 		[ -f "${command}" ] && [ -x "${command}" ] ||
 			upgrade_refuse "${command} is missing or cannot be run"
 	done
+	upgrade_root_phase_safe
+}
+
+# upgrade_root_phase_safe - refuse unless the root phase, after its symbolic
+# links are resolved, and every directory from it up to / are owned by root
+# and cannot be written by group or others: su runs that file as root, so
+# nobody else may change or replace it (an install under a user's home would
+# otherwise run a file the user can write). In test mode the owner is not
+# tested, as the fixture belongs to the user, and a directory with the sticky
+# bit, as /tmp where the fixtures live, may be written by others.
+upgrade_root_phase_safe() {
+	local path out uid mode
+	path=$(readlink -f -- "${CY_ROOT_PHASE}") && [ -n "${path}" ] ||
+		upgrade_refuse "the path of the root phase ${CY_ROOT_PHASE} cannot be resolved"
+	while :; do
+		out=$(/usr/bin/stat -c '%u %a' -- "${path}") ||
+			upgrade_refuse "${path} cannot be examined; the root phase is not run"
+		uid=${out%% *}
+		mode=${out#* }
+		if [ "${CY_TEST}" -eq 0 ] && [ "${uid}" != 0 ]; then
+			upgrade_refuse "${path} is not owned by root, so the root phase ${CY_ROOT_PHASE} is not run as root"
+		fi
+		# The last two octal digits are group and others; bit 2 is write.
+		case "${mode: -2}" in
+		*[2367]*)
+			[ "${CY_TEST}" -eq 1 ] && [ -d "${path}" ] && [ -k "${path}" ] ||
+				upgrade_refuse "${path} can be written by group or others, so the root phase ${CY_ROOT_PHASE} is not run as root"
+			;;
+		esac
+		[ "${path}" != / ] || break
+		path=${path%/*}
+		[ -n "${path}" ] || path=/
+	done
 }
 
 # upgrade_preflight - run the pre-flight checks that need no root: print each

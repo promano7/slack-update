@@ -296,6 +296,7 @@ of them again.
 | Check | Level |
 | --- | --- |
 | The command is run as root | block |
+| The root phase, or a directory above it, is not owned by root or can be written by group or others (tested before the password only) | block |
 | The configuration is not the tested one (release, boot loader, slackpkg variant) | block |
 | Another run is in progress (the run lock) | block |
 | A slackpkg lock exists in `/var/lock`, whether its process runs or not | block |

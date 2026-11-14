@@ -294,6 +294,42 @@ assert_equal "a missing root phase: exit 3" 3 "${STATUS}"
 assert_contains "a missing root phase: the reason" "no-such-root-phase" "${ERR}"
 assert_equal "a missing root phase: no tmux call" "" "$(logged "${FAKE_TMUX_LOG}")"
 
+# su runs the root phase as root: a root phase that others could change is
+# refused before the password. Test mode skips the owner test only.
+new_upgrade
+mkdir -p "${FIXTURE}/gw"
+cp -p "${SLACK_UPDATE_ROOT_PHASE_BUILT}" "${FIXTURE}/gw/slack-update-root"
+chmod 0775 "${FIXTURE}/gw"
+export SLACK_UPDATE_ROOT_PHASE="${FIXTURE}/gw/slack-update-root"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "a group-writable directory of the root phase: exit 3" 3 "${STATUS}"
+assert_contains "a group-writable directory of the root phase: the reason" \
+	"${FIXTURE}/gw can be written by group or others" "${ERR}"
+assert_equal "a group-writable directory of the root phase: su not called" "" "$(logged "${FAKE_SU_LOG}")"
+assert_equal "a group-writable directory of the root phase: no tmux call" "" "$(logged "${FAKE_TMUX_LOG}")"
+
+new_upgrade
+mkdir -p "${FIXTURE}/ok"
+cp -p "${SLACK_UPDATE_ROOT_PHASE_BUILT}" "${FIXTURE}/ok/slack-update-root"
+chmod 0757 "${FIXTURE}/ok/slack-update-root"
+export SLACK_UPDATE_ROOT_PHASE="${FIXTURE}/ok/slack-update-root"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "a world-writable root phase: exit 3" 3 "${STATUS}"
+assert_contains "a world-writable root phase: the reason" \
+	"${FIXTURE}/ok/slack-update-root can be written by group or others" "${ERR}"
+
+new_upgrade
+mkdir -p "${FIXTURE}/gw" "${FIXTURE}/ok"
+cp -p "${SLACK_UPDATE_ROOT_PHASE_BUILT}" "${FIXTURE}/gw/slack-update-root"
+chmod 0777 "${FIXTURE}/gw"
+ln -s "${FIXTURE}/gw/slack-update-root" "${FIXTURE}/ok/slack-update-root"
+export SLACK_UPDATE_ROOT_PHASE="${FIXTURE}/ok/slack-update-root"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "a link to a root phase in a writable directory: exit 3" 3 "${STATUS}"
+assert_contains "a link to a root phase in a writable directory: the reason names the target" \
+	"${FIXTURE}/gw can be written by group or others" "${ERR}"
+assert_equal "a link to a root phase in a writable directory: su not called" "" "$(logged "${FAKE_SU_LOG}")"
+
 # Outside test mode the SLACK_UPDATE_* variables of the fixture are still
 # set: the front end must refuse before it runs the real tmux or su.
 new_upgrade
