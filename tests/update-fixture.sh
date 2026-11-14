@@ -29,7 +29,7 @@ fixture_cleanup() {
 		rm -rf "${dir}"
 	done
 }
-trap fixture_cleanup EXIT
+trap 'run_lock_release; fixture_cleanup' EXIT
 
 # update_fixture_new - start a new fixture and point the command at the fakes.
 update_fixture_new() {
@@ -53,6 +53,45 @@ update_fixture_new() {
 	export SLACK_UPDATE_BUS_PROBE="${UPDATE_FIXTURE_TESTS_DIR}/fake-bus.sh"
 	export SLACK_UPDATE_NOTIFY="${UPDATE_FIXTURE_TESTS_DIR}/fake-notify.sh"
 	export SLACK_UPDATE_LOCK_DIR="${FIXTURE}/lock"
+	# The run lock and run-state of the cycle lie under a root of the
+	# fixture's own; test mode lets the command read that root.
+	export SLACK_UPDATE_TEST_MODE=1
+	export SLACK_UPDATE_ROOT="${FIXTURE}/root"
+	RUN_STATE_DIR="${SLACK_UPDATE_ROOT}/var/lib/slack-update"
+	mkdir -p "${RUN_STATE_DIR}"
+}
+
+RUN_HOLDER=""
+
+# run_lock_hold [-x|-s] - hold the run lock (exclusive by default) from a
+# background process, as a root run does. The subshell keeps the lock, so
+# killing it releases the lock.
+run_lock_hold() {
+	local mode=${1:--x}
+	(
+		exec 8>>"${RUN_STATE_DIR}/run.lock"
+		/usr/bin/flock "${mode}" 8
+		exec sleep 30
+	) &
+	RUN_HOLDER=$!
+	sleep 0.3
+}
+
+# run_lock_release - let the background holder go.
+run_lock_release() {
+	if [ -n "${RUN_HOLDER}" ]; then
+		kill "${RUN_HOLDER}" 2>/dev/null
+		wait "${RUN_HOLDER}" 2>/dev/null
+		RUN_HOLDER=""
+	fi
+}
+
+# run_state_seed KEY=VALUE... - write run-state with format 1.
+run_state_seed() {
+	{
+		printf 'format=1\n'
+		printf '%s\n' "$@"
+	} >"${RUN_STATE_DIR}/run-state"
 }
 
 # slackpkg_prefix [N] - the file prefix for call N, or for every call.

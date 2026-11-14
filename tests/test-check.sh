@@ -423,4 +423,48 @@ else
 	pass "status directory: no temporary file left"
 fi
 
+# A run holds the run lock: no check, and nothing changes.
+update_fixture_new
+slackpkg_updates
+status_seed
+before=$(cat "${XDG_STATE_HOME}/slack-update/status")
+run_lock_hold -x
+run_update check
+run_lock_release
+assert_equal "run lock held: exit 2" 2 "${STATUS}"
+assert_equal "run lock held: says why" \
+	"A run of slack-update upgrade is in progress; no check was made." "${OUT}"
+assert_equal "run lock held: slackpkg was not called" 0 \
+	"$(cat "${FAKE_SLACKPKG_DIR}/calls.log" 2>/dev/null | grep -c '^check-updates')"
+assert_equal "run lock held: status unchanged" "${before}" \
+	"$(cat "${XDG_STATE_HOME}/slack-update/status")"
+assert_equal "run lock held: no check.log" no \
+	"$([ -e "${XDG_STATE_HOME}/slack-update/check.log" ] && echo yes || echo no)"
+
+# A run.lock that nobody holds is no run.
+update_fixture_new
+slackpkg_no_updates
+: >"${RUN_STATE_DIR}/run.lock"
+run_update check
+assert_equal "run lock free: check runs" 0 "${STATUS}"
+assert_equal "run lock free: result" "No new updates." "${OUT}"
+
+# The check holds the run lock, shared, for the whole of its slackpkg call:
+# an exclusive take inside the call fails, and the lock is free after it.
+update_fixture_new
+slackpkg_no_updates
+: >"${RUN_STATE_DIR}/run.lock"
+cat >"${FAKE_SLACKPKG_DIR}/check-updates.run" <<EOF
+if /usr/bin/flock -n -x 9 9<"${RUN_STATE_DIR}/run.lock"; then
+	echo exclusive >"${FIXTURE}/during"
+else
+	echo refused >"${FIXTURE}/during"
+fi
+EOF
+run_update check
+assert_equal "check holds the run lock during slackpkg" refused \
+	"$(cat "${FIXTURE}/during" 2>/dev/null)"
+assert_equal "check released the run lock" 0 \
+	"$(/usr/bin/flock -n -x 9 9<"${RUN_STATE_DIR}/run.lock"; echo $?)"
+
 finish

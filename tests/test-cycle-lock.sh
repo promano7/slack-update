@@ -80,8 +80,19 @@ run_root --lock-test held
 assert_equal "held by another process" held "${OUT}"
 run_root --lock-test take
 assert_equal "take fails while held" 1 "${STATUS}"
-assert_contains "take names the reason" "another run holds the run lock" "${OUT}"
+assert_contains "take names the reason" "another run or an update check holds the run lock" "${OUT}"
+assert_contains "take says to try again" "try again in a minute" "${OUT}"
 release_lock
+
+# An update check holds the lock shared; the exclusive take fails the same way.
+cycle_fixture_new
+run_lock_hold -s
+run_root --lock-test take
+assert_equal "take fails while a check holds the lock shared" 1 "${STATUS}"
+assert_contains "take names the check" "an update check holds the run lock" "${OUT}"
+run_lock_release
+run_root --lock-test take
+assert_equal "take succeeds after the check" 0 "${STATUS}"
 run_root --lock-test take
 assert_equal "take succeeds after release" 0 "${STATUS}"
 

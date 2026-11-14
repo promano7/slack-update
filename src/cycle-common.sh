@@ -408,7 +408,7 @@ cycle_lock_take() {
 	exec 7>>"${file}" || return 1
 	if ! "${CY_FLOCK}" -n -x 7; then
 		exec 7>&-
-		printf 'slack-update: another run holds the run lock\n'
+		printf 'slack-update: another run or an update check holds the run lock; try again in a minute\n'
 		return 1
 	fi
 	return 0

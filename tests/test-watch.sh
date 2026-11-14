@@ -108,6 +108,52 @@ assert_equal "unwritable status: checks 900 s apart" "120 1020 1920 2820 " \
 assert_equal "unwritable status: no notification" 0 \
 	"$(wc -l <"${FAKE_NOTIFY_LOG}" | tr -d ' ')"
 
+# A run holds the run lock: two wakes make no call and write no check.log.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 - 21000))
+printf '8\n' >"${FAKE_BUS_ANSWERS}"
+before=$(cat "${XDG_STATE_HOME}/slack-update/status")
+run_lock_hold -x
+run_update watch
+run_lock_release
+assert_equal "run lock held: watch exits 0" 0 "${STATUS}"
+assert_equal "run lock held: no check" "" "$(check_times)"
+assert_equal "run lock held: status unchanged" "${before}" \
+	"$(cat "${XDG_STATE_HOME}/slack-update/status")"
+assert_equal "run lock held: no check.log" no \
+	"$([ -e "${XDG_STATE_HOME}/slack-update/check.log" ] && echo yes || echo no)"
+
+# A run that ended after the last check makes the next wake due, though
+# the normal wait is not over; one that ended before it changes nothing.
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 - 60))
+run_state_seed state=completed ended=$((T0 + 30))
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "run ended after the check: check at the first wake" "120 " "$(check_times)"
+
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 - 60))
+run_state_seed state=completed ended=$((T0 - 100))
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "run ended before the check: no check" "" "$(check_times)"
+
+update_fixture_new
+T0=$(clock_now)
+slackpkg_no_updates
+status_seed checked=$((T0 - 60))
+printf 'garbage\n' >"${RUN_STATE_DIR}/run-state"
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "damaged run-state: no check" "" "$(check_times)"
+
 # No bus at start.
 update_fixture_new
 slackpkg_no_updates

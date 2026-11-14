@@ -425,7 +425,7 @@ hold_lock
 run_with $'y\n'
 release_lock
 assert_equal "a held lock: exit 3" 3 "${STATUS}"
-assert_contains "a held lock: the reason" "another run holds the run lock" "${ERR}"
+assert_contains "a held lock: the reason" "another run or an update check holds the run lock" "${ERR}"
 assert_equal "a held lock: no run-state" no "$([ -e "${STATE}" ] && echo yes || echo no)"
 assert_equal "a held lock: slackpkg not called" "" "$(calls)"
 assert_equal "a held lock: no run directory" 0 "$(run_dirs | wc -l)"

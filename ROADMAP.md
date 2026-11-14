@@ -289,8 +289,11 @@ first milestone that runs as root.
 - [x] Write the lock and the states "run in progress" and "run incomplete at
       step X" as D27 defines (2026-11-14; run lock and `run-state` in
       `src/cycle-common.sh`, tested by `tests/test-cycle-lock.sh`)
-- [ ] Make `check` and `watch` skip their check while a run holds the lock,
-      and check again after a run has ended (D27)
+- [x] Make `check` and `watch` skip their check while a run holds the lock,
+      and check again after a run has ended (D27) (2026-11-14; a check holds
+      the run lock shared during its slackpkg call and returns 3 when it
+      cannot take it; `update_due` counts a run that ended after `checked`;
+      tested by `tests/test-check.sh` and `tests/test-watch.sh`)
 - [x] Refuse the cycle when the installed release and the mirror target
       disagree, and ask for confirmation when they have changed since the last
       completed run (D16) (2026-11-14; the `release-mismatch` block and the
