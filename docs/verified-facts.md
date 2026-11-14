@@ -185,6 +185,7 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 | # | Fact | How |
 | --- | --- | --- |
 | 70 | Stock -current can replace a package with a lower version. On 2026-11-14 the ChangeLog entry of Fri Nov 13 22:45:28 UTC 2026 listed `d/flex-2.6.4-x86_64-6.txz: Rebuilt.` and said the newer flex was reverted. `slackpkg upgrade-all` replaced the installed `flex-2.6.10-x86_64-1` with it, as it did the 78 real upgrades of the same run. A version that goes down in a stock upgrade is therefore normal, and it is slackpkg following the mirror, not a downgrade made by the tool. | run |
+| 71 | `dialog --checklist` runs inside a detached tmux session (tmux 3.8, `tmux new-session -d -x 100 -y 30`): `tmux capture-pane` showed the box with both entries checked; keys sent with `tmux send-keys` (Space, Enter) unchecked the first entry and confirmed; `dialog` exited 0 and printed the remaining tag. Checked as a normal user on 2026-11-14, without slackpkg. | run |
 
 ## Not yet verified
 
@@ -208,6 +209,9 @@ outside source. Each names the milestone of the roadmap that will check it.
   expects a copy in `~/.config/autostart` that turns it off; fact 69 shows only
   what the settings do with a file that is already per user. Installing the
   system-wide entry needs root, so this is checked with a snapshot taken.
+  (Milestone 3)
+- slackpkg's own dialogs inside tmux, with a real terminal that is attached,
+  closed and attached again during a run. Fact 71 covers `dialog` alone.
   (Milestone 3)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)

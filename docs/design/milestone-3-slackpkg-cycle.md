@@ -6,7 +6,7 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12, D13 and D14 are settled. The other decisions are open.
+Status: D12 to D15 are settled. The other decisions are open.
 
 ## Intent
 
@@ -113,6 +113,34 @@ If every point holds, nothing is run: the kernel package already ran
 or `update-grub` fails, the step is marked failed and the summary says plainly
 not to restart the machine, what is missing, and the commands to fix it by
 hand. The check runs even when an earlier step failed.
+
+## Surviving a closed terminal (D15)
+
+The run is started inside a tmux session owned by the invoking user, and the
+terminal only attaches to it. tmux is stock (3.8 on the test machine).
+
+- Closing the terminal window detaches it. The run goes on; when it reaches a
+  slackpkg prompt, such as the `.new` prompt, it waits there.
+- `slack-update attach` attaches to the running session again, from any
+  terminal or from a plain console.
+- The tmux server does not depend on X or on the desktop session: a process
+  left behind by a logout is moved under `init` and keeps running (fact 67).
+  This matters most when the upgrade replaces the desktop it runs in.
+- From a plain console with no X the run works the same way.
+
+Ignoring the hang-up signal was rejected: after the window closes, slackpkg's
+dialogs have no terminal, and the next prompt fails with "DIALOG ERROR" and
+exit 1 (fact 17), leaving the upgrade half done. `screen` would work like tmux;
+tmux was chosen because it is easier to drive from a script, which the tray of
+Milestone 4 needs.
+
+Known exposure, documented and accepted: any process running as the user can
+type into a tmux session of that user, including the part that runs as root.
+The same is true today of the user's own terminal when `su` is typed in it.
+
+A `dialog` checklist works inside a detached tmux session (fact 71). slackpkg's
+own dialogs in tmux, with a real terminal attached, detached and attached
+again, are checked in a separate root before the cycle is built on them.
 
 ## Left out of this milestone
 

@@ -219,7 +219,7 @@ first milestone that runs as root.
 - [x] Author: write down the snapshot and restore procedure in `BUILD.md`
       (2026-11-14; a bundle written to a cloud drive in the guest reached the
       server. No restore has been made yet.)
-- [ ] Settle D12 to D16, D18, D19, D26 and D27 (D12 to D14 settled)
+- [ ] Settle D12 to D16, D18, D19, D26 and D27 (D12 to D15 settled)
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
@@ -418,7 +418,6 @@ settled decision moves to the decision log.
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
 | D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
-| D15 | M3 | How the run survives a closed terminal: `screen`, `tmux`, or ignoring the hang-up signal |
 | D16 | M3 | How the Slackware release is read from the system, and whether `clean-system` is on by default |
 | D17 | M4 | Which terminal emulator the tray launches and how |
 | D18 | M3 | Table of results for each step and for the run: exit code and the output that confirms it |
@@ -472,3 +471,4 @@ settled decision moves to the decision log.
 | 2026-11-14 | D12: root is obtained once per run, for one root phase that runs every slackpkg step and the bootloader check. The breakage checks before and after run as the invoking user, outside that phase. The phase is started with `su` by default, which works on every stock install, or with `sudo` when the user passes `--sudo`; the phase clears its environment itself, whatever the command kept. `pkexec` is not used in Milestone 3. The phase is installed under `/usr/libexec/slack-update/`, is started by absolute path and never runs a file a normal user can write, so it is tested after `make install`, never from `build/`. |
 | 2026-11-14 | D13: the pre-flight checks and their levels (block, warn, info) are listed in `docs/design/milestone-3-slackpkg-cycle.md`. Among them: the tool run as root is blocked, because the breakage check never runs as root; slackpkg set to answer by itself (`BATCH=on` or `DEFAULT_ANSWER=y`) is blocked; less than 5 GB free is blocked and less than 10 GB is a warning. |
 | 2026-11-14 | D14: the bootloader is detected, not stored; only GRUB on EFI is recognised, and anything else is blocked as untested. A kernel change is a change in any package that ships `/boot/vmlinuz*`. After one, the tool checks `grub.cfg`, the module directory and the initrd, offers `update-grub` only if that check fails, and if it still fails tells the user not to restart. Details in `docs/design/milestone-3-slackpkg-cycle.md`. |
+| 2026-11-14 | D15: the run is started inside a tmux session owned by the invoking user; the terminal only attaches to it, and `slack-update attach` attaches again after the window was closed. Ignoring the hang-up signal was rejected because slackpkg's dialogs then lose their terminal. |
