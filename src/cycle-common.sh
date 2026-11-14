@@ -211,17 +211,23 @@ cycle_installed_release() {
 	esac
 }
 
-# cycle_mirror_lines - print the mirror lines of slackpkg: the non-comment,
-# non-blank lines of the mirrors file, without leading and trailing blanks.
+# cycle_mirror_lines - print the mirror lines of slackpkg, read as
+# /usr/sbin/slackpkg reads them: leading and trailing blanks removed, lines
+# with a blank inside dropped, only known URI schemes kept.
 cycle_mirror_lines() {
 	local line
 	[ -r "${CY_ETC}/slackpkg/mirrors" ] || return 0
 	while IFS= read -r line || [ -n "${line}" ]; do
 		line=${line#"${line%%[![:space:]]*}"}
 		line=${line%"${line##*[![:space:]]}"}
+		# As slackpkg does: a line with a blank inside is dropped (so a
+		# trailing comment drops the whole line), and only a line that
+		# starts with a known scheme counts.
 		case "${line}" in
-		"" | "#"*) ;;
-		*) printf '%s\n' "${line}" ;;
+		*[[:blank:]]*) ;;
+		file://* | cdrom://* | local://* | http://* | https://* | ftp://* | ftps://*)
+			printf '%s\n' "${line}"
+			;;
 		esac
 	done <"${CY_ETC}/slackpkg/mirrors"
 }
@@ -317,16 +323,13 @@ cycle_gate() {
 		url=${line}
 	done < <(cycle_mirror_lines)
 	if [ "${count}" -ne 1 ]; then
-		printf 'slackpkg has %s mirrors selected; exactly one is needed\n' "${count}"
+		printf 'mirror release could not be read (%s usable mirror lines); only current is supported\n' \
+			"${count}"
 		ok=1
 	else
 		mirror_release=$(cycle_mirror_release "${url}")
 		if [ "${mirror_release}" != current ]; then
 			printf 'mirror release is %s; only current is supported\n' "${mirror_release}"
-			ok=1
-		elif [ -n "${installed}" ] && [ "${installed}" != "${mirror_release}" ]; then
-			printf 'installed release %s differs from mirror release %s\n' \
-				"${installed}" "${mirror_release}"
 			ok=1
 		fi
 	fi

@@ -48,6 +48,12 @@ assert_equal "split version" 1.26.0 "${PK_VERSION}"
 assert_equal "split arch" x86_64 "${PK_ARCH}"
 assert_equal "split build" 1 "${PK_BUILD}"
 assert_equal "split stock tag is empty" "" "${PK_TAG}"
+cycle_pkg_split kernel-generic-7.3.4-x86_64-1
+assert_equal "split kernel name" kernel-generic "${PK_NAME}"
+assert_equal "split kernel version" 7.3.4 "${PK_VERSION}"
+assert_equal "split kernel arch" x86_64 "${PK_ARCH}"
+assert_equal "split kernel build" 1 "${PK_BUILD}"
+assert_equal "split kernel tag is empty" "" "${PK_TAG}"
 cycle_pkg_split foo-1.0-x86_64-1_SBo2
 assert_equal "split tagged build" 1_SBo2 "${PK_BUILD}"
 assert_equal "split tag" _SBo2 "${PK_TAG}"
@@ -108,6 +114,17 @@ printf 'https://a/slackware64-current/\nhttps://b/slackware64-current/\n' \
 	>"${R}/etc/slackpkg/mirrors"
 gate
 assert_equal "two mirrors are refused" 1 "${STATUS}"
+assert_contains "two mirrors: release could not be read" "mirror release could not be read" "${OUT}"
+fresh
+printf 'https://a/slackware64-current/ # my mirror\n' >"${R}/etc/slackpkg/mirrors"
+assert_equal "a line with a trailing comment is dropped" "" "$(cycle_mirror_lines)"
+gate
+assert_equal "a line with a trailing comment is refused" 1 "${STATUS}"
+assert_contains "trailing comment: release could not be read" "mirror release could not be read" "${OUT}"
+fresh
+printf '#https://a/slackware64-16.0/\nhttps://a/slackware64-current/\n' >"${R}/etc/slackpkg/mirrors"
+gate
+assert_equal "a commented mirror next to the real one passes" 0 "${STATUS}"
 
 # Bootloader.
 fresh
