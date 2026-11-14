@@ -6,7 +6,7 @@ order, in a terminal, with guards. It is written while decisions D12 to D16,
 D18, D19, D26 and D27 are settled, and is completed before the first task that
 builds on them. Where it and the roadmap differ, the roadmap is right.
 
-Status: D12 to D16 are settled. The other decisions are open.
+Status: D12 to D16 and D18 are settled. The other decisions are open.
 
 ## Intent
 
@@ -170,6 +170,40 @@ had it. It is checked by the 16.0 test before publication.
 guard lets it run only when every candidate is former stock, and slackpkg still
 shows its list and asks. On -current, packages are dropped often, and leaving
 their old libraries in place can hide a breakage until much later.
+
+## Step results (D18)
+
+slackpkg's exit code proves little. `slackpkg update` exits 0 after a download
+error, a failed GPG check or a declined prompt (fact 73), and the package steps
+exit 0 both after their work and after a refusal (facts 15 and 17). So each
+step is confirmed by a separate check.
+
+| Step | Done | Nothing to do | Declined by the user | Failed |
+| --- | --- | --- | --- | --- |
+| `update` | Afterwards, `slackpkg check-updates` prints exactly the line of fact 1: the local copy matches the mirror. | - | Counted as failed: the lists are not up to date. | Anything else. |
+| `install-new`, `upgrade-all`, `clean-system` | Exit 0 and the package database changed. | Exit 20. | Exit 0 and the package database did not change. | Exit 1, or any other code. |
+
+**Exit 50 from `upgrade-all`**: slackpkg upgraded itself. The pre-flight checks
+run again, because a new slackpkg may bring a `slackpkg.conf.new`, and
+`upgrade-all` runs once more. A second exit 50 is a failure.
+
+**Effect on the rest of the run:**
+
+- After a failed step, no further slackpkg step runs. The kernel and
+  bootloader check and the breakage check after the upgrade still run.
+- After a declined step the run goes on with the next step. Declining
+  `upgrade-all` does not skip `clean-system`: removing dropped packages does not
+  depend on the upgrade.
+- Ctrl+C: slackpkg traps it and may exit 0, so the tool traps it too and
+  records the run as cancelled at the current step.
+
+**Result of the run**, shown in the summary:
+
+- completed;
+- completed with warnings: `clean-system` skipped by its guard, `.new` files
+  left, or a restart needed;
+- failed at step X;
+- cancelled at step X.
 
 ## Left out of this milestone
 

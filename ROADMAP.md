@@ -219,7 +219,7 @@ first milestone that runs as root.
 - [x] Author: write down the snapshot and restore procedure in `BUILD.md`
       (2026-11-14; a bundle written to a cloud drive in the guest reached the
       server. No restore has been made yet.)
-- [ ] Settle D12 to D16, D18, D19, D26 and D27 (D12 to D16 settled)
+- [ ] Settle D12 to D16, D18, D19, D26 and D27 (D12 to D16 and D18 settled)
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
       with the tool, and refuse to run commands as root when no row matches
@@ -419,7 +419,6 @@ settled decision moves to the decision log.
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
 | D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
 | D17 | M4 | Which terminal emulator the tray launches and how |
-| D18 | M3 | Table of results for each step and for the run: exit code and the output that confirms it |
 | D19 | M3 | Handling of slackpkg+ |
 | D20 | M5 | Flatpak system updates as root or through polkit; whether runtime updates count |
 | D21 | M6 | Data source for SBo updates without root, or SBo checked only inside the cycle |
@@ -472,3 +471,4 @@ settled decision moves to the decision log.
 | 2026-11-14 | D14: the bootloader is detected, not stored; only GRUB on EFI is recognised, and anything else is blocked as untested. A kernel change is a change in any package that ships `/boot/vmlinuz*`. After one, the tool checks `grub.cfg`, the module directory and the initrd, offers `update-grub` only if that check fails, and if it still fails tells the user not to restart. Details in `docs/design/milestone-3-slackpkg-cycle.md`. |
 | 2026-11-14 | D15: the run is started inside a tmux session owned by the invoking user; the terminal only attaches to it, and `slack-update attach` attaches again after the window was closed. Ignoring the hang-up signal was rejected because slackpkg's dialogs then lose their terminal. |
 | 2026-11-14 | D16: the installed release is read from `VERSION_CODENAME` in `/etc/os-release` (`current`), or from `VERSION_ID` when the codename is `stable`; anything else blocks. The mirror release is read from the mirror line as slackpkg does. A mismatch, or a change since the last run, blocks. `clean-system` is on by default, behind its guard; `--no-clean-system` skips it. |
+| 2026-11-14 | D18: each step is confirmed by a separate check, not by its exit code alone: `update` by a following `check-updates` that reports no updates; the package steps by exit 20 or by a change in the package database. Exit 50 reruns the pre-flight and `upgrade-all` once. A failed step stops the slackpkg steps; a declined step does not. The run ends completed, completed with warnings, failed at a step or cancelled at a step. Table in `docs/design/milestone-3-slackpkg-cycle.md`. |
