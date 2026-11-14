@@ -14,10 +14,10 @@ the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
 Milestone 3 is implemented on the branch `milestone-3-slackpkg-cycle`
 (`upgrade`, `attach`, the root phase, the tests of `make check` and their
-documentation in `README.md` and `BUILD.md`). `sudo make check-root` waits for
-its first run as root by the author, and the exit criteria on the test
-machine are not started. Milestones 4 to 8 are not started; a few measurements
-for them were made early and are already ticked.
+documentation in `README.md` and `BUILD.md`). `sudo make check-root` passed its
+first run as root on 2026-11-14 (facts 75 to 77), and the exit criteria on the
+test machine are not started. Milestones 4 to 8 are not started; a few
+measurements for them were made early and are already ticked.
 
 ## How to read this file
 
@@ -241,7 +241,7 @@ first milestone that runs as root.
 - [x] Turn that fixture into the cycle tests: more packages, a `.new` file, a
       fake kernel package, a slackpkg self-upgrade, a tagged package and a
       former stock package (2026-11-14; `make check-root` in
-      `tests/check-root.sh`; its first run as root is pending)
+      `tests/check-root.sh`; its first run as root passed on 2026-11-14, fact 75)
 - [x] Implement the privilege model chosen in D12: an unprivileged front end and
       one root phase with a fixed command set, its own `PATH`, and a root-owned
       configuration that is parsed and never sourced (2026-11-14;

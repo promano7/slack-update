@@ -190,6 +190,18 @@ by `status`; both gave the same state, and `check.log` got one line per run.
 | 73 | `slackpkg update` ends through `cleanup`, which exits 0 unless an error was written to slackpkg's `error.log`. So it exits 0 after "Error downloading from ... Please check your mirror", after a failed GPG check of `CHECKSUMS.md5`, and after the user answers no to "No changes in ChangeLog.txt ... download all other files" or to "FILELIST.TXT seems to be older than the last one" (`updatefilelists` and `cleanup` in `core-functions.sh`, slackpkg 16.0.1). | source |
 | 74 | `/usr/sbin/slackpkg` sources every `/usr/libexec/slackpkg/functions.d/*.sh` (line 310). The stock directory holds `dialog-functions.sh` and `post-functions.sh`, both shipped by the `slackpkg` package. slackpkg+ is not installed on this machine. | source, run |
 
+## The cycle in a separate root (make check-root)
+
+Run by the author on 2026-11-14 on the development machine (slackpkg 16.0.1),
+with `sudo make check-root` at commit `08fa9af`. It extends facts 18b, 25b and
+25c from the clone to the real slackpkg driven by the root phase itself.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 75 | A test copy of the root phase (built with its paths in a separate root and a fake `update-grub`), run as root in a tmux pane with the real slackpkg and the real `script`, completed two whole cycles against a `file://` mirror; all 42 checks passed. Run 1: the new ChangeLog entries were shown in `less`; `install-new` installed the package marked "Added."; `upgrade-all` upgraded the package named `slackpkg` first and exited 50, the pre-flight ran again and `upgrade-all` ran a second time; the `blacklist.new` it shipped was overwritten at slackpkg's `.new` prompt and the lost line `[0-9]+_csb` was reported; the guard skipped `clean-system` for the package tagged `_sut` and named its blacklist line `[0-9]+_sut`; the kernel check offered `update-grub` for the stale `grub.cfg` and the fake ran. The run ended "completed with warnings" (exit 1). Run 2, after the tagged package was removed: `clean-system` removed only the untagged package that the ChangeLog marks "Removed.", and the run ended "completed" (exit 0). No `/var/lock/slackpkg.*` was left, and the listings (name, type, size, mtime, mode, owner) of the real `/var/lib/pkgtools`, `/var/log/pkgtools`, `/var/lib/slackpkg`, `/etc/slackpkg`, `/boot`, `/var/cache/packages`, `/var/lib/slack-update` and `/var/log/slack-update` were unchanged. | run |
+| 76 | `slackpkg update` runs `get_gpg_key && import_gpg_key` whenever `GPGFIRSTTIME` is 0 (`/usr/sbin/slackpkg` lines 352-353), whatever `CHECKGPG` says. `GPGFIRSTTIME` counts the Slackware key in `gpg --list-keys` (`core-functions.sh` line 409). `get_gpg_key` (line 580) pings www.slackware.com and downloads the key, or asks whether to take it from the mirror; `import_gpg_key` (line 613) runs `mkdir -p ~/.gnupg` and imports it into the keyring of `$HOME`, root's real keyring, not one under `ROOT`. `make check-root` therefore refuses when root's keyring lacks the key. | source |
+| 77 | After `install`, `upgrade`, `upgrade-all` and `install-new`, slackpkg runs `lookoldpkgfiles` (`/usr/sbin/slackpkg` line 633, when `POSTINST` is not off). When `KEEP_N_LAST_PKG_METADATA` is set above 0 (`post-functions.sh` line 358) it deletes old entries from `removed_packages` and `removed_scripts` under `/var/lib/pkgtools`, or `/var/log` when that directory is missing (lines 362-364 and 397). It ignores `ROOT`, so a run in a separate root would delete on the real system. `make check-root` writes its own `slackpkg.conf` for that reason. | source |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an

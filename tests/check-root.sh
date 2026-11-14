@@ -236,7 +236,8 @@ cr_dir_used() {
 	for proc in /proc/[0-9]*; do
 		[ "${proc##*/}" != "$$" ] || continue
 		args=()
-		mapfile -d '' args <"${proc}/cmdline" 2>/dev/null || continue
+		# A process can end between the glob and the open; say nothing then.
+		{ mapfile -d '' args <"${proc}/cmdline"; } 2>/dev/null || continue
 		case " ${args[*]} " in
 		*"${CR_DIR}"*) return 0 ;;
 		esac
