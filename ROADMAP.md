@@ -234,10 +234,11 @@ first milestone that runs as root.
       machine with a snapshot taken.
       (2026-11-14; `cycle_config`, `cycle_env_refusal` and the fakes in `tests/`)
 - [x] Test whether slackpkg can run against a local mirror of dummy packages in
-      a separate root (it can; see `prototype/make-slackpkg-fixture.sh`)
-- [ ] Turn that fixture into the cycle tests: more packages, a `.new` file, a
+      a separate root (it can; the fixture is now in `tests/check-root.sh`)
+- [x] Turn that fixture into the cycle tests: more packages, a `.new` file, a
       fake kernel package, a slackpkg self-upgrade, a tagged package and a
-      former stock package
+      former stock package (2026-11-14; `make check-root` in
+      `tests/check-root.sh`; its first run as root is pending)
 - [x] Implement the privilege model chosen in D12: an unprivileged front end and
       one root phase with a fixed command set, its own `PATH`, and a root-owned
       configuration that is parsed and never sourced (2026-11-14;

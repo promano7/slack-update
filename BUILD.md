@@ -92,6 +92,7 @@ make clean
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |
 | `tests/test-*.sh` | Test files, one per area. |
+| `tests/check-root.sh` | The cycle test with the real slackpkg in a separate root, run as root by `make check-root`. |
 | `prototype/` | Throwaway scripts used to collect evidence. They are not installed and have no tests; `make lint` checks their syntax. |
 | `docs/` | Project documents. |
 
@@ -105,9 +106,14 @@ up by its name.
 
 `make check` never needs root. A test that needs root runs in a separate root
 directory whenever it can: slackpkg honours `ROOT` and a `file://` mirror
-(facts 24 and 25b), and `prototype/make-slackpkg-fixture.sh` builds such a
-mirror. Note that slackpkg's lock in `/var/lock` is shared with the real system
-even then (fact 25d).
+(facts 24 and 25b). `make check-root` (`tests/check-root.sh`) builds such a
+mirror and runs the cycle there with the real slackpkg. Run `make` as your
+user first, then `sudo make check-root`: it builds nothing in the repository,
+and refuses when `build/` is missing or out of date. It writes only in a
+directory it makes with `mktemp -d` and removes at the end, and in
+`/var/lib/slack-update/run.lock`, which it holds so that `slack-update watch`
+skips its checks meanwhile: slackpkg's lock in `/var/lock` is shared with the
+real system even then (fact 25d).
 
 A test that needs the real system as root, such as a `clean-system` guard test
 or removing a library, runs on the test machine only after a snapshot of the

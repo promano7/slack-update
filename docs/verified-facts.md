@@ -73,7 +73,7 @@ read.
 | 24 | The `ROOT` environment variable is honoured for the configuration directory, the work directory and the package database. | source |
 | 25 | `slackpkg download` fetches packages without installing them. | source |
 | 25b | slackpkg completes a whole cycle with `ROOT` set to a separate directory and a `file://` mirror of dummy packages: `update`, `install-new` (installed the package marked "Added." in the ChangeLog), `upgrade-all` (1.0 to 2.0) and `clean-system` (removed the package absent from the mirror). The real package database and `/var/lib/slackpkg` were unchanged. | run (clone) |
-| 25c | A mirror needs these files for `update` to succeed: `ChangeLog.txt`, `FILELIST.TXT` (first line a date in the C locale), `CHECKSUMS.md5`, `CHECKSUMS.md5.asc` (any text containing "PGP" when run with `-checkgpg=off`), and per package set `MANIFEST.bz2` and `PACKAGES.TXT`. `prototype/make-slackpkg-fixture.sh` builds such a mirror. | run (clone) |
+| 25c | A mirror needs these files for `update` to succeed: `ChangeLog.txt`, `FILELIST.TXT` (first line a date in the C locale), `CHECKSUMS.md5`, `CHECKSUMS.md5.asc` (any text containing "PGP" when run with `-checkgpg=off`), and per package set `MANIFEST.bz2` and `PACKAGES.TXT`. `tests/check-root.sh` builds such a mirror. | run (clone) |
 | 25d | The lock in `/var/lock` is not affected by `ROOT`: a run in a separate root still blocks, and is blocked by, a run on the real system. | source |
 
 ## Package database

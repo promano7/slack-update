@@ -35,10 +35,10 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	tests/fake-bus.sh tests/fake-notify.sh tests/update-fixture.sh \
 	tests/cycle-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
 	tests/fake-tmux.sh tests/fake-update-grub.sh tests/fake-df.sh \
-	tests/fake-uname.sh tests/fake-script.sh \
+	tests/fake-uname.sh tests/fake-script.sh tests/check-root.sh \
 	$(wildcard tests/test-*.sh) $(wildcard prototype/*.sh)
 
-.PHONY: all check lint install uninstall clean
+.PHONY: all check check-root lint install uninstall clean
 
 all: $(SCRIPTS)
 
@@ -61,6 +61,14 @@ check: all lint
 	SLACK_UPDATE_ROOT_PHASE_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-root \
 	EXPECTED_VERSION=$(VERSION) \
 	bash tests/run-tests.sh
+
+# The cycle test with the real slackpkg in a separate root. It needs root and
+# is run by hand: "make" as your user first, then "sudo make check-root". It
+# has no prerequisite, so that a make run as root writes nothing here; the
+# script refuses when the build is missing or older than its sources.
+check-root:
+	CHECK_ROOT_VERSION=$(VERSION) CHECK_ROOT_LIBEXECDIR=$(LIBEXECDIR) \
+	bash tests/check-root.sh
 
 # bash -n always runs. shellcheck is not part of stock Slackware, so it runs
 # only when it is installed.
