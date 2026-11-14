@@ -219,6 +219,15 @@ cycle_fixture_new
 sed -i 's/^# v16.0$/# v16/' "${R}/etc/slackpkg/slackpkg.conf"
 pf root
 expect_none "a shorter version is a prefix" conf-outdated
+cycle_fixture_new
+sed -i '/^# v16.0$/d' "${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_block "no SLACKCFVERSION and no version comment" conf-outdated
+assert_contains "the message says the version is not found" "no version" "$(finding conf-outdated)"
+cycle_fixture_new
+printf 'SLACKCFVERSION=\n' >>"${R}/etc/slackpkg/slackpkg.conf"
+pf root
+expect_none "an empty SLACKCFVERSION falls back to the comment" conf-outdated
 
 # --- batch ---
 cycle_fixture_new

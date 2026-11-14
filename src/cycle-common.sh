@@ -699,7 +699,7 @@ cycle_pf_reboot() {
 
 # cycle_pf_conf_outdated - repeat the test of system_checkup in slackpkg: the
 # version of slackpkg.conf (SLACKCFVERSION, else the "# vX" comment) must be
-# the leading characters of the installed slackpkg version.
+# the leading characters of the installed slackpkg version, and not empty.
 cycle_pf_conf_outdated() {
 	local cfv installed="" record line
 	if ! cfv=$(cycle_conf_get SLACKCFVERSION); then
@@ -722,6 +722,10 @@ cycle_pf_conf_outdated() {
 	done
 	if [ -z "${installed}" ]; then
 		cycle_pf_emit block conf-outdated "the installed slackpkg package was not found"
+	elif [ -z "${cfv}" ]; then
+		# system_checkup refuses an empty version too.
+		cycle_pf_emit block conf-outdated \
+			"slackpkg.conf has no version (no SLACKCFVERSION and no '# vX' line), so slackpkg would refuse it; run 'slackpkg new-config'"
 	elif [ "${cfv}" != "${installed:0:${#cfv}}" ]; then
 		cycle_pf_emit block conf-outdated \
 			"slackpkg.conf is for version '${cfv}' but slackpkg is ${installed}; run 'slackpkg new-config'"
