@@ -33,6 +33,11 @@ readonly EXIT_UNKNOWN=3
 # codes, which commands use to report their own results.
 readonly EXIT_USAGE=64
 
+# Root phase of the slackpkg cycle, installed next to the command.
+readonly CYCLE_ROOT_PHASE="@LIBEXECDIR@/slack-update/slack-update-root"
+
+# @CYCLE_COMMON@
+
 usage() {
 	cat <<EOF
 Usage: ${PROGRAM_NAME} COMMAND
@@ -1347,4 +1352,4 @@ main() {
 	esac
 }
 
-main "$@"
+main "$@"; exit $?
