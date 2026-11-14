@@ -464,7 +464,7 @@ what needs your attention:
 ==> Summary of the run
 The run completed with warnings: a restart is needed for the new kernel.
   update        done (check-updates confirms that the package lists match the mirror)
-  install-new   nothing to do (nothing to do)
+  install-new   nothing (nothing to do)
   upgrade-all   done (212 package(s) changed)
   clean-system  skipped (--no-clean-system was given)
   kernel        ok (the new kernel is in grub.cfg, with its modules and initrd)
@@ -473,12 +473,13 @@ The run completed with warnings: a restart is needed for the new kernel.
 | Result of a step | Meaning |
 | --- | --- |
 | `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
-| `nothing to do` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
+| `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
 | `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. |
 | `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The reason says which. |
 | `failed` | Anything else; the reason gives the exit code or what was missing. |
 | `cancelled` | You cancelled, or a signal came. |
-| `not run` | An earlier step failed or was cancelled. |
+| `interrupted` | The root phase stopped at this step without recording its end, for example because it was killed. |
+| `not run` | An earlier step failed or was cancelled, or the root phase stopped before it. |
 
 For `kernel` the results are `none` (no kernel package changed), `ok`, `fixed`
 (`update-grub` ran), `declined` and `failed`.
@@ -528,6 +529,13 @@ other keys appear when they have a value:
 A state `in-progress` while no run holds the lock means that the run stopped at
 that step without recording its end (a power failure, a killed process). The
 next run warns about it.
+
+When the root phase stops that way while slackpkg waits at a prompt, slackpkg
+goes on running in the same window, with its lock held. The tool then says so
+and waits until slackpkg has ended: answer its question, or end it. Do not
+close the window first: slackpkg does not trap the hang-up signal, so it would
+leave its lock in `/var/lock`, and every later run and check would be refused
+until the lock is removed.
 
 The directory of a run holds, as far as the run got:
 

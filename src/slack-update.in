@@ -1658,13 +1658,11 @@ upgrade_root() {
 	return 0
 }
 
-# upgrade_result_line STEP RESULT REASON - one line of the summary.
+# upgrade_result_line STEP RESULT REASON - one line of the summary, in the
+# words of the root phase's own summary.
 upgrade_result_line() {
 	local text=$2
-	case "$2" in
-	"") text="not run" ;;
-	nothing) text="nothing to do" ;;
-	esac
+	[ -n "${text}" ] || text="not run"
 	if [ -n "$3" ]; then
 		printf '  %-13s %s (%s)\n' "$1" "${text}" "$3"
 	else
@@ -1829,7 +1827,11 @@ upgrade_summary() {
 		key=${step//-/_}
 		result=RS_RESULT_${key^^}
 		why=RS_REASON_${key^^}
-		upgrade_result_line "${step}" "${!result}" "${!why}"
+		if [ "${state}" = in-progress ] && [ "${step}" = "${RS_STEP}" ] && [ -z "${!result}" ]; then
+			upgrade_result_line "${step}" interrupted ""
+		else
+			upgrade_result_line "${step}" "${!result}" "${!why}"
+		fi
 	done
 	upgrade_summary_kernel
 	if [ "${state}" = cancelled ]; then
@@ -1852,6 +1854,60 @@ upgrade_summary() {
 	completed-with-warnings) UPGRADE_CODE=1 ;;
 	*) UPGRADE_CODE=2 ;;
 	esac
+}
+
+# upgrade_after_line - one line on what the breakage check after the upgrade
+# found, from UPGRADE_BREAKAGE and UPGRADE_NEW; the summary has the details.
+upgrade_after_line() {
+	case "${UPGRADE_BREAKAGE}" in
+	compared)
+		if [ -z "${UPGRADE_NEW}" ]; then
+			printf 'No new breakage found.\n'
+		else
+			printf 'New breakage found; it is listed in the summary.\n'
+		fi
+		;;
+	uncompared)
+		if [ -z "${UPGRADE_NEW}" ]; then
+			printf 'No breakage found.\n'
+		else
+			printf 'Breakage found; it is listed in the summary.\n'
+		fi
+		;;
+	*) printf 'The breakage check did not finish.\n' ;;
+	esac
+}
+
+# upgrade_slackpkg_live - print the PID of a slackpkg lock file in the lock
+# directory whose process still runs; return 1 when there is none.
+upgrade_slackpkg_live() {
+	local file pid
+	for file in "${CY_LOCK_DIR}"/slackpkg.*; do
+		[ -e "${file}" ] || continue
+		pid=${file##*.}
+		if [[ ${pid} =~ ^[0-9]+$ ]] && [ -e "/proc/${pid}" ]; then
+			printf '%s\n' "${pid}"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# upgrade_wait_slackpkg - after a root phase that stopped without recording
+# its end. A slackpkg it started may still run in this terminal, waiting at
+# a prompt with its lock held. Closing the window then would end it by
+# SIGHUP, which slackpkg does not trap, and leave its lock behind (fact 12),
+# so say so and wait until it has ended.
+upgrade_wait_slackpkg() {
+	local pid
+	pid=$(upgrade_slackpkg_live) || return 0
+	printf '\n%s: the root phase stopped, but slackpkg is still running in this window (process %s).\n' \
+		"${PROGRAM_NAME}" "${pid}" >&2
+	printf 'Answer its question above, or wait for it to end; do not close this window until it has ended.\n' >&2
+	while upgrade_slackpkg_live >/dev/null; do
+		sleep 1
+	done
+	printf 'slackpkg has ended.\n' >&2
 }
 
 # upgrade_session SUDO DIR ROOT_ARGS... - the three phases of a run inside the
@@ -1887,6 +1943,7 @@ upgrade_session() {
 
 	# Phase 2: the root phase.
 	upgrade_root "${sudo}" "$@" || return "${EXIT_REFUSED}"
+	[ "${RS_STATE}" != in-progress ] || upgrade_wait_slackpkg
 
 	# Phase 3: the breakage check after, the update check, the summary.
 	printf '\n==> Breakage check after the upgrade\n'
@@ -1903,6 +1960,7 @@ upgrade_session() {
 		UPGRADE_NEW=$(upgrade_new_findings "${dir}/upgrade-broken-before" \
 			"${dir}/upgrade-broken-after")
 	fi
+	upgrade_after_line
 	printf '\n==> Update check\n'
 	(check_main) || true
 	upgrade_summary

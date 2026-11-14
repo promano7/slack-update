@@ -321,6 +321,10 @@ first milestone that runs as root.
 - [x] Make the script safe against being replaced while it runs (2026-11-14;
       both scripts run from `main "$@"; exit $?` on their last line; tested by
       overwriting both in place during a run in `tests/test-upgrade.sh`)
+- [x] After a root phase that stopped without recording its end, wait while a
+      slackpkg it started still runs in the window with its lock, and say so;
+      mark the step it stopped at as interrupted (2026-11-14, found in real
+      run 3, fact 83; tested by `tests/test-upgrade.sh`)
 - [x] Document in `README.md` every command the tool runs as root and every
       action it asks confirmation for (2026-11-14; the section "Upgrade" of
       `README.md`, and `BUILD.md` for `LIBEXECDIR` and `make check-root`)

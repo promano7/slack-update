@@ -389,6 +389,57 @@ assert_equal "a program that is not executable: exit 3" 3 "${STATUS}"
 assert_contains "a program that is not executable: the reason" "${FIXTURE}/bin/slack-update" "${ERR}"
 assert_equal "a program that is not executable: no tmux call" "" "$(logged "${FAKE_TMUX_LOG}")"
 
+# --- the wording of the summary ---
+# The front end gives each result in the words of the root phase, and the
+# section of the breakage check after the upgrade says what it found.
+
+# after_section - the section of the breakage check after the upgrade.
+after_section() {
+	printf '%s\n' "${OUT}" | sed -n '/^==> Breakage check after the upgrade$/,/^==> Update check$/p'
+}
+
+new_upgrade
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "a result is given in the words of the root phase" 1 \
+	"$(summary | grep -c -E '^  clean-system +nothing \(')"
+assert_contains "the breakage check after: no new breakage is said" \
+	"No new breakage found." "$(after_section)"
+
+new_upgrade
+program upgrade-all run "printf '\\tlibbar.so.2 => not found\\n' >'$(ldd_key /usr/bin/foo).out'"
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "the breakage check after: new breakage is said" \
+	"New breakage found; it is listed in the summary." "$(after_section)"
+
+# --- a root phase that stops without recording its end ---
+# The root phase is killed while slackpkg waits at a prompt: slackpkg lives
+# on in the same terminal, with its lock. The front end must say so and wait
+# for it to end before it goes on, so that the window is not closed under it.
+new_upgrade
+{
+	printf '#!/bin/bash\n'
+	printf "printf 'format=1\\\\nstate=in-progress\\\\nstep=update\\\\nstarted=%%s\\\\njournal=%%s\\\\n' \"\$(date +%%s)\" %q >%q\n" \
+		"${R}/var/log/slack-update/run-killed/journal" "${RUN_STATE}"
+	printf 'sleep 4 </dev/null >/dev/null 2>&1 &\n'
+	printf 'printf "%%s\\n" "$!" >%q\n' "${FIXTURE}/slackpkg.pid"
+	printf ': >%q"$!"\n' "${FIXTURE}/lock/slackpkg."
+	printf 'exit 137\n'
+} >"${FIXTURE}/killed-root-phase"
+chmod 755 "${FIXTURE}/killed-root-phase"
+export SLACK_UPDATE_ROOT_PHASE="${FIXTURE}/killed-root-phase"
+run_with "${ANSWERS_OK}" upgrade
+export SLACK_UPDATE_ROOT_PHASE="${SLACK_UPDATE_ROOT_PHASE_BUILT}"
+assert_equal "killed root phase: exit 2" 2 "${STATUS}"
+assert_contains "killed root phase: slackpkg still running is said" \
+	"slackpkg is still running in this window" "${ERR}"
+assert_equal "killed root phase: the front end waited for slackpkg to end" no \
+	"$(kill -0 "$(cat "${FIXTURE}/slackpkg.pid")" 2>/dev/null && echo yes || echo no)"
+assert_contains "killed root phase: the run did not finish" "The run did not finish" "$(summary)"
+assert_equal "killed root phase: the step it stopped at is interrupted" 1 \
+	"$(summary | grep -c -E '^  update +interrupted$')"
+assert_equal "killed root phase: the later steps are not run" 1 \
+	"$(summary | grep -c -E '^  upgrade-all +not run$')"
+
 # --- the breakage check before and after ---
 new_upgrade
 ldd_missing /usr/bin/foo libold.so.1
