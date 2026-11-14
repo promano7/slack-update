@@ -104,11 +104,16 @@ gate
 assert_equal "trimmed mirror passes" 0 "${STATUS}"
 fresh
 printf 'https://example.org/slackware64-current\n' >"${R}/etc/slackpkg/mirrors"
-assert_equal "mirror without slash gives curren" curren \
+assert_equal "mirror without slash gets one" "https://example.org/slackware64-current/" \
+	"$(cycle_mirror_lines)"
+assert_equal "mirror without slash gives current" current \
 	"$(cycle_mirror_release "$(cycle_mirror_lines)")"
 gate
-assert_equal "mirror without slash is refused" 1 "${STATUS}"
-assert_contains "refusal names curren" "mirror release is curren" "${OUT}"
+assert_equal "mirror without slash passes" 0 "${STATUS}"
+fresh
+printf 'https://example.org/slackware64-current///\n' >"${R}/etc/slackpkg/mirrors"
+assert_equal "several slashes become one" "https://example.org/slackware64-current/" \
+	"$(cycle_mirror_lines)"
 fresh
 printf 'https://a/slackware64-current/\nhttps://b/slackware64-current/\n' \
 	>"${R}/etc/slackpkg/mirrors"

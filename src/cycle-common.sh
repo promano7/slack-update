@@ -213,7 +213,8 @@ cycle_installed_release() {
 
 # cycle_mirror_lines - print the mirror lines of slackpkg, read as
 # /usr/sbin/slackpkg reads them: leading and trailing blanks removed, lines
-# with a blank inside dropped, only known URI schemes kept.
+# with a blank inside dropped, only known URI schemes kept, and the line
+# ended by exactly one slash.
 cycle_mirror_lines() {
 	local line
 	[ -r "${CY_ETC}/slackpkg/mirrors" ] || return 0
@@ -226,7 +227,11 @@ cycle_mirror_lines() {
 		case "${line}" in
 		*[[:blank:]]*) ;;
 		file://* | cdrom://* | local://* | http://* | https://* | ftp://* | ftps://*)
-			printf '%s\n' "${line}"
+			# Trailing slashes become exactly one.
+			while [ "${line%/}" != "${line}" ]; do
+				line=${line%/}
+			done
+			printf '%s/\n' "${line}"
 			;;
 		esac
 	done <"${CY_ETC}/slackpkg/mirrors"
