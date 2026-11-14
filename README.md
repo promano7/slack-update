@@ -7,10 +7,15 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project is at its second milestone. The installed command can report
-third-party packages that an upgrade has broken (`slack-update broken`) and
-tell when new Slackware updates exist (`slack-update check`, `status` and
-`watch`, below). **It does not install any update yet.**
+The project is at its third milestone. The installed command can run the
+stock Slackware update cycle in a terminal with checks, guards and a summary
+(`slack-update upgrade` and `attach`, below), report third-party packages
+that an upgrade has broken (`slack-update broken`) and tell when new
+Slackware updates exist (`slack-update check`, `status` and `watch`).
+`upgrade` runs commands as root, so it runs only on the tested configuration:
+Slackware -current with GRUB on EFI and plain slackpkg. It has been tested by
+the author only. Flatpak, SlackBuilds.org and Cinnamon SlackBuilds updates are
+not covered yet.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
 
@@ -34,13 +39,17 @@ make
 make install        # as root
 ```
 
-This installs `/usr/bin/slack-update` and the autostart entry
-`/etc/xdg/autostart/slack-update-watch.desktop` (see "Update check"). To
+This installs `/usr/bin/slack-update`, the root phase of `upgrade`
+`/usr/libexec/slack-update/slack-update-root` (see "Upgrade") and the
+autostart entry `/etc/xdg/autostart/slack-update-watch.desktop` (see "Update
+check"). To
 install somewhere else, or to remove it, see [BUILD.md](BUILD.md).
 
 ## Run
 
 ```sh
+slack-update upgrade
+slack-update attach
 slack-update check
 slack-update status
 slack-update watch
@@ -94,12 +103,16 @@ output is kept with it).
 | --- | --- | --- | --- |
 | 0 | No new updates | No new updates | Normal end, or another `watch` of the same user is already running |
 | 1 | Updates available | Updates available | |
-| 2 | The check failed, or its result could not be stored; also when run as root | The last check failed | Refused: run as root, no state directory (or it cannot be created), the lock cannot be opened, or no session bus |
+| 2 | The check failed, or its result could not be stored; also when run as root, or while an `upgrade` run holds the run lock (no check is made, and a message says so) | The last check failed | Refused: run as root, no state directory (or it cannot be created), the lock cannot be opened, or no session bus |
 | 3 | | Unknown: no valid result | |
 | 64 | Wrong command line | Wrong command line | Wrong command line |
 
 A notification that could not be sent does not change the exit status of
 `check`.
+
+While `slack-update upgrade` is running, a check would take slackpkg's lock and
+make a step of the run do nothing. So `check` and `watch` do not check then
+(see "Files" under "Upgrade").
 
 ### When `watch` checks, and when it notifies
 
@@ -148,10 +161,362 @@ directory as the files of `broken`.
 | `check.log` | One line per check: time, state, reason, slackpkg exit code, first output line, and the notification result (`sent`, `failed` or `-`). It is cut to its last 1000 lines when it passes 1100. |
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
+| `upgrade-exit`, `upgrade-broken-before`, `upgrade-broken-after` | Files of the last `upgrade` run, described under "Upgrade". |
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
 until the next check.
+
+## Upgrade
+
+`slack-update upgrade` runs the stock Slackware update cycle for you, in order,
+with checks before it and a summary after it: `slackpkg update`,
+`install-new`, `upgrade-all`, `clean-system`, then a check of the kernel and
+of the boot loader. slackpkg keeps its own dialogs: every package change is
+still confirmed by you, in slackpkg's own prompt.
+
+```sh
+slack-update upgrade [--sudo] [--no-clean-system]
+slack-update attach
+```
+
+Run it as a normal user, in a terminal of your desktop or on a plain console.
+It refuses to run as root.
+
+| Option | Meaning |
+| --- | --- |
+| `--sudo` | Get root with `sudo` instead of `su`. |
+| `--no-clean-system` | Do not run `slackpkg clean-system`. |
+
+This is the first command of slack-update that runs as root, so it runs only
+on a configuration that has been tested: Slackware -current, GRUB on EFI, and
+plain slackpkg (no `slackpkg+` and no other plug-in in
+`/usr/libexec/slackpkg/functions.d`). On anything else it refuses before it
+asks for a password, and says which value it found. Slackware 16.0, lilo and
+elilo are not supported yet.
+
+The tool is written so that nothing it does not recognise counts as success: a
+step is "done" only when the result can be seen, not because slackpkg exited
+with 0.
+
+### What it does
+
+A run has three parts.
+
+1. **As you.** The pre-flight checks that need no root (below), then the
+   breakage check (`slack-update broken`) as it is before the upgrade.
+2. **One root phase.** Root is obtained once, with `su` (the root password) or,
+   with `--sudo`, with `sudo` (your password). The root phase is the program
+   `/usr/libexec/slack-update/slack-update-root`. It clears its environment,
+   sets its own `PATH`, takes the run lock, runs the pre-flight checks again
+   (it trusts nothing the first part found), and then runs the steps.
+3. **As you again.** The breakage check after the upgrade, a `slack-update
+   check` so that `status` is current at once, and the summary.
+
+The steps of the root phase, in order:
+
+1. `update`: `slackpkg update`, then `slackpkg check-updates`. The step is done
+   only when `check-updates` says that the local copy matches the mirror.
+   Then the new ChangeLog entries are shown, and you are asked whether to
+   continue.
+2. `install-new`: `slackpkg install-new`.
+3. `upgrade-all`: `slackpkg upgrade-all`. When slackpkg upgrades itself (exit
+   code 50), the pre-flight checks run again and `upgrade-all` runs once more.
+   A second exit 50 is a failure.
+4. `clean-system`: `slackpkg clean-system`, only when the guard allows it (see
+   "The `clean-system` guard"). `--no-clean-system` skips it.
+5. The kernel and boot loader check, also when an earlier step failed.
+
+After the package steps the tool compares `/etc/slackpkg/blacklist` with the
+copy taken before the run, and reports every line that is gone.
+
+### Every command run as root
+
+All of them run inside the root phase, with `LC_ALL=C`, in the order below.
+`slackpkg` is run as `/usr/sbin/slackpkg`, inside `script`, so that its dialogs
+keep a terminal while its output is recorded.
+
+| Command | When |
+| --- | --- |
+| `su root -c ...` or `sudo -- ...` | Once, to start the root phase. |
+| `slackpkg update` | Step `update`. |
+| `slackpkg check-updates` | Right after `update`, to confirm it. |
+| `less` | Shows the new ChangeLog entries, when output goes to a terminal. It runs with `LESSSECURE=1`, so it has no shell escape. Press `q` to leave it. |
+| `slackpkg install-new` | Step `install-new`. |
+| `slackpkg upgrade-all` | Step `upgrade-all`; a second time after exit 50. |
+| `slackpkg -dialog=off -batch=on -default_answer=n clean-system` | The guard of `clean-system`. It only lists the candidates and removes nothing. |
+| `slackpkg clean-system` | Step `clean-system`, only when the guard says every candidate is former stock. This is the one you answer. |
+| `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). |
+
+The root phase also reads `df`, `uname -r` and `find` to check the free space,
+the running kernel and the `.new` files, and copies four files into the run
+directory. It writes only under `/var/lib/slack-update` and
+`/var/log/slack-update`, and never in a user's home.
+
+### Every question it asks
+
+| Question | From | When | No means |
+| --- | --- | --- | --- |
+| `Continue anyway? [y/N]` | you | For each pre-flight warning | The run does not start (exit 3). |
+| `Continue without the comparison? [y/N]` | you | The breakage check before the upgrade did not finish | The run does not start (exit 3). |
+| The root password (`su`) or your password (`sudo`) | su, sudo | Once, when the root phase starts | |
+| `Continue anyway? [y/N]` | root phase | A warning that only the root phase found, or found after slackpkg upgraded itself | The run does not start; after a self-upgrade it ends as cancelled. |
+| `Continue with the upgrade? [y/N]` | root phase | After `update`, once the new ChangeLog entries were shown | The run ends as cancelled at step `update`. Nothing was installed yet. |
+| slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
+| `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
+| `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
+
+A warning you confirmed in the first part is passed to the root phase and not
+asked again. Only `y` or `Y` means yes; anything else, or the end of the input,
+means no.
+
+### Pre-flight checks
+
+Each check is a **block** (the run does not start), a **warn** (you are asked)
+or **info** (shown, the run goes on). The first part runs the checks that need
+no root and refuses before the password is asked for; the root phase runs all
+of them again.
+
+| Check | Level |
+| --- | --- |
+| The command is run as root | block |
+| The configuration is not the tested one (release, boot loader, slackpkg variant) | block |
+| Another run is in progress (the run lock) | block |
+| A slackpkg lock exists in `/var/lock`, whether its process runs or not | block |
+| No mirror is selected, or more than one | block |
+| The mirror release differs from the installed release | block |
+| `slackpkg.conf` is outdated (`slackpkg new-config`) | block |
+| `BATCH=on` or `DEFAULT_ANSWER=y` in `slackpkg.conf` | block |
+| Less than 5 GB free in slackpkg's `TEMP` directory or in `/` | block |
+| Between 5 and 10 GB free there | warn |
+| The releases changed since the last completed run | warn |
+| A tagged package that no line of `/etc/slackpkg/blacklist` covers | warn |
+| The running kernel is not the installed kernel (a reboot is pending) | warn |
+| The previous run did not finish | warn |
+| `CHECKGPG=off` | warn |
+| A graphical session; no AC power; `.new` files left from before | info |
+
+The mirror is the one line of `/etc/slackpkg/mirrors` that slackpkg itself
+uses, read by slackpkg's own rule: blanks at both ends are removed, a line with
+a blank inside is dropped, only a known URL scheme counts, and a final `/` is
+added when it is missing. So a line without the final `/` is fine, but a line
+with a blank or a `# comment` after the URL is not a mirror for slackpkg, and
+so not for this tool.
+
+**Settings of `slackpkg.conf`.** slackpkg reads its configuration as a shell
+script. This tool does not run it: it reads `BATCH`, `DEFAULT_ANSWER`,
+`CHECKGPG`, `TEMP` and the version of the file (`SLACKCFVERSION`) line by line,
+and understands only the plain forms `KEY=value`, `KEY='value'` and
+`KEY="value"`, with an optional `export ` in front and an optional `# comment`
+after. A value without quotes may hold only letters, digits and `_ . / : @ %
++ , = -`; a value in double quotes may not hold `$`, a backquote or a
+backslash. Any other form that assigns one of these keys (`BATCH+=on`,
+`BATCH=$MODE`, `BATCH=on; ...`) makes the check **fail closed**. You see a
+line such as `slack-update: BATCH in slackpkg.conf is set in a form this tool
+cannot read`, as a block (for `CHECKGPG` as a warning). Nothing was run.
+Rewrite that setting in a plain form, for example `BATCH=off`, and run again.
+A key that is not set at all is fine: the default is used.
+
+### Skipping a step, and stopping
+
+In the dialog of slackpkg, **confirm with nothing selected** to skip that one
+step. slackpkg then changes nothing, the tool records the step as "declined",
+and the run goes on with the next step. Declining `upgrade-all` does not skip
+`clean-system`.
+
+**Cancel** or `Esc` in the dialog, or `Ctrl+C`, stops the whole run: it ends as
+**cancelled** at that step, and no further slackpkg step runs. The kernel check
+and the breakage check after the upgrade still run, and the summary is shown.
+When you cancel by mistake, the summary says how to skip a step instead, and
+`slack-update upgrade` can be run again.
+
+A step that fails also stops the slackpkg steps after it; the kernel check and
+the summary still follow. A step whose output says "Another instance of
+slackpkg is running" has failed, whatever slackpkg's exit code was; it is never
+counted as declined.
+
+### The `clean-system` guard
+
+`clean-system` is on by default: on -current, packages are dropped often, and
+their old libraries can hide a breakage until much later. Before it runs, the
+tool lists the candidates with slackpkg's dry run (the `-dialog=off -batch=on
+-default_answer=n` line above). The step runs only when every candidate is
+**former stock**: it has no tag, its name is not in the stock list, and the
+ChangeLog says `Removed.` for exactly that name, version, architecture and
+build. If a candidate is not, or if the list is not what the tool expects, the
+step is skipped, the run is "completed with warnings", and the tool names each
+package and the line that would keep it from being removed:
+
+```
+slack-update: clean-system was skipped: it would remove packages that are not known to be former stock:
+slack-update:   foo-1.2-x86_64-1_SBo (the blacklist line that covers it: [0-9]+_SBo)
+slack-update: If a package is yours, add its line to /etc/slackpkg/blacklist; if you know it is an old stock package, remove it with removepkg.
+```
+
+A line of the blacklist is a regular expression (slackpkg reads it with
+`grep -E`), so the line the tool shows has every `+` written `\+`: for the
+package `libfoo++-1.0-x86_64-1` it is `libfoo\+\+`. Copy it as it is shown.
+
+`--no-clean-system` skips the step too, but it is your choice, so it does not by
+itself make the run "completed with warnings".
+
+### Kernel and boot loader
+
+A kernel change is a change, between the package databases before and after the
+run, in a package that ships a file `/boot/vmlinuz*`. After one the tool checks
+that `/boot/grub/grub.cfg` is newer than the new kernel package and has a
+`linux` line for its version, that `/lib/modules/<version>` exists, and that
+`/boot/initrd-<version>.img` exists. The kernel package normally runs
+`update-grub` itself, and then nothing more is done.
+
+- When only `grub.cfg` is wrong (too old, or no `linux` line for the version),
+  the tool offers `update-grub`, asks `Run update-grub now?`, and checks again.
+- When the modules directory or the initrd is missing, `update-grub` could not
+  fix it, so it is **not** offered. The step fails at once, and the summary says
+  not to restart the machine and prints the commands to fix it by hand:
+  `update-grub`, `geninitrd` for the initrd, and reinstalling the kernel
+  package for its modules.
+- When you answer no, or `update-grub` fails, or the check still fails after it,
+  the step fails the same way.
+
+A new kernel that passes the check makes the run "completed with warnings",
+because the machine must be restarted to use it.
+
+### If the terminal closes
+
+The run is started inside a tmux session (the tmux server is named
+`slack-update`, and the session too), and your terminal only attaches to it.
+When the window closes, the run goes on, and waits at the prompt it has
+reached. To get it back, from any terminal or from a plain console:
+
+```sh
+slack-update attach
+```
+
+To leave the session without ending the run, detach with `Ctrl+b d`. `upgrade`
+then ends with status 0 and tells you how to attach again. When you run
+`upgrade` while your own run is open in its session, or after the root phase
+ended and the summary waits for Enter, it attaches to that session instead of
+starting a new one. When another run holds the lock, `upgrade` refuses; `attach`
+with no session says `No run is in progress.` and exits with 3.
+
+Any process of your user can type into that tmux session, including the part
+that runs as root. This is the same as typing `su` in your own terminal.
+
+### Exit status
+
+| Code | `upgrade` | `attach` |
+| --- | --- | --- |
+| 0 | The run completed; or the terminal was only detached and the run goes on | Attached |
+| 1 | Completed with warnings | |
+| 2 | Failed or cancelled at a step; or the run recorded no result | |
+| 3 | Refused before anything ran: a block, a warning you declined, a run in progress, no root phase started (`su` or `sudo` failed), or a missing program | No run in progress |
+| 64 | Wrong command line | Wrong command line |
+
+A run is **completed with warnings** when `clean-system` was skipped by its
+guard, `.new` files are left in `/etc`, a restart is needed for a new kernel,
+blacklist lines were lost, the journal could not be written, or the breakage
+check after the upgrade found a new problem or did not finish. It **failed**
+when a step failed or the kernel check failed. It was **cancelled** when you
+cancelled at a step, pressed `Ctrl+C`, or declined to continue after the
+ChangeLog.
+
+### The summary
+
+At the end the tool prints the result of the run, one line for each step, and
+what needs your attention:
+
+```
+==> Summary of the run
+The run completed with warnings: a restart is needed for the new kernel.
+  update        done (check-updates confirms that the package lists match the mirror)
+  install-new   nothing to do (nothing to do)
+  upgrade-all   done (212 package(s) changed)
+  clean-system  skipped (--no-clean-system was given)
+  kernel        ok (the new kernel is in grub.cfg, with its modules and initrd)
+```
+
+| Result of a step | Meaning |
+| --- | --- |
+| `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
+| `nothing to do` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
+| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. |
+| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The reason says which. |
+| `failed` | Anything else; the reason gives the exit code or what was missing. |
+| `cancelled` | You cancelled, or a signal came. |
+| `not run` | An earlier step failed or was cancelled. |
+
+For `kernel` the results are `none` (no kernel package changed), `ok`, `fixed`
+(`update-grub` ran), `declined` and `failed`.
+
+After the steps come, when they apply: the points of a failed kernel check and
+the commands to fix it, with "Do not restart the machine"; the hint to skip a
+step instead of cancelling; the blacklist lines lost during the run; the number
+of `.new` files left in `/etc`; "A restart is needed to use the new kernel";
+the result of the breakage check, which reports only the findings that are new
+since before the upgrade; a "Next:" list; and the path of the journal.
+
+### Files
+
+| Path | Owner | Content |
+| --- | --- | --- |
+| `/var/lib/slack-update/run.lock` | root, 0644 | The run lock, held by the root phase for the whole run. |
+| `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
+| `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
+| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, read by the command that started the session. |
+| `~/.local/state/slack-update/upgrade-broken-before` and `-after` | you | The breakage check before and after the last run, tab-separated, as `broken --tsv` prints it. They are rewritten by each run. |
+
+`check` and `watch` try to take the run lock without waiting. While a run holds
+it, `slack-update check` makes no check, says `A run of slack-update upgrade is
+in progress; no check was made.` and exits with 2. `watch` skips that wake and
+records nothing; it checks again at a later wake, and a run that ended after
+its last check makes the next check due at once. At its end the run itself does
+`slack-update check`, so `status` is current right after it.
+
+`run-state` is written by the root phase to a temporary file and renamed, so
+that it is never half written, and it is never run as a script. It is readable
+by everyone, and only root can change it. Its first line is `format=1`; the
+other keys appear when they have a value:
+
+| Key | Content |
+| --- | --- |
+| `state` | `in-progress`, `completed`, `completed-with-warnings`, `failed` or `cancelled`. |
+| `step` | The step running, or the step where the run failed or was cancelled. |
+| `started`, `ended` | Seconds since 1970 (`date +%s`). |
+| `journal` | The path of the journal of the run. |
+| `reason` | Why the run ended as it did. |
+| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system` or `kernel`. |
+| `restart_needed` | 1 when a new kernel is installed. |
+| `dotnew` | The number of `.new` files in `/etc` at the end. |
+| `blacklist_lost` | The number of blacklist lines lost during the run. |
+| `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |
+
+A state `in-progress` while no run holds the lock means that the run stopped at
+that step without recording its end (a power failure, a killed process). The
+next run warns about it.
+
+The directory of a run holds, as far as the run got:
+
+| File | Content |
+| --- | --- |
+| `journal` | One line per step, tab-separated: the time (ISO 8601), the step, the command, the exit code of slackpkg (`-` when none), the duration in seconds, the result, and the number of packages changed (`-` when it does not apply). Plain text, readable by everyone. |
+| `packages-before`, `kernel-before` | The package list and the kernel packages before the run. |
+| `blacklist`, `mirrors`, `slackpkg.conf` | Copies of the slackpkg configuration files taken before the run. |
+| `ChangeLog-first-line`, `changelog-new` | The first line of the local ChangeLog before `update`, and the new entries shown after it. |
+| `update.log`, `update.log.check`, `install-new.log`, `upgrade-all.log`, `upgrade-all-2.log`, `clean-system-list.log`, `clean-system.log` | What slackpkg printed in each call, as `script` recorded it. |
+| `blacklist-lost` | The blacklist lines lost during the run. |
+
+When the directory of a run already exists, the next one is named
+`run-<time>-2`, `-3` and so on.
+
+### Limits
+
+- Only the stock cycle is covered. Flatpak, SlackBuilds.org and Cinnamon
+  SlackBuilds are later milestones.
+- `.new` files are not resolved, and the blacklist is not edited. These stay
+  with slackpkg's prompts and with you.
+- The tool replaces nothing that slackpkg decides: a package that slackpkg
+  proposes is still yours to confirm.
 
 ## Breakage check
 
@@ -228,6 +593,8 @@ next run says there is no earlier check to compare with.
 
 - [ROADMAP.md](ROADMAP.md): the ordered plan and its progress.
 - [BUILD.md](BUILD.md): how to build, test and install.
+- [docs/design/milestone-3-slackpkg-cycle.md](docs/design/milestone-3-slackpkg-cycle.md):
+  the design of the upgrade cycle.
 - [docs/design/milestone-2-update-check.md](docs/design/milestone-2-update-check.md):
   the design of the update check.
 - [docs/verified-facts.md](docs/verified-facts.md): behaviour of Slackware's

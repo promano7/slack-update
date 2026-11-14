@@ -12,9 +12,12 @@ is written for a reader who administers a Slackware system.
 parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 has started: the snapshot procedure is in `BUILD.md`, its decisions
-are settled and its design is approved; the implementation plan comes next. Milestones 3 to 8 are not started; a few measurements for them
-were made early and are already ticked.
+Milestone 3 is implemented on the branch `milestone-3-slackpkg-cycle`
+(`upgrade`, `attach`, the root phase, the tests of `make check` and their
+documentation in `README.md` and `BUILD.md`). `sudo make check-root` waits for
+its first run as root by the author, and the exit criteria on the test
+machine are not started. Milestones 4 to 8 are not started; a few measurements
+for them were made early and are already ticked.
 
 ## How to read this file
 
@@ -312,8 +315,9 @@ first milestone that runs as root.
 - [x] Make the script safe against being replaced while it runs (2026-11-14;
       both scripts run from `main "$@"; exit $?` on their last line; tested by
       overwriting both in place during a run in `tests/test-upgrade.sh`)
-- [ ] Document in `README.md` every command the tool runs as root and every
-      action it asks confirmation for
+- [x] Document in `README.md` every command the tool runs as root and every
+      action it asks confirmation for (2026-11-14; the section "Upgrade" of
+      `README.md`, and `BUILD.md` for `LIBEXECDIR` and `make check-root`)
 
 Exit criteria (full list in `docs/design/milestone-3-slackpkg-cycle.md`):
 

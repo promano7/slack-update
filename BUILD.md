@@ -17,7 +17,11 @@ file will list the compiler and library requirements.
 make
 ```
 
-The result is `build/slack-update`.
+The result is `build/slack-update`, the command, and
+`build/slack-update-root`, the root phase that `slack-update upgrade` starts
+with `su` or `sudo`. Both are made from their `.in` file in `src/`: `make` fills
+in the version and the libexec directory, and inserts `src/cycle-common.sh`, the
+code that the two programs share, at its marker line.
 
 ## Test
 
@@ -47,7 +51,10 @@ make install
 ```
 
 The default prefix is `/usr`, so the command is installed as
-`/usr/bin/slack-update`. The autostart entry that starts `slack-update watch`
+`/usr/bin/slack-update`. The root phase is installed as
+`/usr/libexec/slack-update/slack-update-root`, and the command starts it by
+that absolute path. It is never run from `build/`, because it must be a file
+that only root can change. The autostart entry that starts `slack-update watch`
 at login is installed as `/etc/xdg/autostart/slack-update-watch.desktop`.
 
 These variables change where files go:
@@ -56,6 +63,7 @@ These variables change where files go:
 | --- | --- | --- |
 | `PREFIX` | `/usr` | Base directory of the installation |
 | `BINDIR` | `$(PREFIX)/bin` | Directory for the command |
+| `LIBEXECDIR` | `$(PREFIX)/libexec` | Base directory of the root phase, installed in `$(LIBEXECDIR)/slack-update`. The command records this path when it is built, so it needs the same value at build time and at install time. |
 | `SYSCONFDIR` | `/etc` | Base directory of the autostart entry, installed in `$(SYSCONFDIR)/xdg/autostart` |
 | `DESTDIR` | empty | Staging directory placed in front of every path, for packaging |
 
@@ -74,7 +82,9 @@ As root, with the same variables used to install:
 make uninstall
 ```
 
-This removes the command and the autostart entry. The state files of each user
+This removes the command, the root phase and the autostart entry. The run
+journals in `/var/log/slack-update/` and the files in `/var/lib/slack-update/`
+are left in place. The state files of each user
 in `~/.local/state/slack-update/` are left in place.
 
 ## Clean
@@ -87,11 +97,14 @@ make clean
 
 | Path | Content |
 | --- | --- |
-| `src/slack-update.in` | The command. `make` fills in the version and writes `build/slack-update`. |
+| `src/slack-update.in` | The command. `make` fills in the version and the libexec directory and writes `build/slack-update`. |
+| `src/slack-update-root.in` | The root phase of `upgrade`, run as root. `make` writes `build/slack-update-root`. |
+| `src/cycle-common.sh` | Code shared by the two programs: the gate, the pre-flight checks, the run lock and the run state. It is not run on its own; `make` inserts it into both. |
 | `data/` | Installed data files: `slack-update-watch.desktop`, the autostart entry. |
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |
 | `tests/test-*.sh` | Test files, one per area. |
+| `tests/cycle-fixture.sh`, `tests/fake-*.sh` | A fake machine for the cycle tests, and fakes of the programs the cycle runs (`slackpkg`, `su`, `sudo`, `tmux`, `script`, `update-grub`, `df`, `uname`). |
 | `tests/check-root.sh` | The cycle test with the real slackpkg in a separate root, run as root by `make check-root`. |
 | `prototype/` | Throwaway scripts used to collect evidence. They are not installed and have no tests; `make lint` checks their syntax. |
 | `docs/` | Project documents. |
@@ -104,10 +117,18 @@ up by its name.
 
 ## Tests that need root
 
-`make check` never needs root. A test that needs root runs in a separate root
-directory whenever it can: slackpkg honours `ROOT` and a `file://` mirror
+`make check` never needs root: it runs the cycle as a normal user, with the
+fakes above, in test mode. The test mode is read only from the environment of a
+normal user, and the root phase refuses it when it runs as root, so a test
+cannot point a real root run at a fake program. A test that needs root runs in a
+separate root directory whenever it can: slackpkg honours `ROOT` and a `file://` mirror
 (facts 24 and 25b). `make check-root` (`tests/check-root.sh`) builds such a
-mirror and runs the cycle there with the real slackpkg. Run `make` as your
+mirror and runs the cycle there with the real slackpkg: `installpkg`, which
+slackpkg runs to install the packages, needs root. The test copy of the root phase is built with
+the separate root and the fake `update-grub` fixed in it (the real one always
+writes `/boot/grub/grub.cfg`), and is never installed. The cycle is driven in a
+private tmux server, so slackpkg's dialogs and the tool's questions get their
+answers. Run `make` as your
 user first, then `sudo make check-root`: it builds nothing in the repository,
 and refuses when `build/` is missing or out of date. It works in a directory
 it makes with `mktemp -d` and removes at the end. Outside that directory it
