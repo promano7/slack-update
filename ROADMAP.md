@@ -12,8 +12,8 @@ is written for a reader who administers a Slackware system.
 parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 is next; its first tasks are the snapshot procedure in `BUILD.md`
-and its decisions. Milestones 3 to 8 are not started; a few measurements for them
+Milestone 3 has started: the snapshot procedure is in `BUILD.md`; its decisions
+come next. Milestones 3 to 8 are not started; a few measurements for them
 were made early and are already ticked.
 
 ## How to read this file
@@ -216,7 +216,9 @@ Goal: run `slackpkg update`, `install-new`, `upgrade-all` and `clean-system` in
 order, in a terminal, with guards. slackpkg keeps its own dialogs. This is the
 first milestone that runs as root.
 
-- [ ] Author: write down the snapshot and restore procedure in `BUILD.md`
+- [x] Author: write down the snapshot and restore procedure in `BUILD.md`
+      (2026-11-14; a bundle written to a cloud drive in the guest reached the
+      server. No restore has been made yet.)
 - [ ] Settle D12 to D16, D18, D19, D26 and D27
 - [ ] Build the gate for the root rule: read the configuration (Slackware
       release, bootloader, slackpkg variant), compare it with the table shipped
