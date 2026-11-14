@@ -215,15 +215,13 @@ the VirtualBox snapshot `before-install-2026-11-14` taken.
 | # | Fact | How |
 | --- | --- | --- |
 | 79 | The system-wide autostart entry, turned off per user, starts no `watch`. On 2026-11-14 the per-user entry of fact 66 (which has the same file name and pointed at `build/`) was moved out of `~/.config/autostart/`. At the next login (18:45) the system-wide entry `/etc/xdg/autostart/slack-update-watch.desktop` started `/usr/bin/slack-update watch`; the `watch` of the old session, from `build/`, ended at 18:50 when its session bus no longer answered (as in fact 67). The entry was then turned off in Cinnamon's startup applications settings: they created `~/.config/autostart/slack-update-watch.desktop` (18:52:35) with the keys of the system-wide entry and `X-GNOME-Autostart-enabled=false`, and no `Hidden=` line. After a logout and a login at 18:56, no `slack-update watch` was running at 19:00; the one of the session before had ended. | run |
+| 80 | Real run 1 (2026-11-14, 19:06:50 to 19:10:17; journal `/var/log/slack-update/run-2026-11-14T19-07-11/journal`). `slack-update upgrade` was started by the author in a Cinnamon terminal window; `su` asked for the root password and started one root phase, `/usr/libexec/slack-update/slack-update-root run` (exit criterion: `su` with the password typed by the author). While `slackpkg update` waited at "Do you really want to download all other files (y/N)?" the window was closed: the tmux session lived on with no client, `run-state` said `in-progress` at step `update`, and the processes of `su`, the root phase and slackpkg were still there. Meanwhile a second `slack-update upgrade` exited 3 with "another run of slack-update is in progress" and the hint to attach, and asked for no password; `slack-update check` exited 2 with "A run of slack-update upgrade is in progress; no check was made", and left `status` and `check.log` as they were. `slack-update attach` from a new window showed the same prompt. Answered n: `update` was judged done by the following `check-updates`; "No new ChangeLog entries since the last update", "Continue with the upgrade?" answered y; `install-new` and `upgrade-all` exited 20 (nothing), `clean-system` found no candidate, no kernel package changed. The run ended "completed with warnings" because 49 `.new` files are left in `/etc`, the expected state. The check at the end of the run (19:10:29) wrote `no-new-updates` and `status` showed it. No `/var/lock/slackpkg.*` was left. No file in the author's home is owned by root and newer than the run; the 8 that root owns there are older (the newest from 2026-11-11) and are the baseline for the check after the ten runs. | run |
 
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
 outside source. Each names the milestone of the roadmap that will check it.
 
-- `su -c` called by a normal user who types the root password. Fact 44b was
-  checked with root as the caller; the environment handling is the same code,
-  but the password step was not exercised. (Milestone 3)
 - `pkexec` answered through a text prompt in a terminal with no graphical
   agent. (Milestone 3)
 - A real `upgrade-all` on a full system observed end to end: the `.new` prompt,
