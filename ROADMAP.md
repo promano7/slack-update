@@ -241,8 +241,9 @@ first milestone that runs as root.
 - [ ] Implement the privilege model chosen in D12: an unprivileged front end and
       one root phase with a fixed command set, its own `PATH`, and a root-owned
       configuration that is parsed and never sourced
-- [ ] Implement the pre-flight checks chosen in D13, each marked block, warn or
-      info
+- [x] Implement the pre-flight checks chosen in D13, each marked block, warn or
+      info (2026-11-14; `cycle_preflight` in `src/cycle-common.sh`, tested by
+      `tests/test-cycle-preflight.sh`)
 - [ ] Record the installed package list and the slackpkg configuration files
       before the run
 - [ ] Show the new ChangeLog entries after `slackpkg update` and ask to continue
@@ -270,9 +271,10 @@ first milestone that runs as root.
       `src/cycle-common.sh`, tested by `tests/test-cycle-lock.sh`)
 - [ ] Make `check` and `watch` skip their check while a run holds the lock,
       and check again after a run has ended (D27)
-- [ ] Refuse the cycle when the installed release and the mirror target
+- [x] Refuse the cycle when the installed release and the mirror target
       disagree, and ask for confirmation when they have changed since the last
-      completed run (D16)
+      completed run (D16) (2026-11-14; the `release-mismatch` block and the
+      `release-changed` warning of `cycle_preflight`, with `cycle_ask`)
 - [ ] Run the breakage check from Milestone 1 before and after the upgrade, as
       the invoking user, and report only the difference
 - [ ] Write a run journal for each run: step, command, exit code, duration,

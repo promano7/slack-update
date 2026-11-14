@@ -540,3 +540,280 @@ cycle_state_write() {
 cycle_run_interrupted() {
 	[ "${RS_STATE}" = in-progress ] && ! cycle_lock_held
 }
+
+# cycle_conf_get KEY - the value of "KEY=" in slackpkg.conf: the last
+# assignment wins and one pair of quotes is removed. The file is read line by
+# line, never sourced.
+cycle_conf_get() {
+	local file=${CY_ETC}/slackpkg/slackpkg.conf line value="" key
+	[ -r "${file}" ] || return 0
+	while IFS= read -r line || [ -n "${line}" ]; do
+		line=${line#"${line%%[![:space:]]*}"}
+		case "${line}" in
+		"${1}="*)
+			key=${line%%=*}
+			[ "${key}" = "$1" ] || continue
+			value=${line#*=}
+			value=${value%"${value##*[![:space:]]}"}
+			case "${value}" in
+			\"*\") value=${value#\"}; value=${value%\"} ;;
+			\'*\') value=${value#\'}; value=${value%\'} ;;
+			esac
+			;;
+		esac
+	done <"${file}"
+	printf '%s\n' "${value}"
+}
+
+# cycle_free_kib PATH - print the free KiB on the file system of PATH, or
+# of its nearest existing parent when PATH does not exist yet. Fail when
+# df gives nothing usable.
+cycle_free_kib() {
+	local path=$1 line free=""
+	while [ ! -e "${path}" ] && [ "${path}" != "/" ] && [ -n "${path}" ]; do
+		path=${path%/*}
+	done
+	[ -n "${path}" ] || path=/
+	while IFS= read -r line; do
+		set -- ${line}
+		free=${4:-}
+	done < <("${CY_DF}" -Pk "${path}" 2>/dev/null)
+	case "${free}" in
+	"" | *[!0-9]*) return 1 ;;
+	esac
+	printf '%s\n' "${free}"
+}
+
+# cycle_pf_emit LEVEL CODE MESSAGE - print one finding of the pre-flight and
+# remember a block.
+cycle_pf_emit() {
+	printf '%s\t%s\t%s\n' "$1" "$2" "$3"
+	[ "$1" != block ] || CY_PF_BLOCKED=1
+}
+
+# cycle_pf_space - the space findings: the lower of the free space in TEMP
+# and in the root is checked against both thresholds (KiB).
+cycle_pf_space() {
+	local temp low="" value path
+	temp=$(cycle_conf_get TEMP)
+	temp=${temp:-/var/cache/packages}
+	for path in "${CY_ROOT}${temp}" "${CY_ROOT}/"; do
+		if ! value=$(cycle_free_kib "${path}"); then
+			cycle_pf_emit block space-block "free space of ${path} could not be read"
+			return 0
+		fi
+		if [ -z "${low}" ] || [ "${value}" -lt "${low}" ]; then
+			low=${value}
+		fi
+	done
+	if [ "${low}" -lt 5242880 ]; then
+		cycle_pf_emit block space-block \
+			"only ${low} KiB free in the slackpkg TEMP directory or in /; at least 5242880 KiB are needed"
+	elif [ "${low}" -lt 10485760 ]; then
+		cycle_pf_emit warn space-warn \
+			"only ${low} KiB free in the slackpkg TEMP directory or in /; 10485760 KiB or more is advised"
+	fi
+}
+
+# cycle_pf_blacklist_gap - warn for the tagged packages that no non-comment
+# line of the blacklist, used as an extended regular expression, matches.
+cycle_pf_blacklist_gap() {
+	local file=${CY_ETC}/slackpkg/blacklist line record name gaps="" covered
+	local -a patterns=()
+	if [ -r "${file}" ]; then
+		while IFS= read -r line || [ -n "${line}" ]; do
+			line=${line#"${line%%[![:space:]]*}"}
+			line=${line%"${line##*[![:space:]]}"}
+			case "${line}" in
+			"" | "#"*) ;;
+			*) patterns+=("${line}") ;;
+			esac
+		done <"${file}"
+	fi
+	for record in "${CY_PKG_DB}"/*; do
+		[ -f "${record}" ] || continue
+		name=${record##*/}
+		cycle_pkg_split "${name}"
+		[ -n "${PK_TAG}" ] || continue
+		covered=0
+		for line in "${patterns[@]}"; do
+			if [[ ${name} =~ ${line} ]]; then
+				covered=1
+				break
+			fi
+		done
+		[ "${covered}" -eq 1 ] || gaps="${gaps:+${gaps} }${name}"
+	done
+	if [ -n "${gaps}" ]; then
+		cycle_pf_emit warn blacklist-gap \
+			"no line of the blacklist covers: ${gaps}"
+	fi
+}
+
+# cycle_pf_reboot - warn when the running kernel is none of the versions in
+# the lib/modules entries of the installed packages that ship boot/vmlinuz*.
+cycle_pf_reboot() {
+	local file line running known="" found=0 in_list
+	running=$("${CY_UNAME}" -r)
+	while IFS= read -r file; do
+		in_list=0
+		while IFS= read -r line || [ -n "${line}" ]; do
+			if [ "${in_list}" -eq 0 ]; then
+				[ "${line}" = "FILE LIST:" ] && in_list=1
+				continue
+			fi
+			case "${line}" in
+			lib/modules/*/)
+				line=${line#lib/modules/}
+				line=${line%/}
+				case "${line}" in */*) continue ;; esac
+				found=1
+				known="${known:+${known} }${line}"
+				[ "${line}" = "${running}" ] && return 0
+				;;
+			esac
+		done <"${file}"
+	done < <(LC_ALL=C grep -l -E '^boot/vmlinuz' "${CY_PKG_DB}"/* 2>/dev/null)
+	if [ "${found}" -eq 1 ]; then
+		cycle_pf_emit warn reboot-pending \
+			"the running kernel is ${running}; the installed kernel is ${known}; a reboot is pending"
+	fi
+}
+
+# cycle_pf_conf_outdated - repeat the test of system_checkup in slackpkg: the
+# version of slackpkg.conf (SLACKCFVERSION, else the "# vX" comment) must be
+# the leading characters of the installed slackpkg version.
+cycle_pf_conf_outdated() {
+	local cfv installed="" record line
+	cfv=$(cycle_conf_get SLACKCFVERSION)
+	if [ -z "${cfv}" ] && [ -r "${CY_ETC}/slackpkg/slackpkg.conf" ]; then
+		while IFS= read -r line || [ -n "${line}" ]; do
+			if [[ ${line} =~ \#\ v([0-9.]+) ]]; then
+				cfv=${BASH_REMATCH[1]}
+				break
+			fi
+		done <"${CY_ETC}/slackpkg/slackpkg.conf"
+	fi
+	for record in "${CY_PKG_DB}"/slackpkg-*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		[ "${PK_NAME}" = slackpkg ] && installed=${PK_VERSION}
+	done
+	if [ -z "${installed}" ]; then
+		cycle_pf_emit block conf-outdated "the installed slackpkg package was not found"
+	elif [ "${cfv}" != "${installed:0:${#cfv}}" ]; then
+		cycle_pf_emit block conf-outdated \
+			"slackpkg.conf is for version '${cfv}' but slackpkg is ${installed}; run 'slackpkg new-config'"
+	fi
+}
+
+# cycle_pf_power - info when a power supply of type Mains is offline.
+cycle_pf_power() {
+	local dir type online
+	for dir in "${CY_ROOT}"/sys/class/power_supply/*; do
+		[ -r "${dir}/type" ] && [ -r "${dir}/online" ] || continue
+		IFS= read -r type <"${dir}/type"
+		IFS= read -r online <"${dir}/online"
+		if [ "${type}" = Mains ] && [ "${online}" = 0 ]; then
+			cycle_pf_emit info battery "the machine is not on AC power"
+			return 0
+		fi
+	done
+}
+
+# cycle_preflight MODE - print one finding per line, "LEVEL<TAB>CODE<TAB>
+# MESSAGE", in the order of the table of the design. MODE is "user" (the front
+# end; the run lock is tested) or "root" (the root phase, which holds the run
+# lock itself and trusts nothing found before). Return 0 when no finding is a
+# block. Reads run-state itself, so the state of the previous run must not
+# have been changed yet.
+cycle_preflight() {
+	local mode=$1 line count=0 url="" installed="" mirror_release="" value
+	local news
+	CY_PF_BLOCKED=0
+	cycle_state_read
+
+	if [ "${mode}" = user ] && [ "$(cycle_euid)" = 0 ]; then
+		cycle_pf_emit block root-user \
+			"slack-update must be run as a normal user, not as root"
+	fi
+	while IFS= read -r line; do
+		cycle_pf_emit block gate "${line}"
+	done < <(cycle_gate)
+	if [ "${mode}" = user ] && cycle_lock_held; then
+		cycle_pf_emit block run-lock "another run of slack-update is in progress"
+	fi
+	for line in "${CY_LOCK_DIR}"/slackpkg.*; do
+		if [ -e "${line}" ] || [ -L "${line}" ]; then
+			cycle_pf_emit block slackpkg-lock \
+				"a slackpkg lock exists (${line}); slackpkg would do nothing"
+			break
+		fi
+	done
+
+	while IFS= read -r line; do
+		count=$((count + 1))
+		url=${line}
+	done < <(cycle_mirror_lines)
+	installed=$(cycle_installed_release)
+	if [ "${count}" -ne 1 ]; then
+		cycle_pf_emit block mirror-count \
+			"${count} usable mirror lines in /etc/slackpkg/mirrors; exactly one is needed"
+	else
+		mirror_release=$(cycle_mirror_release "${url}")
+		if [ -n "${installed}" ] && [ "${installed}" != "${mirror_release}" ]; then
+			cycle_pf_emit block release-mismatch \
+				"the mirror release is ${mirror_release} but the installed release is ${installed}"
+		elif [ -n "${installed}" ]; then
+			if { [ -n "${RS_LAST_RELEASE_INSTALLED}" ] && [ "${RS_LAST_RELEASE_INSTALLED}" != "${installed}" ]; } ||
+				{ [ -n "${RS_LAST_RELEASE_MIRROR}" ] && [ "${RS_LAST_RELEASE_MIRROR}" != "${mirror_release}" ]; }; then
+				cycle_pf_emit warn release-changed \
+					"the releases changed since the last completed run: installed ${RS_LAST_RELEASE_INSTALLED:-?} -> ${installed}, mirror ${RS_LAST_RELEASE_MIRROR:-?} -> ${mirror_release}"
+			fi
+		fi
+	fi
+
+	cycle_pf_conf_outdated
+
+	value=$(cycle_conf_get BATCH)
+	case "${value}" in
+	on | ON) cycle_pf_emit block batch "BATCH=${value} in slackpkg.conf: slackpkg would answer its own prompts" ;;
+	esac
+	value=$(cycle_conf_get DEFAULT_ANSWER)
+	if [ "${value}" = y ]; then
+		cycle_pf_emit block batch "DEFAULT_ANSWER=y in slackpkg.conf: slackpkg would answer its own prompts"
+	fi
+
+	cycle_pf_space
+	cycle_pf_blacklist_gap
+	cycle_pf_reboot
+
+	if [ "${RS_STATE}" = in-progress ] && { [ "${mode}" = root ] || ! cycle_lock_held; }; then
+		cycle_pf_emit warn run-interrupted \
+			"the previous run did not finish; it stopped at step ${RS_STEP:-unknown}"
+	fi
+
+	[ "$(cycle_conf_get CHECKGPG)" != off ] ||
+		cycle_pf_emit warn checkgpg-off "CHECKGPG=off: package signatures are not checked"
+
+	if [ "${mode}" = user ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
+		cycle_pf_emit info graphical "this is a graphical session"
+	fi
+	cycle_pf_power
+	news=$(find "${CY_ETC}" -name '*.new' 2>/dev/null | head -n 1)
+	[ -z "${news}" ] || cycle_pf_emit info dotnew "files named *.new are left in /etc (first: ${news})"
+
+	[ "${CY_PF_BLOCKED}" -eq 0 ]
+}
+
+# cycle_ask QUESTION - print "QUESTION [y/N] " and read one line from the
+# standard input. Succeed only for "y" or "Y"; end of input is "no".
+cycle_ask() {
+	local answer
+	printf '%s [y/N] ' "$1"
+	IFS= read -r answer || return 1
+	case "${answer}" in
+	y | Y) return 0 ;;
+	esac
+	return 1
+}

@@ -60,6 +60,8 @@ cycle_fixture_new() {
 	export SLACK_UPDATE_DF="${CYCLE_FIXTURE_TESTS_DIR}/fake-df.sh"
 	export SLACK_UPDATE_UNAME="${CYCLE_FIXTURE_TESTS_DIR}/fake-uname.sh"
 	export SLACK_UPDATE_SCRIPT="${CYCLE_FIXTURE_TESTS_DIR}/fake-script.sh"
+	mkdir -p "${FIXTURE}/lock"
+	export SLACK_UPDATE_LOCK_DIR="${FIXTURE}/lock"
 	export SLACK_UPDATE_ROOT_PHASE="${SLACK_UPDATE_ROOT_PHASE_BUILT:-}"
 	export FAKE_SU_LOG="${FIXTURE}/su.log"
 	export FAKE_SUDO_LOG="${FIXTURE}/sudo.log"

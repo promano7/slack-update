@@ -98,7 +98,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -126,6 +126,21 @@ root_main() {
 			return "${EXIT_USAGE}"
 		fi
 		cycle_gate
+		;;
+	--preflight | --ask)
+		# Hidden test commands: --preflight MODE, --ask QUESTION.
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		if [ "${command}" = --preflight ]; then
+			case "${2:-}" in
+			user | root) cycle_preflight "$2" ;;
+			*) return "${EXIT_USAGE}" ;;
+			esac
+		else
+			cycle_ask "${2:-}"
+		fi
 		;;
 	--lock-test | --state-test)
 		# Hidden test commands.
