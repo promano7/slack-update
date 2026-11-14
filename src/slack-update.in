@@ -28,6 +28,7 @@ readonly EXIT_BROKEN=1
 readonly EXIT_FAILED=2
 readonly EXIT_UPDATES=1
 readonly EXIT_UNKNOWN=3
+readonly EXIT_REFUSED=3
 
 # Exit code for a wrong command line. It is kept apart from the low exit
 # codes, which commands use to report their own results.
@@ -44,14 +45,30 @@ Usage: ${PROGRAM_NAME} COMMAND
        ${PROGRAM_NAME} [OPTION]
 
 Commands:
+  upgrade [--sudo] [--no-clean-system]
+                  run slackpkg update, install-new, upgrade-all and
+                  clean-system as root, in a tmux session, with checks
+                  before and after and a summary
+  attach          attach again to the tmux session of a run
   broken [--tsv]  report third-party packages that an upgrade has broken
   check           ask slackpkg whether the mirror has new updates
   status          show the result of the last check
   watch           check for updates now and then, and notify
 
+Options of "upgrade":
+  --sudo             get root with sudo instead of su
+  --no-clean-system  do not run slackpkg clean-system
+
 Options:
   -h, --help     show this help and exit
   -V, --version  show the version and exit
+
+Exit status of "upgrade": 0 completed, 1 completed with warnings, 2 failed
+or cancelled at a step, 3 refused before anything ran, 64 wrong command line.
+When the terminal is detached from the run, 0: the run goes on.
+
+Exit status of "attach": 0 attached, 3 no run in progress, 64 wrong command
+line.
 
 Exit status of "broken": 0 no broken package found, 1 at least one broken
 package, 2 the check was not completed, 64 wrong command line.
@@ -1313,6 +1330,629 @@ watch_main() {
 	done
 }
 
+# ---------------------------------------------------------------------------
+# upgrade and attach: the front end of the slackpkg cycle (Milestone 3). Its
+# contract is in docs/design/milestone-3-slackpkg-cycle.md: flow steps 1 and
+# 8 run here, as the invoking user; steps 2 to 7 are the root phase.
+# ---------------------------------------------------------------------------
+
+# The name of the tmux server (-L) and of the session of a run.
+readonly UPGRADE_SESSION="slack-update"
+
+# upgrade_tmux ARGS... - run tmux on the server of the tool. TMUX is removed
+# from its environment, so that it also works from inside another session.
+upgrade_tmux() {
+	(
+		unset TMUX
+		exec "${CY_TMUX}" -L "${UPGRADE_SESSION}" "$@"
+	)
+}
+
+# upgrade_has_session - succeed when the session of a run exists.
+upgrade_has_session() {
+	upgrade_tmux has-session -t "${UPGRADE_SESSION}" >/dev/null 2>&1
+}
+
+# upgrade_usage_error MESSAGE - report a wrong command line, and exit 64.
+upgrade_usage_error() {
+	printf '%s: upgrade: %s\n' "${PROGRAM_NAME}" "$1" >&2
+	usage >&2
+	exit "${EXIT_USAGE}"
+}
+
+# upgrade_refuse MESSAGE - say why the run does not start, and exit 3.
+upgrade_refuse() {
+	printf '%s: %s\n' "${PROGRAM_NAME}" "$1" >&2
+	printf '%s: the run was not started\n' "${PROGRAM_NAME}" >&2
+	exit "${EXIT_REFUSED}"
+}
+
+# upgrade_refusals - the refusals that come first, in this order: run as
+# root, test variables outside test mode (the root phase would refuse them
+# after the password), a run in progress.
+upgrade_refusals() {
+	local name=""
+	if [ "$(cycle_euid)" = 0 ]; then
+		upgrade_refuse "slack-update must be run as a normal user, not as root"
+	fi
+	if [ "${CY_TEST}" -eq 0 ]; then
+		while IFS= read -r name; do
+			break
+		done < <(compgen -v SLACK_UPDATE_)
+		[ -z "${name}" ] ||
+			upgrade_refuse "${name} is set in the environment; the SLACK_UPDATE_ variables are for the tests only"
+	fi
+	if cycle_lock_held; then
+		if upgrade_has_session; then
+			printf '%s: your run is in its tmux session; attach to it with: %s attach\n' \
+				"${PROGRAM_NAME}" "${PROGRAM_NAME}" >&2
+		fi
+		upgrade_refuse "another run of slack-update is in progress"
+	fi
+}
+
+# upgrade_self_path - print the absolute path of this program, from $0, for
+# tmux to start it again inside the session.
+upgrade_self_path() {
+	local self=$0
+	[[ ${self} == /* ]] || self=${PWD}/${self}
+	printf '%s\n' "${self}"
+}
+
+# upgrade_commands_ok SUDO - refuse when a program the run needs cannot be
+# run: tmux, su (or sudo when SUDO is 1) and the root phase.
+upgrade_commands_ok() {
+	local command elevate=${CY_SU}
+	[ "$1" -eq 0 ] || elevate=${CY_SUDO}
+	for command in "${CY_TMUX}" "${elevate}" "${CY_ROOT_PHASE}"; do
+		[ -f "${command}" ] && [ -x "${command}" ] ||
+			upgrade_refuse "${command} is missing or cannot be run"
+	done
+}
+
+# upgrade_preflight - run the pre-flight checks that need no root: print each
+# info, print every block and refuse, and ask about each warning. Sets
+# UPGRADE_ACCEPTED to the codes of the confirmed warnings, joined by commas.
+upgrade_preflight() {
+	local findings rc level code message entry blocked=0
+	local -a warns=()
+	UPGRADE_ACCEPTED=""
+	findings=$(cycle_preflight user)
+	rc=$?
+	while IFS=$'\t' read -r level code message; do
+		case "${level}" in
+		block)
+			printf '%s: %s\n' "${PROGRAM_NAME}" "${message}" >&2
+			blocked=1
+			;;
+		warn) warns+=("${code}"$'\t'"${message}") ;;
+		info) printf 'Note: %s\n' "${message}" ;;
+		esac
+	done <<<"${findings}"
+	if [ "${rc}" -ne 0 ] && [ "${blocked}" -eq 0 ]; then
+		upgrade_refuse "the pre-flight checks did not finish"
+	fi
+	if [ "${blocked}" -eq 1 ]; then
+		printf '%s: the run was not started\n' "${PROGRAM_NAME}" >&2
+		exit "${EXIT_REFUSED}"
+	fi
+	for entry in "${warns[@]}"; do
+		code=${entry%%$'\t'*}
+		message=${entry#*$'\t'}
+		printf '%s: warning: %s\n' "${PROGRAM_NAME}" "${message}" >&2
+		if ! cycle_ask "Continue anyway?"; then
+			printf '%s: the run was not started\n' "${PROGRAM_NAME}" >&2
+			exit "${EXIT_REFUSED}"
+		fi
+		UPGRADE_ACCEPTED+="${UPGRADE_ACCEPTED:+,}${code}"
+	done
+}
+
+# upgrade_exit_write FILE CODE - record the exit code of the run in the state
+# file FILE (format=1, exit=CODE), through FILE.tmp.PID and a rename.
+upgrade_exit_write() {
+	local tmp="$1.tmp.$$"
+	if { printf 'format=1\nexit=%s\n' "$2" >"${tmp}"; } 2>/dev/null &&
+		mv -fT "${tmp}" "$1" 2>/dev/null; then
+		return 0
+	fi
+	rm -f "${tmp}" 2>/dev/null
+	return 1
+}
+
+# upgrade_exit_read FILE - print the exit code recorded in FILE. Return 1
+# when the file is missing or is not a record of this format. It is read
+# line by line, never sourced.
+upgrade_exit_read() {
+	local line format="" code="" lines=0
+	[ -f "$1" ] && [ -r "$1" ] || return 1
+	while IFS= read -r line || [ -n "${line}" ]; do
+		lines=$((lines + 1))
+		case "${line}" in
+		format=*) format=${line#format=} ;;
+		exit=*) code=${line#exit=} ;;
+		*) return 1 ;;
+		esac
+	done <"$1"
+	[ "${lines}" -eq 2 ] && [ "${format}" = 1 ] || return 1
+	case "${code}" in
+	0 | 1 | 2 | 3) printf '%s\n' "${code}" ;;
+	*) return 1 ;;
+	esac
+}
+
+# upgrade_after_tmux FILE - the tmux client has returned. When the session
+# still exists, the terminal was only detached and the run goes on: exit 0.
+# Otherwise exit with the code the run recorded in FILE, 2 when there is none.
+upgrade_after_tmux() {
+	local code
+	if upgrade_has_session; then
+		printf 'The run goes on in its tmux session. Attach to it again with: %s attach\n' \
+			"${PROGRAM_NAME}"
+		exit 0
+	fi
+	if ! code=$(upgrade_exit_read "$1"); then
+		printf '%s: the run recorded no result in %s\n' "${PROGRAM_NAME}" "$1" >&2
+		exit "${EXIT_FAILED}"
+	fi
+	exit "${code}"
+}
+
+# upgrade_broken FILE - run the breakage check (broken --tsv) as this user,
+# its six-field lines into FILE, and return its exit code: 0 no finding, 1
+# findings, 2 the check was not completed.
+upgrade_broken() {
+	local tmp="$1.tmp.$$" rc
+	if ! { : >"${tmp}"; } 2>/dev/null; then
+		printf '%s: cannot write %s\n' "${PROGRAM_NAME}" "${tmp}" >&2
+		return 2
+	fi
+	(broken_main --tsv) >>"${tmp}"
+	rc=$?
+	if ! mv -fT "${tmp}" "$1" 2>/dev/null; then
+		rm -f "${tmp}" 2>/dev/null
+		printf '%s: cannot write %s\n' "${PROGRAM_NAME}" "$1" >&2
+		return 2
+	fi
+	return "${rc}"
+}
+
+# upgrade_findings FILE - print the first four fields of each line of a
+# broken --tsv result whose kind is not bundled-lib.
+upgrade_findings() {
+	local kind full path detail rest
+	while IFS=$'\t' read -r kind full path detail rest; do
+		[ -n "${kind}" ] && [ "${kind}" != bundled-lib ] || continue
+		printf '%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${path}" "${detail}"
+	done <"$1"
+}
+
+# upgrade_new_findings BEFORE AFTER - print the findings of AFTER (as
+# upgrade_findings does) whose first four fields are on no line of BEFORE.
+upgrade_new_findings() {
+	local kind full path detail rest
+	local -A seen=()
+	while IFS=$'\t' read -r kind full path detail rest; do
+		[ -n "${kind}" ] || continue
+		seen["${kind}"$'\t'"${full}"$'\t'"${path}"$'\t'"${detail}"]=1
+	done <"$1"
+	while IFS=$'\t' read -r kind full path detail; do
+		[ -z "${seen["${kind}"$'\t'"${full}"$'\t'"${path}"$'\t'"${detail}"]+x}" ] || continue
+		printf '%s\t%s\t%s\t%s\n' "${kind}" "${full}" "${path}" "${detail}"
+	done < <(upgrade_findings "$2")
+}
+
+# upgrade_findings_text - read findings of four fields and print them for
+# people, one per line.
+upgrade_findings_text() {
+	local kind full path detail
+	while IFS=$'\t' read -r kind full path detail; do
+		[ -n "${kind}" ] || continue
+		case "${kind}" in
+		python-dir)
+			printf '  %s: %s has files for Python %s; the system has Python %s\n' \
+				"${full}" "${path}" "${path##*/python}" "${detail#python=}"
+			;;
+		missing-lib) printf '  %s: %s needs %s: not found\n' "${full}" "${path}" "${detail}" ;;
+		*) printf '  %s: %s %s (%s)\n' "${full}" "${path}" "${detail}" "${kind}" ;;
+		esac
+	done
+}
+
+# upgrade_root SUDO ARGS... - start the root phase once, "run ARGS...", with
+# su or with sudo, then read run-state. The su command is one string quoted
+# with %q. While it waits, the front end handles SIGINT with a handler that
+# does nothing: Ctrl+C is meant for the root phase, which records it. An
+# ignored signal would be inherited, and the root phase and slackpkg could
+# not trap it. Return 1 when the root phase started no run (it refused, or
+# su or sudo failed): run-state is then unchanged.
+upgrade_root() {
+	local sudo=$1 command before rc name=su
+	shift
+	cycle_state_read
+	before="${RS_STATE}|${RS_STARTED}|${RS_ENDED}|${RS_JOURNAL}"
+	printf '\n==> Root phase\n'
+	trap ':' INT
+	if [ "${sudo}" -eq 1 ]; then
+		name=sudo
+		printf 'Starting the root phase with sudo; it may ask for your password.\n'
+		"${CY_SUDO}" -- "${CY_ROOT_PHASE}" run "$@"
+	else
+		printf 'Starting the root phase with su; it asks for the root password.\n'
+		printf -v command '%q ' "${CY_ROOT_PHASE}" run "$@"
+		"${CY_SU}" root -c "${command% }"
+	fi
+	rc=$?
+	trap - INT
+	cycle_state_read
+	if [ "${RS_STATE}|${RS_STARTED}|${RS_ENDED}|${RS_JOURNAL}" = "${before}" ]; then
+		printf '%s: no run was started: the root phase changed nothing (%s exited with code %s)\n' \
+			"${PROGRAM_NAME}" "${name}" "${rc}" >&2
+		return 1
+	fi
+	return 0
+}
+
+# upgrade_result_line STEP RESULT REASON - one line of the summary.
+upgrade_result_line() {
+	local text=$2
+	case "$2" in
+	"") text="not run" ;;
+	nothing) text="nothing to do" ;;
+	esac
+	if [ -n "$3" ]; then
+		printf '  %-13s %s (%s)\n' "$1" "${text}" "$3"
+	else
+		printf '  %-13s %s\n' "$1" "${text}"
+	fi
+}
+
+# upgrade_summary_kernel - after a failed or declined kernel check: do not
+# restart, what is missing, and how to fix it by hand.
+upgrade_summary_kernel() {
+	local rest point
+	case "${RS_RESULT_KERNEL}" in
+	failed | declined) ;;
+	*) return 0 ;;
+	esac
+	printf '\nDo not restart the machine: the kernel and bootloader check failed, so it may not boot.\n'
+	printf 'What is missing:\n'
+	rest=${RS_REASON_KERNEL#update-grub was declined; }
+	while :; do
+		point=${rest%%; *}
+		printf '  - %s\n' "${point}"
+		[ "${point}" != "${rest}" ] || break
+		rest=${rest#*; }
+	done
+	printf 'To fix it by hand, as root:\n'
+	printf '  update-grub   writes grub.cfg again for the installed kernels\n'
+	case "${RS_REASON_KERNEL}" in
+	*initrd*) printf '  geninitrd     makes the missing initrd\n' ;;
+	esac
+	case "${RS_REASON_KERNEL}" in
+	*"is not a directory"*)
+		printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
+		;;
+	esac
+	printf 'Check the points above again after the fix, before you restart.\n'
+}
+
+# upgrade_summary_blacklist - the blacklist lines lost during the run, from
+# blacklist-lost in the run directory.
+upgrade_summary_blacklist() {
+	local file=${RS_JOURNAL%/*}/blacklist-lost line
+	case "${RS_BLACKLIST_LOST}" in
+	"" | 0) return 0 ;;
+	esac
+	printf '\nThese lines of %s were lost during the run; add them back if you still need them:\n' \
+		"${CY_ETC}/slackpkg/blacklist"
+	if [ -n "${RS_JOURNAL}" ] && [ -f "${file}" ] && [ -r "${file}" ]; then
+		while IFS= read -r line || [ -n "${line}" ]; do
+			printf '  %s\n' "${line}"
+		done <"${file}"
+	else
+		printf '  (%s lines; %s cannot be read)\n' "${RS_BLACKLIST_LOST}" "${file}"
+	fi
+}
+
+# upgrade_summary_breakage - the result of the breakage check after the run,
+# from UPGRADE_BREAKAGE (compared, uncompared or failed) and UPGRADE_NEW.
+upgrade_summary_breakage() {
+	printf '\n'
+	case "${UPGRADE_BREAKAGE}" in
+	compared)
+		if [ -z "${UPGRADE_NEW}" ]; then
+			printf 'No new breakage found by the breakage check.\n'
+		else
+			printf 'New breakage since before the upgrade:\n'
+			upgrade_findings_text <<<"${UPGRADE_NEW}"
+		fi
+		;;
+	uncompared)
+		if [ -z "${UPGRADE_NEW}" ]; then
+			printf 'No breakage found by the breakage check after the upgrade.\n'
+		else
+			printf 'The breakage check after the upgrade found these problems; the check before it did not finish, so which are new is not known:\n'
+			upgrade_findings_text <<<"${UPGRADE_NEW}"
+		fi
+		;;
+	*)
+		printf 'The breakage check after the upgrade did not finish; run %s broken to see why.\n' \
+			"${PROGRAM_NAME}"
+		;;
+	esac
+}
+
+# upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
+# of the run, BREAKAGE 1 when the breakage check gave a warning.
+upgrade_summary_next() {
+	local dir=${RS_JOURNAL%/*} item kernel_failed=0
+	local -a next=()
+	[ -n "${dir}" ] || dir=${CY_LOG_DIR}
+	case "${RS_RESULT_KERNEL}" in
+	failed | declined)
+		kernel_failed=1
+		next+=("fix the kernel and bootloader as shown above before you restart the machine")
+		;;
+	esac
+	case "$1" in
+	completed | completed-with-warnings) ;;
+	cancelled) next+=("run ${PROGRAM_NAME} upgrade again when you are ready") ;;
+	failed)
+		# A run that failed at the kernel check alone needs only the fix
+		# above: a new run would not check the same kernel again.
+		[ "${RS_STEP}" = kernel ] ||
+			next+=("read the journal and the logs in ${dir}, fix the cause, then run ${PROGRAM_NAME} upgrade again")
+		;;
+	*) next+=("read the journal and the logs in ${dir}, fix the cause, then run ${PROGRAM_NAME} upgrade again") ;;
+	esac
+	[ "$2" -eq 0 ] ||
+		next+=("run ${PROGRAM_NAME} broken to see the broken packages, and rebuild them")
+	case "${RS_BLACKLIST_LOST}" in
+	"" | 0) ;;
+	*) next+=("add the lost lines back to ${CY_ETC}/slackpkg/blacklist") ;;
+	esac
+	case "${RS_DOTNEW}" in
+	"" | 0) ;;
+	*) next+=("merge or remove the .new files in ${CY_ETC}") ;;
+	esac
+	if [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${kernel_failed}" -eq 0 ]; then
+		next+=("restart the machine to use the new kernel")
+	fi
+	[ "${#next[@]}" -gt 0 ] || next+=("nothing: the installed packages match the mirror")
+	printf '\nNext:\n'
+	for item in "${next[@]}"; do
+		printf '  - %s\n' "${item}"
+	done
+}
+
+# upgrade_summary - print the summary of the run (flow step 8) from run-state,
+# read by upgrade_root, and from UPGRADE_BREAKAGE and UPGRADE_NEW, and set
+# UPGRADE_CODE: the code of the root phase's result (0 completed, 1 completed
+# with warnings, 2 otherwise), at least 1 after a warning of the breakage
+# check. run-state keeps the root phase's result only.
+upgrade_summary() {
+	local state=${RS_STATE} reason=${RS_REASON} breakage=0 step key result why
+	case "${UPGRADE_BREAKAGE}" in
+	compared | uncompared) [ -z "${UPGRADE_NEW}" ] || breakage=1 ;;
+	*) breakage=1 ;;
+	esac
+	if [ "${breakage}" -eq 1 ]; then
+		case "${state}" in
+		completed)
+			state=completed-with-warnings
+			reason="the breakage check found problems"
+			;;
+		completed-with-warnings) reason+="; the breakage check found problems" ;;
+		esac
+	fi
+
+	printf '\n==> Summary of the run\n'
+	case "${state}" in
+	completed) printf 'The run completed.\n' ;;
+	completed-with-warnings) printf 'The run completed with warnings: %s.\n' "${reason}" ;;
+	failed) printf 'The run failed at step %s: %s.\n' "${RS_STEP}" "${reason}" ;;
+	cancelled) printf 'The run was cancelled at step %s: %s.\n' "${RS_STEP}" "${reason}" ;;
+	in-progress)
+		printf 'The run did not finish: the root phase stopped at step %s without recording its end.\n' \
+			"${RS_STEP:-unknown}"
+		;;
+	*) printf 'The result of the run cannot be read from %s.\n' "${CY_STATE_DIR}/run-state" ;;
+	esac
+	for step in update install-new upgrade-all clean-system kernel; do
+		key=${step//-/_}
+		result=RS_RESULT_${key^^}
+		why=RS_REASON_${key^^}
+		upgrade_result_line "${step}" "${!result}" "${!why}"
+	done
+	upgrade_summary_kernel
+	if [ "${state}" = cancelled ]; then
+		printf "\\nTo skip one step and go on with the next one, confirm slackpkg's dialog with nothing selected instead of cancelling it.\\n"
+	fi
+	upgrade_summary_blacklist
+	case "${RS_DOTNEW}" in
+	"" | 0) ;;
+	*) printf '\n%s .new file(s) left in %s.\n' "${RS_DOTNEW}" "${CY_ETC}" ;;
+	esac
+	if [ "${RS_RESTART_NEEDED}" = 1 ]; then
+		printf '\nA restart is needed to use the new kernel.\n'
+	fi
+	upgrade_summary_breakage
+	upgrade_summary_next "${state}" "${breakage}"
+	printf '\nJournal: %s\n' "${RS_JOURNAL:-none}"
+
+	case "${state}" in
+	completed) UPGRADE_CODE=0 ;;
+	completed-with-warnings) UPGRADE_CODE=1 ;;
+	*) UPGRADE_CODE=2 ;;
+	esac
+}
+
+# upgrade_session SUDO DIR ROOT_ARGS... - the three phases of a run inside the
+# tmux session; DIR is the state directory. Return the exit code of the run.
+upgrade_session() {
+	local sudo=$1 dir=$2 rc compared=1 existing
+	shift 2
+	printf 'This run is in the tmux session "%s". If this terminal closes, the run goes on;\n' \
+		"${UPGRADE_SESSION}"
+	printf 'attach to it again with: %s attach\n' "${PROGRAM_NAME}"
+
+	# Phase 1: the breakage check before the upgrade.
+	printf '\n==> Breakage check before the upgrade\n'
+	upgrade_broken "${dir}/upgrade-broken-before"
+	rc=$?
+	if [ "${rc}" -gt 1 ]; then
+		compared=0
+		printf '%s: warning: the breakage check before the upgrade did not finish, so the findings after the upgrade cannot be compared with it\n' \
+			"${PROGRAM_NAME}" >&2
+		if ! cycle_ask "Continue without the comparison?"; then
+			printf '%s: the run was not started\n' "${PROGRAM_NAME}" >&2
+			return "${EXIT_REFUSED}"
+		fi
+	else
+		existing=$(upgrade_findings "${dir}/upgrade-broken-before")
+		if [ -n "${existing}" ]; then
+			printf 'Note: the breakage check found these problems before the upgrade; they are not counted as new after it:\n'
+			upgrade_findings_text <<<"${existing}"
+		else
+			printf 'No breakage found.\n'
+		fi
+	fi
+
+	# Phase 2: the root phase.
+	upgrade_root "${sudo}" "$@" || return "${EXIT_REFUSED}"
+
+	# Phase 3: the breakage check after, the update check, the summary.
+	printf '\n==> Breakage check after the upgrade\n'
+	upgrade_broken "${dir}/upgrade-broken-after"
+	rc=$?
+	UPGRADE_NEW=""
+	if [ "${rc}" -gt 1 ]; then
+		UPGRADE_BREAKAGE=failed
+	elif [ "${compared}" -eq 0 ]; then
+		UPGRADE_BREAKAGE=uncompared
+		UPGRADE_NEW=$(upgrade_findings "${dir}/upgrade-broken-after")
+	else
+		UPGRADE_BREAKAGE=compared
+		UPGRADE_NEW=$(upgrade_new_findings "${dir}/upgrade-broken-before" \
+			"${dir}/upgrade-broken-after")
+	fi
+	printf '\n==> Update check\n'
+	(check_main) || true
+	upgrade_summary
+	return "${UPGRADE_CODE}"
+}
+
+# upgrade_in_session ARGS... - the hidden command "upgrade --in-session", run
+# by tmux inside the session: the run, then its exit code is recorded for the
+# front end that started the session, and the session waits for Enter so
+# that the summary stays on the screen.
+upgrade_in_session() {
+	local arg sudo=0 dir code
+	local -a root_args=()
+	for arg in "$@"; do
+		case "${arg}" in
+		--sudo) sudo=1 ;;
+		--no-clean-system) root_args+=("${arg}") ;;
+		--accepted=*)
+			[[ ${arg#--accepted=} =~ ^[a-z-]+(,[a-z-]+)*$ ]] ||
+				upgrade_usage_error "bad argument: ${arg}"
+			root_args+=("${arg}")
+			;;
+		*) upgrade_usage_error "unknown argument: ${arg}" ;;
+		esac
+	done
+	cycle_config
+	if ! dir=$(update_state_dir) || ! mkdir -p -m 700 "${dir}" 2>/dev/null; then
+		printf '%s: no state directory can be used; the run was not started\n' "${PROGRAM_NAME}" >&2
+		code=${EXIT_FAILED}
+	else
+		upgrade_session "${sudo}" "${dir}" "${root_args[@]}"
+		code=$?
+		upgrade_exit_write "${dir}/upgrade-exit" "${code}" ||
+			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
+				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2
+	fi
+	printf '\nPress Enter to close.'
+	IFS= read -r _ || true
+	exit "${code}"
+}
+
+# upgrade_main ARGS... - the "upgrade" command: the refusals and the
+# pre-flight questions as the user, before any password, then the run in a
+# tmux session of this program. Exit 0 completed (or the terminal was only
+# detached), 1 completed with warnings, 2 failed or cancelled, 3 refused, 64
+# wrong command line.
+upgrade_main() {
+	local arg sudo=0 no_clean=0 dir self
+	local -a args=(upgrade --in-session)
+	if [ "${1:-}" = --in-session ]; then
+		shift
+		upgrade_in_session "$@"
+	fi
+	for arg in "$@"; do
+		case "${arg}" in
+		--sudo)
+			[ "${sudo}" -eq 0 ] || upgrade_usage_error "--sudo given twice"
+			sudo=1
+			args+=(--sudo)
+			;;
+		--no-clean-system)
+			[ "${no_clean}" -eq 0 ] || upgrade_usage_error "--no-clean-system given twice"
+			no_clean=1
+			args+=(--no-clean-system)
+			;;
+		*) upgrade_usage_error "unknown argument: ${arg}" ;;
+		esac
+	done
+
+	cycle_config
+	upgrade_refusals
+	self=$(upgrade_self_path)
+	[ -f "${self}" ] && [ -x "${self}" ] ||
+		upgrade_refuse "${self} is not an executable file; tmux starts this program again by that path"
+	upgrade_commands_ok "${sudo}"
+	if ! dir=$(update_state_dir) || ! mkdir -p -m 700 "${dir}" 2>/dev/null; then
+		upgrade_refuse "cannot create the state directory ${dir:-(neither HOME nor an absolute XDG_STATE_HOME is set)}"
+	fi
+
+	# A session without a run holding the lock: a run before the root phase
+	# or after it, maybe waiting for Enter at its end.
+	if upgrade_has_session; then
+		printf 'A run of slack-update is already open in its tmux session; attaching to it.\n'
+		upgrade_tmux attach -t "${UPGRADE_SESSION}"
+		upgrade_after_tmux "${dir}/upgrade-exit"
+	fi
+
+	upgrade_preflight
+	[ -z "${UPGRADE_ACCEPTED}" ] || args+=("--accepted=${UPGRADE_ACCEPTED}")
+	rm -f -- "${dir}/upgrade-exit" 2>/dev/null
+	[ ! -e "${dir}/upgrade-exit" ] ||
+		upgrade_refuse "cannot remove the result of the last run, ${dir}/upgrade-exit"
+	upgrade_tmux -f /dev/null new-session -s "${UPGRADE_SESSION}" "${self}" "${args[@]}"
+	upgrade_after_tmux "${dir}/upgrade-exit"
+}
+
+# attach_main ARGS... - attach to the session of a run. Exit 0 attached, 3
+# no run in progress, 64 wrong command line.
+attach_main() {
+	if [ "$#" -ne 0 ]; then
+		printf '%s: attach takes no argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
+		usage >&2
+		exit "${EXIT_USAGE}"
+	fi
+	cycle_config
+	if ! upgrade_has_session; then
+		printf 'No run is in progress.\n'
+		exit "${EXIT_REFUSED}"
+	fi
+	if ! upgrade_tmux attach -t "${UPGRADE_SESSION}"; then
+		printf '%s: cannot attach to the tmux session %s\n' "${PROGRAM_NAME}" "${UPGRADE_SESSION}" >&2
+		exit "${EXIT_REFUSED}"
+	fi
+	exit 0
+}
+
 # The whole program runs from this function, called on the last line, so
 # that bash has read the complete file before it executes anything.
 main() {
@@ -1332,6 +1972,14 @@ main() {
 		;;
 	-V | --version)
 		printf '%s %s\n' "${PROGRAM_NAME}" "${PROGRAM_VERSION}"
+		;;
+	upgrade)
+		shift
+		upgrade_main "$@"
+		;;
+	attach)
+		shift
+		attach_main "$@"
 		;;
 	broken)
 		shift

@@ -1,9 +1,13 @@
 #!/bin/bash
 #
-# Stand-in for tmux in the cycle tests. Every call is logged to FAKE_TMUX_LOG.
-# new-session runs its command (the last argument) in the foreground, with
-# stdin and stdout passed through. has-session exits with the number in the
-# file FAKE_TMUX_HAS_SESSION, or 1 when there is no such file.
+# Stand-in for tmux in the cycle tests. Every call is logged to FAKE_TMUX_LOG,
+# with a last field TMUX=VALUE when TMUX is set in its environment. Global
+# options (-L NAME, -f FILE, -S PATH) come before the command. new-session
+# runs its command in the foreground, with stdin and stdout passed through:
+# a command given as one word runs with bash, as tmux runs it with a shell; a
+# command of several words runs directly. has-session exits with the number
+# in the file FAKE_TMUX_HAS_SESSION, or 1 when there is no such file. Any
+# other command (attach) only logs.
 #
 # Copyright (C) 2026 promano7
 #
@@ -23,11 +27,33 @@
 
 set -u
 
-printf '%s\n' "$*" >>"${FAKE_TMUX_LOG:-/dev/null}"
+if [ -n "${TMUX+x}" ]; then
+	printf '%s\tTMUX=%s\n' "$*" "${TMUX}" >>"${FAKE_TMUX_LOG:-/dev/null}"
+else
+	printf '%s\n' "$*" >>"${FAKE_TMUX_LOG:-/dev/null}"
+fi
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	-L | -f | -S) shift 2 ;;
+	-*) shift ;;
+	*) break ;;
+	esac
+done
+
 case "${1:-}" in
 new-session)
-	eval "last=\${$#}"
-	exec bash -c "${last}"
+	shift
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		-s | -n | -c | -t | -x | -y | -e | -F) shift 2 ;;
+		-*) shift ;;
+		*) break ;;
+		esac
+	done
+	[ "$#" -gt 0 ] || exit 0
+	[ "$#" -gt 1 ] || exec bash -c "$1"
+	exec "$@"
 	;;
 has-session)
 	exit "$(cat "${FAKE_TMUX_HAS_SESSION:-/nonexistent}" 2>/dev/null || echo 1)"

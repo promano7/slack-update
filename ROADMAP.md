@@ -281,8 +281,11 @@ first milestone that runs as root.
 - [x] Evaluate the kernel change and the bootloader check even when an earlier
       step failed (2026-11-14; `root_step_kernel`, tested by
       `tests/test-cycle-root.sh`)
-- [ ] Keep the run alive when the terminal or the session closes, as chosen in
+- [x] Keep the run alive when the terminal or the session closes, as chosen in
       D15, and support running from a plain console without a graphical session
+      (2026-11-14; `upgrade` runs in the tmux session `slack-update` of its own
+      server, `attach` attaches again; tested with a fake tmux by
+      `tests/test-upgrade.sh`, a real closed terminal is exit criterion 7)
 - [x] Write the lock and the states "run in progress" and "run incomplete at
       step X" as D27 defines (2026-11-14; run lock and `run-state` in
       `src/cycle-common.sh`, tested by `tests/test-cycle-lock.sh`)
@@ -292,14 +295,19 @@ first milestone that runs as root.
       disagree, and ask for confirmation when they have changed since the last
       completed run (D16) (2026-11-14; the `release-mismatch` block and the
       `release-changed` warning of `cycle_preflight`, with `cycle_ask`)
-- [ ] Run the breakage check from Milestone 1 before and after the upgrade, as
-      the invoking user, and report only the difference
+- [x] Run the breakage check from Milestone 1 before and after the upgrade, as
+      the invoking user, and report only the difference (2026-11-14;
+      `upgrade_broken` and `upgrade_new_findings` in `src/slack-update.in`,
+      tested by `tests/test-upgrade.sh`)
 - [x] Write a run journal for each run: step, command, exit code, duration,
       packages changed (2026-11-14; `journal` in the run directory, one line
       per slackpkg call and per check, the last 50 runs kept)
-- [ ] End each run with a summary: each step done, skipped (with reason) or
+- [x] End each run with a summary: each step done, skipped (with reason) or
       failed; leftover `.new` files; next action; run journal path
-- [ ] Make the script safe against being replaced while it runs
+      (2026-11-14; `upgrade_summary`, from `run-state` and the run directory)
+- [x] Make the script safe against being replaced while it runs (2026-11-14;
+      both scripts run from `main "$@"; exit $?` on their last line; tested by
+      overwriting both in place during a run in `tests/test-upgrade.sh`)
 - [ ] Document in `README.md` every command the tool runs as root and every
       action it asks confirmation for
 
