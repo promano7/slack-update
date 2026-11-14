@@ -615,7 +615,9 @@ cycle_free_kib() {
 }
 
 # cycle_pf_emit LEVEL CODE MESSAGE - print one finding of the pre-flight and
-# remember a block.
+# remember a block. Every CODE of a warn must also be in ROOT_WARN_CODES of
+# src/slack-update-root.in (checked by tests/test-cycle-preflight.sh), and
+# is written literally after "cycle_pf_emit warn" so that the test finds it.
 cycle_pf_emit() {
 	printf '%s\t%s\t%s\n' "$1" "$2" "$3"
 	[ "$1" != block ] || CY_PF_BLOCKED=1

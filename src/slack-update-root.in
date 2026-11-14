@@ -529,7 +529,10 @@ root_kernel_restart_needed() {
 
 # --- the run (flow of a run, steps 2 to 7) ---
 
-# The warnings of the pre-flight that --accepted may name.
+# The warnings of the pre-flight that --accepted may name. It must list every
+# code of "cycle_pf_emit warn" in src/cycle-common.sh (checked by
+# tests/test-cycle-preflight.sh): the front end passes each warning the user
+# confirmed, and an unknown code would be a usage error after the password.
 readonly ROOT_WARN_CODES="release-changed space-warn blacklist-gap reboot-pending run-interrupted checkgpg-off"
 
 # The steps of a run, in order; the kernel and bootloader check is the last.

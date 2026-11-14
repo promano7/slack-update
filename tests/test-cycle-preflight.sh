@@ -431,4 +431,18 @@ printf 'E=$(x)\n' >>"${R}/etc/slackpkg/slackpkg.conf"
 cycle_conf_get E >/dev/null
 assert_equal "an unreadable form returns 1" 1 "$?"
 
+# --- every warning can be passed with --accepted ---
+# The front end passes each confirmed warning to the root phase by code; a
+# code missing from ROOT_WARN_CODES of the root phase would be a usage
+# error (exit 64) after the password.
+src_dir="${tests_dir}/../src"
+codes=$(sed -n 's/^readonly ROOT_WARN_CODES="\(.*\)"$/\1/p' "${src_dir}/slack-update-root.in")
+assert_equal "ROOT_WARN_CODES is found in the root phase" yes "$([ -n "${codes}" ] && echo yes)"
+emitted=$(grep -o 'cycle_pf_emit warn [a-z-]*' "${src_dir}/cycle-common.sh" | sed 's/^cycle_pf_emit warn //' | sort -u)
+assert_equal "warnings of the pre-flight are found" yes "$([ -n "${emitted}" ] && echo yes)"
+for code in ${emitted}; do
+	assert_equal "the warning ${code} is in ROOT_WARN_CODES" yes \
+		"$(case " ${codes} " in *" ${code} "*) echo yes ;; esac)"
+done
+
 finish
