@@ -192,7 +192,8 @@ Stock upgrade only. No SBo package and no flatpak was updated.
 The machine was restarted at 10:50, before the upgrade; `last` shows no restart
 after it.
 
-Breakage noticed by the user: not yet confirmed by the author.
+Breakage noticed by the user: none. The author confirmed on 2026-11-15 that
+nothing broke or stopped working after this upgrade.
 
 What this entry shows: no third-party package links to the KDE Frameworks or to
 the other changed libraries, so a large KDE update did not touch them. It is
@@ -233,7 +234,8 @@ SBo step:
 The machine was shut down at 09:10, after the stock step, and started again
 before the SBo step.
 
-Breakage noticed by the user: not yet confirmed by the author.
+Breakage noticed by the user: none. The author confirmed on 2026-11-15 that
+nothing broke or stopped working after this upgrade.
 
 What this entry shows: a small upgrade with two library updates that kept their
 names broke nothing and produced no finding. It is again not evidence that the
