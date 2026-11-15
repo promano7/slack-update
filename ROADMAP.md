@@ -8,8 +8,8 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-14):** Milestone 0 is closed. Milestone 1 is in progress:
-parts 1a and 1b are done (the command `slack-update broken` exists), and 3 of
+**Status (2026-11-15):** Milestone 0 is closed. Milestone 1 is in progress:
+parts 1a and 1b are done (the command `slack-update broken` exists), and 4 of
 the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
 `status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
 Milestone 3 is implemented and merged into `main` (`upgrade`, `attach`, the
@@ -165,7 +165,7 @@ This part does not wait for part 1c.
 
 - [ ] Run the check before and after each real system upgrade, for at least five
       upgrades, and record each in the breakage journal: packages changed,
-      findings before, findings after (3 of 5 recorded). Use the prototype until
+      findings before, findings after (4 of 5 recorded). Use the prototype until
       the command exists.
 - [ ] For each upgrade, record whether anything stopped working, and whether the
       check reported it. A breakage that the check missed adds a check for that

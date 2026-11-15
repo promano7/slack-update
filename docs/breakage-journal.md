@@ -199,3 +199,44 @@ the other changed libraries, so a large KDE update did not touch them. It is
 again not evidence that the check finds real breakage.
 
 Upgrades recorded so far: 3 of the 5 the roadmap asks for.
+
+### 2026-11-15 - upgrade 4
+
+Snapshots: `2026-11-15T09-02-45` (before `slackpkg update`, which ran at 09:03),
+`2026-11-15T09-05-23` (after the stock upgrade) and `2026-11-15T10-32-57` (after
+one SBo upgrade). The mirror's newest ChangeLog entry was
+`Sat Nov 14 22:35:19 UTC 2026`.
+
+The author ran this upgrade by hand, not through `slack-update upgrade`, so it
+is not one of the real runs of Milestone 3.
+
+Stock upgrade:
+
+- 6 stock packages were upgraded: `xfsprogs` 7.2.1 to 7.3.0, `mariadb` 12.3.3
+  to 12.3.4, `PyQt5_sip` 12.20.0 to 12.20.1, `PyQt6_sip` 13.13.0 to 13.13.1,
+  `libcbor` 0.14.0 to 0.14.1 and `libffi` 3.8.0 to 3.8.1. None was added and
+  none was removed, so the third-party packages stayed at 52 and the ELF files
+  checked at 150. The kernel stayed at 7.3.4 and Python at 3.12.
+- No shared library changed its name. `libffi.so.8` now points to
+  `libffi.so.8.5.1`; `aaa_libraries` still ships the old `libffi.so.8.5.0`,
+  which no link points to.
+- Findings that appeared: none. Findings that went away: none.
+- Informational: unchanged (the `muffin` plugin).
+
+SBo step:
+
+- `claude-desktop` 5.1231.2 to 5.11492.5.
+- Findings that appeared: none.
+- `slack-update broken` after both steps: exit 0, 52 third-party packages and
+  150 ELF files, the same result as the prototype, in about 10 seconds.
+
+The machine was shut down at 09:10, after the stock step, and started again
+before the SBo step.
+
+Breakage noticed by the user: not yet confirmed by the author.
+
+What this entry shows: a small upgrade with two library updates that kept their
+names broke nothing and produced no finding. It is again not evidence that the
+check finds real breakage.
+
+Upgrades recorded so far: 4 of the 5 the roadmap asks for.
