@@ -273,9 +273,11 @@ Stock upgrade only. No SBo package and no flatpak was updated.
   known `bundled-lib` line both times, no breakage.
 
 The machine was not restarted before the snapshot after; it still ran kernel
-7.3.4.
+7.3.4. It was restarted at 16:46 and booted kernel 7.3.5 from the `grub.cfg`
+that the kernel package had written.
 
-Breakage noticed by the user: not yet confirmed by the author.
+Breakage noticed by the user: none. The author confirmed on 2026-11-18 that
+nothing broke or stopped working after this upgrade and the restart.
 
 What this entry shows: three library name changes in the stock system broke no
 third-party package, because none of them links to `libcbor`, OpenCV or

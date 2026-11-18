@@ -10,9 +10,8 @@ is written for a reader who administers a Slackware system.
 
 **Status (2026-11-18):** Milestones 0, 2 and 3 are closed. Milestone 1 is in
 progress: parts 1a and 1b are done (the command `slack-update broken` exists),
-and the 5 real upgrades of part 1c are recorded in the breakage journal; the
-author's confirmation that upgrade 5 broke nothing and the removed-library test
-are still to come. Milestone 3 (`upgrade`, `attach` and the root phase; design
+and the 5 real upgrades of part 1c are recorded in the breakage journal, none
+of them with a breakage; the removed-library test of part 1c is still to come. Milestone 3 (`upgrade`, `attach` and the root phase; design
 in `docs/design/milestone-3-slackpkg-cycle.md`) closed on 2026-11-18: the
 guards were shown by `sudo make check-root` (facts 75 to 78), and ten real runs
 on the test machine are recorded (facts 79 to 88), among them a closed terminal
@@ -160,9 +159,10 @@ This part does not wait for part 1c.
       upgrades, and record each in the breakage journal: packages changed,
       findings before, findings after (5 of 5 recorded, the last on
       2026-11-18). Use the prototype until the command exists.
-- [ ] For each upgrade, record whether anything stopped working, and whether the
+- [x] For each upgrade, record whether anything stopped working, and whether the
       check reported it. A breakage that the check missed adds a check for that
-      kind of breakage (see the decision log, D5).
+      kind of breakage (see the decision log, D5). (2026-11-18: nothing stopped
+      working after any of the 5 upgrades, and the check reported nothing.)
 - [ ] With a snapshot taken, remove a library that a third-party program needs,
       and confirm that the command reports that program and that library
 
