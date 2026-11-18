@@ -163,9 +163,11 @@ the test machine, 30 of the 37 removed-only records are untagged former stock
 packages). Requiring no tag keeps csb and SBo records out even when they share a
 name with a stock package. The report says "shipped by" and does not claim the
 package is stock or former stock; that evidence is D26, in Milestone 3. When
-several records match, the one whose file was modified last wins. The report
+several records match, the one whose file was changed last wins. The report
 names that package in full and the date of that record (the `upgraded-` date
-when present, otherwise the file's modification date).
+when present, otherwise the file's change time). The modification time is not
+used: `removepkg` moves the record with `mv`, which keeps the time the package
+was installed (fact 27d).
 
 When no record matches, the report says nothing about the origin, and the
 `--tsv` column holds `-`. A missing or unreadable removed-packages directory is

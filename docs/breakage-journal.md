@@ -285,3 +285,45 @@ third-party package, because none of them links to `libcbor`, OpenCV or
 removed-library test of part 1c is still to be made.
 
 Upgrades recorded so far: 5 of the 5 the roadmap asks for.
+
+### 2026-11-18 - a removed library
+
+The third task of part 1c: with a snapshot taken, remove a library that a
+third-party program needs, and see whether the command reports that program and
+that library. The programs of commit `d9706e9` were installed at first.
+
+Choice: the stock package `atkmm-2.28.5-x86_64-2`, which ships
+`libatkmm-1.6.so.1`. Of the 52 third-party packages only
+`gnome-system-monitor-42.0-x86_64-1_SBo` needs it. Among the stock files only
+`gparted`, `gcdmaster` and the gtkmm libraries name it; nothing of the Cinnamon
+session, LightDM or pCloud does.
+
+Snapshots: `2026-11-18T17-01-44` (before), `2026-11-18T17-11-01` (with the
+library removed) and `2026-11-18T17-23-01` (after it was installed again). The
+VirtualBox snapshot was taken by the author before the removal.
+
+- The author ran `sudo removepkg atkmm` (17:09). `gnome-system-monitor` then
+  failed to start: "error while loading shared libraries: libatkmm-1.6.so.1:
+  cannot open shared object file: No such file or directory".
+- `slack-update broken` exited 1, "1 broken third-party package":
+  `gnome-system-monitor-42.0-x86_64-1_SBo (tag _SBo) - new since the check of
+  2026-11-18 17:01`, `/usr/bin/gnome-system-monitor needs libatkmm-1.6.so.1:
+  not found`, and "it was shipped by atkmm-2.28.5-x86_64-2". The prototype
+  reported the same finding as appeared.
+- The stock programs `gparted` and `gcdmaster` were broken too and were not
+  reported, as designed: the check covers third-party packages only.
+- The command named the wrong date: "removed on 2026-11-11". `removepkg` moves
+  the record with `mv`, which keeps the time the package was installed; the
+  removal shows only in the change time of the record (fact 27d of
+  [verified-facts.md](verified-facts.md)). The test had made the same
+  assumption with `touch`. The test was changed to fail with the old code, and
+  the command now takes the change time (commit `fe6139f`). After
+  `sudo make install` it reported "removed on 2026-11-18" with the library
+  still missing.
+- The author ran `sudo slackpkg install atkmm`. `ldd` found every library of
+  `gnome-system-monitor`, `slack-update broken` exited 0 ("No breakage
+  detected by these checks."), and the prototype listed the finding as gone.
+
+What this entry shows: the check reports a real breakage, the program that
+breaks and the library it lacks, and names the package that shipped that
+library. It found one error in the command, the date of a removal.

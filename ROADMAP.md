@@ -8,18 +8,19 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-18):** Milestones 0, 2 and 3 are closed. Milestone 1 is in
-progress: parts 1a and 1b are done (the command `slack-update broken` exists),
-and the 5 real upgrades of part 1c are recorded in the breakage journal, none
-of them with a breakage; the removed-library test of part 1c is still to come. Milestone 3 (`upgrade`, `attach` and the root phase; design
-in `docs/design/milestone-3-slackpkg-cycle.md`) closed on 2026-11-18: the
-guards were shown by `sudo make check-root` (facts 75 to 78), and ten real runs
-on the test machine are recorded (facts 79 to 88), among them a closed terminal
-attached again, a plain console with `--sudo`, a killed run, a cancelled run, a
-failed step, the program replaced during a run, the `clean-system` guard, and a
-kernel upgrade with slackpkg's `.new` prompt in run 10. Milestones 4 to 8 are
-not started; a few measurements for them were made early and are already
-ticked.
+**Status (2026-11-18):** Milestones 0 to 3 are closed. Milestone 1 closed
+on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
+in the breakage journal with no breakage, and a removed library was reported
+with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
+closed on 2026-11-14. Milestone 3 (`upgrade`, `attach` and the root phase;
+design in `docs/design/milestone-3-slackpkg-cycle.md`) closed on 2026-11-18:
+the guards were shown by `sudo make check-root` (facts 75 to 78), and ten real
+runs on the test machine are recorded (facts 79 to 88), among them a closed
+terminal attached again, a plain console with `--sudo`, a killed run, a
+cancelled run, a failed step, the program replaced during a run, the
+`clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
+run 10. Milestones 4 to 8 are not started; a few measurements for them were
+made early and are already ticked.
 
 ## How to read this file
 
@@ -116,6 +117,7 @@ Goal: a command, run without root, that reports which third-party packages an
 upgrade has broken, and changes nothing. A package is broken when one of its
 programs needs a library that no longer exists, or when its files sit in the
 directory of a Python version the system no longer has.
+Closed on 2026-11-18.
 
 ### 1a - Prototype
 
@@ -163,13 +165,21 @@ This part does not wait for part 1c.
       check reported it. A breakage that the check missed adds a check for that
       kind of breakage (see the decision log, D5). (2026-11-18: nothing stopped
       working after any of the 5 upgrades, and the check reported nothing.)
-- [ ] With a snapshot taken, remove a library that a third-party program needs,
+- [x] With a snapshot taken, remove a library that a third-party program needs,
       and confirm that the command reports that program and that library
+      (2026-11-18: `atkmm` removed, `gnome-system-monitor` and
+      `libatkmm-1.6.so.1` reported; the date of the removal was wrong and was
+      fixed, fact 27d)
 
 Exit criteria: on the test machine every finding of the command is either a real
 breakage or explained in the breakage journal; a check that cannot finish exits
 2, shown by a test; the removed library was reported; five real
 upgrades are recorded in the breakage journal.
+
+All met on 2026-11-18. The only findings on the test machine were the `muffin`
+plugin, explained in the breakage journal and not counted, and the removed
+library. A check that cannot finish exits 2 in `tests/test-broken-cli.sh` and
+`tests/test-broken-report.sh`.
 
 ## Milestone 2 - Update check and notification
 

@@ -84,6 +84,7 @@ read.
 | 27 | Replaced and removed packages are in `/var/log/pkgtools/removed_packages`, world-readable. Entries are named `<package>-upgraded-<date>,<time>`. There were 856 entries. | run |
 | 27b | Each entry in `removed_packages` keeps the full file list of the replaced package, including its libraries. The library a replaced package used to ship can be read from there. | run |
 | 27c | 53 installed packages have a name that is not in the stock list `/var/lib/slackpkg/pkglist`: the 52 tagged ones and `grantlee`, an untagged former stock package. | run |
+| 27d | `removepkg` moves the record of a package from `packages` to `removed_packages` with `mv` (`/sbin/removepkg` line 456), so the record keeps its modification time, the time the package was installed or last upgraded; only its change time is the time of the removal. Seen on 2026-11-18: `atkmm-2.28.5-x86_64-2`, removed at 17:09, had the modification time 2026-11-11 18:23 and the change time 2026-11-18 17:09. A record named `-upgraded-` carries the date of the upgrade in its name. | run, source |
 | 28 | Stock packages have no tag after the build number. The installed tags were `_SBo`, `_csb` and `_wsr`. | run |
 | 29 | `_wsr` is the tag of the `sbopkg` package downloaded from sbopkg.org. It is not a repository. | run |
 
