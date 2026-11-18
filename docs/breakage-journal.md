@@ -242,3 +242,44 @@ names broke nothing and produced no finding. It is again not evidence that the
 check finds real breakage.
 
 Upgrades recorded so far: 4 of the 5 the roadmap asks for.
+
+### 2026-11-18 - upgrade 5
+
+Snapshots: `2026-11-18T16-16-27` (before) and `2026-11-18T16-39-24` (after).
+The mirror's newest ChangeLog entry was `Wed Nov 18 01:23:10 UTC 2026`; the
+upgrade took in the entries of 15, 16 and 18 November.
+
+This upgrade was real run 10 of Milestone 3: `slack-update upgrade`, which
+also runs `slack-update broken` before and after the root phase
+(fact 88 of [verified-facts.md](verified-facts.md)).
+
+Stock upgrade only. No SBo package and no flatpak was updated.
+
+- 43 stock packages were upgraded or rebuilt. None was added and none was
+  removed, so the third-party packages stayed at 52 and the ELF files checked
+  at 150. Python stayed at 3.12.
+- `kernel-generic` 7.3.4 to 7.3.5, with its headers, source and firmware;
+  `grub` 2.16 rebuilt; `llvm` and `libclc` 23.1.6.
+- Three shared libraries changed their names, each marked "Shared library
+  .so-version bump." in the ChangeLog: `libcbor` 0.14.1 to 0.15.0
+  (`libcbor.so.0.15`), `opencv` 5.0.0 to 5.1.0 (`libopencv_*.so.501`) and
+  `simdutf` 9.3.3 to 9.4.0 (`libsimdutf.so.38`). Slackware rebuilt their users
+  against them (`qemu`, `qemu-guest-agent`, `libfido2`, `digikam`, `kstars`,
+  `spectacle`, `frei0r-plugins`, `gst-plugins-bad-free`, `mlt`, `vte`). Only
+  the new names are left in `/usr/lib64`.
+- Findings that appeared: none. Findings that went away: none.
+- Informational: unchanged (the `muffin` plugin).
+- `slack-update broken`, run by the upgrade before and after: the same single
+  known `bundled-lib` line both times, no breakage.
+
+The machine was not restarted before the snapshot after; it still ran kernel
+7.3.4.
+
+Breakage noticed by the user: not yet confirmed by the author.
+
+What this entry shows: three library name changes in the stock system broke no
+third-party package, because none of them links to `libcbor`, OpenCV or
+`simdutf`. It is again not evidence that the check finds real breakage; the
+removed-library test of part 1c is still to be made.
+
+Upgrades recorded so far: 5 of the 5 the roadmap asks for.

@@ -8,26 +8,19 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-15):** Milestone 0 is closed. Milestone 1 is in progress:
-parts 1a and 1b are done (the command `slack-update broken` exists), and 4 of
-the 5 real upgrades of part 1c are recorded. Milestone 2 is closed (`check`,
-`status` and `watch`; design in `docs/design/milestone-2-update-check.md`).
-Milestone 3 is implemented and merged into `main` (`upgrade`, `attach`, the
-root phase, the tests of `make check` and their documentation in `README.md`
-and `BUILD.md`). `sudo make check-root` passed twice as root on 2026-11-14
-(facts 75 to 77), and a third time with the refusals added (fact 78). Of the
-exit criteria, the guards that a separate root can show are met (criteria 1,
-2, 5, 6 and 9 of the design). On the test machine, after `make install`, the
-system-wide autostart entry turned off per user started no `watch` (fact 79);
-real run 1 of 10 survived a closed terminal window and was attached again
-(fact 80), run 2 worked from a plain console with `--sudo` (fact 82), and
-after the root phase of run 3 was killed, run 4 warned with the step (fact 83);
-run 5 was cancelled, and `watch` made no check while it held the lock (fact 84);
-run 6 failed at `update` with the network off (fact 85); replacing both
-installed programs in place during run 7 did not change it (fact 86); in runs
-8 and 9 the `clean-system` guard skipped a package with an untested tag and let
-a former stock one be removed (fact 87). Milestones 4 to 8 are not started; a few
-measurements for them were made early and are already ticked.
+**Status (2026-11-18):** Milestones 0, 2 and 3 are closed. Milestone 1 is in
+progress: parts 1a and 1b are done (the command `slack-update broken` exists),
+and the 5 real upgrades of part 1c are recorded in the breakage journal; the
+author's confirmation that upgrade 5 broke nothing and the removed-library test
+are still to come. Milestone 3 (`upgrade`, `attach` and the root phase; design
+in `docs/design/milestone-3-slackpkg-cycle.md`) closed on 2026-11-18: the
+guards were shown by `sudo make check-root` (facts 75 to 78), and ten real runs
+on the test machine are recorded (facts 79 to 88), among them a closed terminal
+attached again, a plain console with `--sudo`, a killed run, a cancelled run, a
+failed step, the program replaced during a run, the `clean-system` guard, and a
+kernel upgrade with slackpkg's `.new` prompt in run 10. Milestones 4 to 8 are
+not started; a few measurements for them were made early and are already
+ticked.
 
 ## How to read this file
 
@@ -163,10 +156,10 @@ This part does not wait for part 1c.
 
 ### 1c - Evidence
 
-- [ ] Run the check before and after each real system upgrade, for at least five
+- [x] Run the check before and after each real system upgrade, for at least five
       upgrades, and record each in the breakage journal: packages changed,
-      findings before, findings after (4 of 5 recorded). Use the prototype until
-      the command exists.
+      findings before, findings after (5 of 5 recorded, the last on
+      2026-11-18). Use the prototype until the command exists.
 - [ ] For each upgrade, record whether anything stopped working, and whether the
       check reported it. A breakage that the check missed adds a check for that
       kind of breakage (see the decision log, D5).
@@ -227,7 +220,7 @@ snapshot taken (met on 2026-11-14, fact 79).
 
 Goal: run `slackpkg update`, `install-new`, `upgrade-all` and `clean-system` in
 order, in a terminal, with guards. slackpkg keeps its own dialogs. This is the
-first milestone that runs as root.
+first milestone that runs as root. Closed on 2026-11-18.
 
 - [x] Author: write down the snapshot and restore procedure in `BUILD.md`
       (2026-11-14; a bundle written to a cloud drive in the guest reached the
@@ -358,6 +351,16 @@ Exit criteria (full list in `docs/design/milestone-3-slackpkg-cycle.md`):
   author; no root-owned file was left in the author's home; the system-wide
   autostart entry turned off per user started no `watch`; replacing the
   installed program during a run did not change the run.
+
+All met on 2026-11-14 and 2026-11-18. The guards: criteria 1, 2, 5, 6 and 9 of
+the design by `sudo make check-root` (facts 75 to 78), the run lock and `watch`
+in real run 5 (fact 84), the `clean-system` guard in runs 8 and 9 (fact 87).
+The ten real runs and the other points: facts 79 to 88; the kernel upgrade and
+the `.new` prompt in run 10 (fact 88), where the kernel package ran
+`update-grub` by itself. No slackpkg upgrade was published, so exit 50 is shown
+by `make check-root` only (fact 75). The root-owned files in the author's home
+are the 8 older than run 1 and one left on 2026-11-15 by an SBo upgrade made by
+hand outside any run (fact 88).
 
 ## Milestone 4 - Tray icon
 
