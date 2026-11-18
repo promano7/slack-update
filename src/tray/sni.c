@@ -196,29 +196,42 @@ void su_sni_set(struct su_sni *s, const char *icon_name, const char *line)
 		emit(s, "NewToolTip");
 }
 
+struct registration {
+	su_sni_registered_fn done;
+	void *data;
+};
+
 static void on_registered(GObject *source, GAsyncResult *res, gpointer data)
 {
+	struct registration *r = data;
 	GError *error = NULL;
 	GVariant *reply;
+	int ok;
 
-	(void)data;
 	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res,
 		&error);
-	if (reply == NULL) {
+	ok = reply != NULL;
+	if (!ok) {
 		su_log("cannot register with the tray host: %s", error->message);
 		g_error_free(error);
-		return;
+	} else {
+		su_log("registered with the tray host");
+		g_variant_unref(reply);
 	}
-	su_log("registered with the tray host");
-	g_variant_unref(reply);
+	r->done(ok, r->data);
+	g_free(r);
 }
 
 /* Not a synchronous call: it would hold back the calls of a host that reads
  * the item before it answers, until the call times out. */
-void su_sni_register(struct su_sni *s)
+void su_sni_register(struct su_sni *s, su_sni_registered_fn done, void *data)
 {
+	struct registration *r = g_new(struct registration, 1);
+
+	r->done = done;
+	r->data = data;
 	g_dbus_connection_call(s->bus, WATCHER_NAME, WATCHER_PATH,
 		WATCHER_NAME, "RegisterStatusNotifierItem",
 		g_variant_new("(s)", ITEM_PATH),
-		NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_registered, NULL);
+		NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_registered, r);
 }

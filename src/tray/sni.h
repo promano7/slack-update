@@ -34,11 +34,14 @@ struct su_sni *su_sni_new(GDBusConnection *bus, const char *menu_path);
  * neither did. */
 void su_sni_set(struct su_sni *s, const char *icon_name, const char *line);
 
+/* Called with the answer of a registration: 1 registered, 0 not. */
+typedef void (*su_sni_registered_fn)(int ok, void *data);
+
 /* Call RegisterStatusNotifierItem of org.kde.StatusNotifierWatcher with the
  * object path of the item (the watcher takes the bus name from the sender),
  * without waiting: the item keeps answering the host meanwhile. The answer
  * is logged: "registered with the tray host", or "cannot register with the
- * tray host: <error>". */
-void su_sni_register(struct su_sni *s);
+ * tray host: <error>"; then DONE is called with it and DATA. */
+void su_sni_register(struct su_sni *s, su_sni_registered_fn done, void *data);
 
 #endif

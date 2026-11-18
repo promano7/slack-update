@@ -231,6 +231,30 @@ static int find_entry(const char *label, int *enabled)
 	return found;
 }
 
+/* The answers su_sni_register gave to its callback: how many, and the last
+ * one (1 registered, 0 not). */
+static int n_answers, last_answer = -1;
+
+static void on_registered(int ok, void *data)
+{
+	(void)data;
+	n_answers++;
+	last_answer = ok;
+}
+
+/* Run the main context until the callback has been called COUNT times, for
+ * up to 5 seconds. */
+static void wait_for_answers(int count)
+{
+	int i;
+
+	for (i = 0; i < 500 && n_answers < count; i++) {
+		drain();
+		if (n_answers < count)
+			g_usleep(10000);
+	}
+}
+
 static int n_chosen;
 static enum su_menu_item last_chosen;
 
@@ -338,13 +362,19 @@ int main(int argc, char **argv)
 	fd = open(errfile, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	dup2(fd, 2);
 	close(fd);
-	su_sni_register(s);
+	su_sni_register(s, on_registered, NULL);
 	ok(wait_for_text(log, "cannot register with the tray host"),
 		"a registration without a watcher is logged as failed");
+	wait_for_answers(1);
+	ok(n_answers == 1 && last_answer == 0,
+		"a failed registration answers 0 to the callback");
 	start_watcher();
-	su_sni_register(s);
+	su_sni_register(s, on_registered, NULL);
 	ok(wait_for_text(log, "registered with the tray host"),
 		"a registration the watcher accepts is logged");
+	wait_for_answers(2);
+	ok(n_answers == 2 && last_answer == 1,
+		"an accepted registration answers 1 to the callback");
 	fflush(stderr);
 	dup2(saved_err, 2);
 	close(saved_err);

@@ -70,7 +70,8 @@ in_session() {
 		>watcher.out 2>watcher.err &
 	watcher=$!
 	start=$(now_ms)
-	XDG_STATE_HOME=${CASE_DIR}/state "${SLACK_UPDATE_TRAY_BUILT}" 2>tray.err &
+	XDG_STATE_HOME=${CASE_DIR}/state SLACK_UPDATE_TRAY_RUN_DIR=${CASE_DIR}/run \
+		"${SLACK_UPDATE_TRAY_BUILT}" 2>tray.err &
 	tray=$!
 	trap 'kill "${tray}" "${watcher}" 2>/dev/null; wait' EXIT
 

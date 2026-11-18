@@ -28,6 +28,11 @@
  *   --read-first         read the item with GetAll, print it on standard
  *                        output, and only then answer (and log) the
  *                        registration
+ *   --refuse-first       answer the first item registration with an error,
+ *                        and do not log it
+ *   --host-again SECONDS emit StatusNotifierHostRegistered after SECONDS,
+ *                        whether a host is registered or not, as when a
+ *                        second host comes
  *
  * It exits 0 on SIGTERM or SIGINT, 1 when it cannot own the name.
  */
@@ -70,6 +75,7 @@ static GPtrArray *items;
 static gboolean host;
 static const char *log_file;
 static gboolean read_first;
+static gboolean refuse_first;
 static int status;
 
 static void emit(const char *signal, GVariant *params)
@@ -170,6 +176,11 @@ static void on_method(GDBusConnection *c, const char *sender, const char *path,
 	if (strcmp(method, "RegisterStatusNotifierItem") != 0) {
 		set_host();
 		g_dbus_method_invocation_return_value(inv, NULL);
+	} else if (refuse_first) {
+		refuse_first = FALSE;
+		g_dbus_method_invocation_return_dbus_error(inv,
+			"org.freedesktop.DBus.Error.Failed",
+			"refused by --refuse-first");
 	} else if (read_first) {
 		resolve(inv, &item_bus_name, &item_path);
 		g_dbus_connection_call(c, item_bus_name, item_path,
@@ -228,6 +239,14 @@ static gboolean on_host_timer(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+static gboolean on_host_again(gpointer data)
+{
+	(void)data;
+	host = TRUE;
+	emit("StatusNotifierHostRegistered", NULL);
+	return G_SOURCE_REMOVE;
+}
+
 static gboolean on_signal(gpointer data)
 {
 	(void)data;
@@ -238,14 +257,15 @@ static gboolean on_signal(gpointer data)
 static void usage(void)
 {
 	fprintf(stderr, "usage: fake_watcher [--host] [--host-after SECONDS] "
-		"[--log FILE] [--read-first]\n");
+		"[--log FILE] [--read-first] [--refuse-first] "
+		"[--host-again SECONDS]\n");
 	exit(64);
 }
 
 int main(int argc, char **argv)
 {
 	GDBusNodeInfo *node;
-	double host_after = -1;
+	double host_after = -1, host_again = -1;
 	guint owner;
 	int i;
 
@@ -258,6 +278,10 @@ int main(int argc, char **argv)
 			log_file = argv[++i];
 		else if (strcmp(argv[i], "--read-first") == 0)
 			read_first = TRUE;
+		else if (strcmp(argv[i], "--refuse-first") == 0)
+			refuse_first = TRUE;
+		else if (strcmp(argv[i], "--host-again") == 0 && i + 1 < argc)
+			host_again = g_ascii_strtod(argv[++i], NULL);
 		else
 			usage();
 	}
@@ -269,6 +293,8 @@ int main(int argc, char **argv)
 	g_unix_signal_add(SIGINT, on_signal, NULL);
 	if (host_after >= 0)
 		g_timeout_add((guint)(host_after * 1000), on_host_timer, NULL);
+	if (host_again >= 0)
+		g_timeout_add((guint)(host_again * 1000), on_host_again, NULL);
 	owner = g_bus_own_name(G_BUS_TYPE_SESSION, WATCHER_NAME,
 		G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE, on_bus, NULL, on_lost,
 		node, NULL);
