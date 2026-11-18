@@ -21,9 +21,11 @@
 #include "menu.h"
 #include "sni.h"
 #include "state.h"
+#include "terminal.h"
 
 #include <gio/gio.h>
 #include <glib-unix.h>
+#include <sys/wait.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -55,7 +57,8 @@ struct tray {
 	char *run_dir;
 	GFileMonitor *state_monitor, *run_monitor;
 	guint read_every;
-	enum su_run run;       /* of the last read, for the menu (Task 9) */
+	enum su_run run;       /* of the last read, for the menu */
+	int checking;          /* "slack-update check" is running */
 
 	int started;           /* the well-known name is ours */
 	const char *end;       /* why the loop ends; NULL while it runs */
@@ -300,12 +303,114 @@ static gboolean on_wait_over(gpointer data)
 
 /* --- start and end --- */
 
+/* The command line CMD as one string, for the log. */
+static char *argv_text(char *const *cmd)
+{
+	return g_strjoinv(" ", (char **)cmd);
+}
+
+static char *cli_path(void)
+{
+	const char *v = g_getenv("SLACK_UPDATE_TRAY_CLI");
+
+	return g_strdup(v != NULL && v[0] != '\0' ? v : SU_BINDIR "/slack-update");
+}
+
+static char *wrapper_path(void)
+{
+	const char *v = g_getenv("SLACK_UPDATE_TRAY_WRAPPER");
+
+	return g_strdup(v != NULL && v[0] != '\0' ? v
+		: SU_LIBEXECDIR "/slack-update/slack-update-terminal");
+}
+
+static void set_checking(struct tray *t, int on)
+{
+	t->checking = on;
+	su_menu_set_enabled(t->menu, SU_MENU_CHECK, !on);
+	su_menu_set_enabled(t->menu, SU_MENU_UPDATE, !on);
+}
+
+struct check_ref {
+	struct tray *t;
+	char *text;
+};
+
+static void on_check_exit(GPid pid, gint status, gpointer data)
+{
+	struct check_ref *r = data;
+
+	if (WIFEXITED(status))
+		su_log("check now: %s: exit %d", r->text, WEXITSTATUS(status));
+	else if (WIFSIGNALED(status))
+		su_log("check now: %s: killed by signal %d", r->text,
+			WTERMSIG(status));
+	else
+		su_log("check now: %s: ended with status %d", r->text, status);
+	g_spawn_close_pid(pid);
+	set_checking(r->t, 0);
+	g_free(r->text);
+	g_free(r);
+}
+
+static void check_now(struct tray *t)
+{
+	char *cli = cli_path();
+	char *argv[] = { cli, "check", NULL };
+	char *text = argv_text(argv);
+	GError *error = NULL;
+	GPid pid;
+
+	if (g_spawn_async(NULL, argv, NULL,
+			G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH
+			| G_SPAWN_STDOUT_TO_DEV_NULL
+			| G_SPAWN_STDERR_TO_DEV_NULL,
+			NULL, NULL, &pid, &error)) {
+		struct check_ref *r = g_new(struct check_ref, 1);
+
+		r->t = t;
+		r->text = text;
+		text = NULL;
+		set_checking(t, 1);
+		g_child_watch_add(pid, on_check_exit, r);
+	} else {
+		su_log("check now: %s: cannot start: %s", text, error->message);
+		g_error_free(error);
+	}
+	g_free(text);
+	g_free(cli);
+}
+
+static void run_in_terminal(const char *what, const char *verb)
+{
+	char *wrapper = wrapper_path();
+	char *argv[] = { wrapper, (char *)verb, NULL };
+	char *text = argv_text(argv);
+
+	su_log("%s: %s: %s", what, text,
+		su_terminal_launch(argv) == 0 ? "started" : "not started");
+	g_free(text);
+	g_free(wrapper);
+}
+
 static void on_menu(enum su_menu_item item, void *data)
 {
-	static const char *const names[] = { "Check now", "Show status", "Update" };
+	struct tray *t = data;
 
-	(void)data;
-	su_log("menu entry chosen: %s", names[item]);
+	switch (item) {
+	case SU_MENU_CHECK:
+		if (!t->checking)
+			check_now(t);
+		break;
+	case SU_MENU_STATUS:
+		run_in_terminal("show status", "status");
+		break;
+	case SU_MENU_UPDATE:
+		if (!t->checking)
+			run_in_terminal("update", t->run == SU_RUN_GOING
+				? "attach" : "upgrade");
+		break;
+	}
 }
 
 static gboolean on_sigterm(gpointer data)
