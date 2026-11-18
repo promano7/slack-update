@@ -33,9 +33,7 @@
 #include <unistd.h>
 
 #define LOG_KEEP 1000
-/* A log of 1100 lines gets one more and stays; one that already had more than
- * 1100 lines is cut to its last 1000 once the new line is in. */
-#define LOG_MAX 1101
+#define LOG_MAX 1100
 
 static char *log_path;
 

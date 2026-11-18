@@ -23,6 +23,7 @@
 #include "../../src/tray/log.h"
 
 #include <dirent.h>
+#include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,13 +152,13 @@ int main(void)
 	state = su_state_dir();
 	ok(state != NULL && strcmp(state, "/xdg/state/slack-update") == 0,
 	   "the state directory follows XDG_STATE_HOME");
-	free(state);
+	g_free(state);
 	unsetenv("XDG_STATE_HOME");
 	setenv("HOME", "/home/someone", 1);
 	state = su_state_dir();
 	ok(state != NULL && strcmp(state, "/home/someone/.local/state/slack-update") == 0,
 	   "the state directory defaults to $HOME/.local/state/slack-update");
-	free(state);
+	g_free(state);
 	unsetenv("HOME");
 	state = su_state_dir();
 	ok(state == NULL, "no state directory without XDG_STATE_HOME and HOME");
@@ -177,12 +178,19 @@ int main(void)
 	   "the line is also written to standard error with the prefix");
 	free(buf);
 
-	/* 1100 lines and one more stay 1101 */
-	fill(path, 1100);
+	/* 1099 lines and one more stay 1100 */
+	fill(path, 1099);
 	err_capture();
 	su_log("new");
 	err_release();
-	ok(count_lines(path) == 1101, "1100 lines plus one stay 1101");
+	ok(count_lines(path) == 1100, "1099 lines plus one stay 1100");
+
+	/* 1100 lines and one more become 1000 */
+	fill(path, 1100);
+	err_capture();
+	su_log("newest");
+	err_release();
+	ok(count_lines(path) == 1000, "1100 lines plus one are cut to 1000");
 
 	/* 1101 lines and one more become 1000 */
 	fill(path, 1101);
