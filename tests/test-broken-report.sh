@@ -95,13 +95,16 @@ fixture_package foo-1.0-x86_64-1_SBo usr/bin/foo
 fixture_elf usr/bin/foo
 fixture_ldd usr/bin/foo $'\tlibold.so.1 => not found'
 fixture_removed 'oldlib-1.0-x86_64-2' usr/lib64/libold.so.1.0
+# removepkg moves the record with mv, which keeps its modification time, the
+# time the package was installed; the removal shows only in the change time.
 touch -d 2026-10-01 "${FIXTURE}/removed/oldlib-1.0-x86_64-2"
+removal_date=$(date -d "@$(stat -c %Z "${FIXTURE}/removed/oldlib-1.0-x86_64-2")" +%F)
 run_broken
 assert_contains "one broken package" \
 	"slack-update: 1 broken third-party package
 " "${OUT}"
 assert_contains "a removed package is named with its removal date" \
-	"it was shipped by oldlib-1.0-x86_64-2, removed on 2026-10-01" "${OUT}"
+	"it was shipped by oldlib-1.0-x86_64-2, removed on ${removal_date}" "${OUT}"
 
 # A report that cannot be built stops the check and leaves the state alone.
 fixture_new

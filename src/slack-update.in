@@ -293,8 +293,10 @@ broken_scan() {
 # broken_origin LIBRARY - the untagged package that used to ship LIBRARY,
 # from the removed-packages records (facts 27 and 27b). Prints
 # "FULLNAME<TAB>YYYY-MM-DD<TAB>upgraded|removed", or nothing when no record
-# matches. When several match, the record modified last wins. Records are
-# named "<full name>-upgraded-<date>,<time>" or just "<full name>".
+# matches. When several match, the record changed last wins. Records are
+# named "<full name>-upgraded-<date>,<time>" or just "<full name>". The date
+# of a removal is the change time of its record: removepkg moves the record
+# with mv, which keeps its modification time, the time of the install.
 broken_origin() {
 	local library=$1
 	local record base full entry in_list matched date kind
@@ -326,7 +328,7 @@ broken_origin() {
 		done <"${record}"
 		[ "${matched}" -eq 1 ] || continue
 
-		record_time=$(stat -c %Y -- "${record}" 2>/dev/null) || continue
+		record_time=$(stat -c %Z -- "${record}" 2>/dev/null) || continue
 		if [ "${record_time}" -gt "${best_time}" ]; then
 			best_time=${record_time}
 			best=${record}
@@ -341,7 +343,7 @@ broken_origin() {
 		date=${date%%,*}
 		kind=upgraded
 	else
-		date=$(date -r "${best}" +%F)
+		date=$(date -d "@${best_time}" +%F)
 		kind=removed
 	fi
 	printf '%s\t%s\t%s\n' "${full}" "${date}" "${kind}"
