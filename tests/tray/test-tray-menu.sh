@@ -172,10 +172,22 @@ WRAPPER
 #!/bin/bash
 echo "$*" >>"${CASE_DIR}/konsole.args"
 KONSOLE
-	chmod 755 cli wrapper fixbin/konsole
+	cat >fixbin/xterm <<'XTERM'
+#!/bin/bash
+echo "$*" >>"${CASE_DIR}/xterm.args"
+XTERM
+	chmod 755 cli wrapper fixbin/konsole fixbin/xterm
 	export SLACK_UPDATE_TRAY_CLI=${CASE_DIR}/cli
 	export SLACK_UPDATE_TRAY_WRAPPER=${CASE_DIR}/wrapper
 	export XDG_CURRENT_DESKTOP=KDE
+	# Nothing of the real desktop: empty configuration and data
+	# directories, and no display, so no real terminal can open.
+	mkdir -p xdg-config xdg-config-dirs xdg-data xdg-data-dirs
+	export XDG_CONFIG_HOME=${CASE_DIR}/xdg-config
+	export XDG_CONFIG_DIRS=${CASE_DIR}/xdg-config-dirs
+	export XDG_DATA_HOME=${CASE_DIR}/xdg-data
+	export XDG_DATA_DIRS=${CASE_DIR}/xdg-data-dirs
+	unset DISPLAY WAYLAND_DISPLAY
 	PATH=${CASE_DIR}/fixbin:${PATH}
 }
 
@@ -263,6 +275,7 @@ case_terminal() {
 	check "terminal: Update with a run going runs the wrapper with attach" \
 		"-e ${SLACK_UPDATE_TRAY_WRAPPER} attach" "$(tail -n 1 konsole.args)"
 	check "terminal: three terminals in all" 3 "$(wc -l <konsole.args)"
+	check "terminal: no xterm ran" "" "$(cat xterm.args 2>/dev/null)"
 	check_contains "terminal: the log has the launch of status" \
 		"show status: ${SLACK_UPDATE_TRAY_WRAPPER} status: started" \
 		"$(cat "${state_dir}/tray.log")"

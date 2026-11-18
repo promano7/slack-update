@@ -35,7 +35,8 @@ TRAY_SOURCES = src/tray/main.c src/tray/state.c src/tray/log.c \
 TRAY_DEFS = -DSU_VERSION='"$(VERSION)"' -DSU_BINDIR='"$(BINDIR)"' \
 	-DSU_LIBEXECDIR='"$(LIBEXECDIR)"'
 TRAY_CFLAGS = $(CFLAGS) -std=c99 -Wall -Wextra
-TRAY_TESTS = $(patsubst tests/tray/%.c,%,$(wildcard tests/tray/test_*.c))
+TRAY_HEADERS = $(wildcard src/tray/*.h)
+TRAY_TESTS =$(patsubst tests/tray/%.c,%,$(wildcard tests/tray/test_*.c))
 
 # Sources linked into each C test besides its own file (never main.c).
 # Adding a test means adding tests/tray/test_X.c and one variable:
@@ -101,7 +102,7 @@ $(BUILD_DIR)/slack-update-terminal: src/slack-update-terminal.in Makefile
 		-e 's|@BINDIR@|$(BINDIR)|g' $< > $@
 	chmod 755 $@
 
-$(BUILD_DIR)/slack-update-tray: $(TRAY_SOURCES) Makefile
+$(BUILD_DIR)/slack-update-tray: $(TRAY_SOURCES) $(TRAY_HEADERS) Makefile
 	mkdir -p $(BUILD_DIR)
 	$(CC) $(TRAY_CFLAGS) $(TRAY_DEFS) $(TRAY_SOURCES) -o $@ $(LDFLAGS) \
 		$$(pkg-config --cflags --libs $(TRAY_PKGS))
@@ -110,7 +111,7 @@ $(BUILD_DIR)/slack-update-tray: $(TRAY_SOURCES) Makefile
 # in its TEST_<name>_SOURCES variable.
 .SECONDEXPANSION:
 
-$(BUILD_DIR)/tray-tests/%: tests/tray/%.c $$(TEST_%_SOURCES) Makefile
+$(BUILD_DIR)/tray-tests/%: tests/tray/%.c $$(TEST_%_SOURCES) $(TRAY_HEADERS) Makefile
 	mkdir -p $(BUILD_DIR)/tray-tests
 	$(CC) $(TRAY_CFLAGS) $< $(TEST_$*_SOURCES) -o $@ $(LDFLAGS) \
 		$$(pkg-config --cflags --libs $(TRAY_PKGS))

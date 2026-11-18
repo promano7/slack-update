@@ -153,8 +153,18 @@ int main(void)
 	ok(state != NULL && strcmp(state, "/xdg/state/slack-update") == 0,
 	   "the state directory follows XDG_STATE_HOME");
 	g_free(state);
-	unsetenv("XDG_STATE_HOME");
 	setenv("HOME", "/home/someone", 1);
+	setenv("XDG_STATE_HOME", "relative/state", 1);
+	state = su_state_dir();
+	ok(state != NULL && strcmp(state, "/home/someone/.local/state/slack-update") == 0,
+	   "a relative XDG_STATE_HOME is ignored");
+	g_free(state);
+	setenv("XDG_STATE_HOME", "", 1);
+	state = su_state_dir();
+	ok(state != NULL && strcmp(state, "/home/someone/.local/state/slack-update") == 0,
+	   "an empty XDG_STATE_HOME is ignored");
+	g_free(state);
+	unsetenv("XDG_STATE_HOME");
 	state = su_state_dir();
 	ok(state != NULL && strcmp(state, "/home/someone/.local/state/slack-update") == 0,
 	   "the state directory defaults to $HOME/.local/state/slack-update");

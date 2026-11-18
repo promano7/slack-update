@@ -42,7 +42,7 @@ char *su_state_dir(void)
 	const char *xdg = getenv("XDG_STATE_HOME");
 	const char *home = getenv("HOME");
 
-	if (xdg != NULL && xdg[0] != '\0')
+	if (xdg != NULL && xdg[0] == '/')
 		return g_strdup_printf("%s/slack-update", xdg);
 	if (home != NULL && home[0] != '\0')
 		return g_strdup_printf("%s/.local/state/slack-update", home);

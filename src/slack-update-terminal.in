@@ -39,7 +39,8 @@ result_line() {
 	upgrade:1) printf 'The update completed with warnings.\n' ;;
 	upgrade:2) printf 'The update failed or was cancelled.\n' ;;
 	upgrade:3) printf 'The update did not start.\n' ;;
-	attach:3) printf 'No run of yours is in progress.\n' ;;
+	upgrade:4) printf 'The update goes on in the background; choose "Show the running update" in the tray to see it again.\n' ;;
+	attach:3)printf 'No run of yours is in progress.\n' ;;
 	*) printf 'slack-update %s exited %s.\n' "${command}" "${code}" ;;
 	esac
 }

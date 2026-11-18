@@ -63,7 +63,7 @@ assert_equal "upgrade 3: exit code" 3 "${STATUS}"
 assert_contains "upgrade 3: result" "did not start" "${OUT}"
 wrap upgrade 4
 assert_equal "upgrade 4: exit code" 4 "${STATUS}"
-assert_contains "upgrade 4: result" "slack-update upgrade exited 4." "${OUT}"
+assert_contains "upgrade 4: result" "The update goes on in the background; choose \"Show the running update\" in the tray to see it again." "${OUT}"
 wrap attach 3
 assert_equal "attach 3: exit code" 3 "${STATUS}"
 assert_contains "attach 3: result" "No run of yours is in progress." "${OUT}"
