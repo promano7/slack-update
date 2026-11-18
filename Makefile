@@ -30,7 +30,8 @@ SCRIPTS = $(BUILD_DIR)/slack-update $(BUILD_DIR)/slack-update-root
 
 # The tray icon, a C program that is not part of "all" or "install".
 TRAY_PKGS = gio-2.0 dbusmenu-glib-0.4
-TRAY_SOURCES = src/tray/main.c src/tray/state.c src/tray/log.c
+TRAY_SOURCES = src/tray/main.c src/tray/state.c src/tray/log.c \
+	src/tray/terminal.c
 TRAY_DEFS = -DSU_VERSION='"$(VERSION)"' -DSU_BINDIR='"$(BINDIR)"' \
 	-DSU_LIBEXECDIR='"$(LIBEXECDIR)"'
 TRAY_CFLAGS = $(CFLAGS) -std=c99 -Wall -Wextra
@@ -41,6 +42,7 @@ TRAY_TESTS = $(patsubst tests/tray/%.c,%,$(wildcard tests/tray/test_*.c))
 #   TEST_test_X_SOURCES = src/tray/X.c
 TEST_test_state_SOURCES = src/tray/state.c
 TEST_test_log_SOURCES = src/tray/log.c
+TEST_test_terminal_SOURCES = src/tray/terminal.c src/tray/log.c
 
 # Every shell file in the repository, for the syntax check and the linter.
 SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
