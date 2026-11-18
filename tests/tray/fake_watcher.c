@@ -1,0 +1,213 @@
+/*
+ * fake_watcher - a fake StatusNotifier watcher and host for the tray tests
+ *
+ * Copyright (C) 2026 promano7
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * Owns org.kde.StatusNotifierWatcher on the session bus and exports the
+ * watcher at /StatusNotifierWatcher.
+ *
+ *   --host               a host is registered from the start
+ *   --host-after SECONDS a host is registered after SECONDS (may be a fraction)
+ *   --log FILE           append one line per item registration: the service
+ *                        string given to RegisterStatusNotifierItem
+ *
+ * It exits 0 on SIGTERM or SIGINT, 1 when it cannot own the name.
+ */
+
+#include <gio/gio.h>
+#include <glib-unix.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define WATCHER_NAME "org.kde.StatusNotifierWatcher"
+#define WATCHER_PATH "/StatusNotifierWatcher"
+
+static const char introspection[] =
+	"<node>"
+	" <interface name='org.kde.StatusNotifierWatcher'>"
+	"  <method name='RegisterStatusNotifierItem'>"
+	"   <arg name='service' type='s' direction='in'/>"
+	"  </method>"
+	"  <method name='RegisterStatusNotifierHost'>"
+	"   <arg name='service' type='s' direction='in'/>"
+	"  </method>"
+	"  <property name='RegisteredStatusNotifierItems' type='as' access='read'/>"
+	"  <property name='IsStatusNotifierHostRegistered' type='b' access='read'/>"
+	"  <property name='ProtocolVersion' type='i' access='read'/>"
+	"  <signal name='StatusNotifierItemRegistered'>"
+	"   <arg type='s'/>"
+	"  </signal>"
+	"  <signal name='StatusNotifierItemUnregistered'>"
+	"   <arg type='s'/>"
+	"  </signal>"
+	"  <signal name='StatusNotifierHostRegistered'/>"
+	"  <signal name='StatusNotifierHostUnregistered'/>"
+	" </interface>"
+	"</node>";
+
+static GMainLoop *loop;
+static GDBusConnection *conn;
+static GPtrArray *items;
+static gboolean host;
+static const char *log_file;
+static int status;
+
+static void emit(const char *signal, GVariant *params)
+{
+	if (conn != NULL)
+		g_dbus_connection_emit_signal(conn, NULL, WATCHER_PATH,
+			WATCHER_NAME, signal, params, NULL);
+}
+
+static void set_host(void)
+{
+	if (host)
+		return;
+	host = TRUE;
+	emit("StatusNotifierHostRegistered", NULL);
+}
+
+static void log_item(const char *service)
+{
+	FILE *f;
+
+	if (log_file == NULL)
+		return;
+	f = fopen(log_file, "a");
+	if (f == NULL) {
+		fprintf(stderr, "fake_watcher: cannot write %s\n", log_file);
+		return;
+	}
+	fprintf(f, "%s\n", service);
+	fclose(f);
+}
+
+static void on_method(GDBusConnection *c, const char *sender, const char *path,
+	const char *iface, const char *method, GVariant *params,
+	GDBusMethodInvocation *inv, gpointer data)
+{
+	const char *service;
+
+	(void)c; (void)sender; (void)path; (void)iface; (void)data;
+	g_variant_get(params, "(&s)", &service);
+	if (strcmp(method, "RegisterStatusNotifierItem") == 0) {
+		log_item(service);
+		g_ptr_array_add(items, g_strdup(service));
+		emit("StatusNotifierItemRegistered",
+			g_variant_new("(s)", service));
+	} else {
+		set_host();
+	}
+	g_dbus_method_invocation_return_value(inv, NULL);
+}
+
+static GVariant *on_get(GDBusConnection *c, const char *sender,
+	const char *path, const char *iface, const char *prop,
+	GError **error, gpointer data)
+{
+	(void)c; (void)sender; (void)path; (void)iface; (void)error; (void)data;
+	if (strcmp(prop, "RegisteredStatusNotifierItems") == 0)
+		return g_variant_new_strv((const char *const *)items->pdata,
+			(gssize)items->len);
+	if (strcmp(prop, "IsStatusNotifierHostRegistered") == 0)
+		return g_variant_new_boolean(host);
+	return g_variant_new_int32(0);
+}
+
+static const GDBusInterfaceVTable vtable = { on_method, on_get, NULL, { 0 } };
+
+static void on_bus(GDBusConnection *c, const char *name, gpointer data)
+{
+	GDBusNodeInfo *node = data;
+	GError *error = NULL;
+
+	(void)name;
+	conn = c;
+	if (g_dbus_connection_register_object(c, WATCHER_PATH,
+			node->interfaces[0], &vtable, NULL, NULL, &error) == 0) {
+		fprintf(stderr, "fake_watcher: %s\n", error->message);
+		g_error_free(error);
+		status = 1;
+		g_main_loop_quit(loop);
+	}
+}
+
+static void on_lost(GDBusConnection *c, const char *name, gpointer data)
+{
+	(void)c; (void)data;
+	fprintf(stderr, "fake_watcher: cannot own %s\n", name);
+	status = 1;
+	g_main_loop_quit(loop);
+}
+
+static gboolean on_host_timer(gpointer data)
+{
+	(void)data;
+	set_host();
+	return G_SOURCE_REMOVE;
+}
+
+static gboolean on_signal(gpointer data)
+{
+	(void)data;
+	g_main_loop_quit(loop);
+	return G_SOURCE_REMOVE;
+}
+
+static void usage(void)
+{
+	fprintf(stderr, "usage: fake_watcher [--host] [--host-after SECONDS] [--log FILE]\n");
+	exit(64);
+}
+
+int main(int argc, char **argv)
+{
+	GDBusNodeInfo *node;
+	double host_after = -1;
+	guint owner;
+	int i;
+
+	for (i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "--host") == 0)
+			host = TRUE;
+		else if (strcmp(argv[i], "--host-after") == 0 && i + 1 < argc)
+			host_after = g_ascii_strtod(argv[++i], NULL);
+		else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)
+			log_file = argv[++i];
+		else
+			usage();
+	}
+
+	items = g_ptr_array_new_with_free_func(g_free);
+	node = g_dbus_node_info_new_for_xml(introspection, NULL);
+	loop = g_main_loop_new(NULL, FALSE);
+	g_unix_signal_add(SIGTERM, on_signal, NULL);
+	g_unix_signal_add(SIGINT, on_signal, NULL);
+	if (host_after >= 0)
+		g_timeout_add((guint)(host_after * 1000), on_host_timer, NULL);
+	owner = g_bus_own_name(G_BUS_TYPE_SESSION, WATCHER_NAME,
+		G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE, on_bus, NULL, on_lost,
+		node, NULL);
+	g_main_loop_run(loop);
+	g_bus_unown_name(owner);
+	g_main_loop_unref(loop);
+	g_dbus_node_info_unref(node);
+	g_ptr_array_free(items, TRUE);
+	return status;
+}

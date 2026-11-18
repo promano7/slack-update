@@ -31,7 +31,7 @@ SCRIPTS = $(BUILD_DIR)/slack-update $(BUILD_DIR)/slack-update-root
 # The tray icon, a C program that is not part of "all" or "install".
 TRAY_PKGS = gio-2.0 dbusmenu-glib-0.4
 TRAY_SOURCES = src/tray/main.c src/tray/state.c src/tray/log.c \
-	src/tray/terminal.c
+	src/tray/terminal.c src/tray/sni.c src/tray/menu.c
 TRAY_DEFS = -DSU_VERSION='"$(VERSION)"' -DSU_BINDIR='"$(BINDIR)"' \
 	-DSU_LIBEXECDIR='"$(LIBEXECDIR)"'
 TRAY_CFLAGS = $(CFLAGS) -std=c99 -Wall -Wextra
@@ -43,6 +43,11 @@ TRAY_TESTS = $(patsubst tests/tray/%.c,%,$(wildcard tests/tray/test_*.c))
 TEST_test_state_SOURCES = src/tray/state.c
 TEST_test_log_SOURCES = src/tray/log.c
 TEST_test_terminal_SOURCES = src/tray/terminal.c src/tray/log.c
+TEST_test_sni_SOURCES = src/tray/sni.c src/tray/menu.c src/tray/log.c
+
+# Helper programs of the shell tests, built into the same directory by the
+# rule below but not named test_*, so test-c-units.sh does not run them.
+TRAY_TEST_HELPERS = fake_watcher
 
 # Every shell file in the repository, for the syntax check and the linter.
 SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
@@ -109,7 +114,8 @@ $(BUILD_DIR)/tray-tests/%: tests/tray/%.c $$(TEST_%_SOURCES) Makefile
 	$(CC) $(TRAY_CFLAGS) $< $(TEST_$*_SOURCES) -o $@ $(LDFLAGS) \
 		$$(pkg-config --cflags --libs $(TRAY_PKGS))
 
-check-tray: tray $(addprefix $(BUILD_DIR)/tray-tests/,$(TRAY_TESTS))
+check-tray: tray \
+		$(addprefix $(BUILD_DIR)/tray-tests/,$(TRAY_TESTS) $(TRAY_TEST_HELPERS))
 	SLACK_UPDATE_TRAY_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-tray \
 	SLACK_UPDATE_TERMINAL_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-terminal \
 	TRAY_TEST_BIN=$(CURDIR)/$(BUILD_DIR)/tray-tests \
