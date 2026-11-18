@@ -25,6 +25,9 @@
  *   --host-after SECONDS a host is registered after SECONDS (may be a fraction)
  *   --log FILE           append one line per item registration: the service
  *                        string given to RegisterStatusNotifierItem
+ *   --read-first         read the item with GetAll, print it on standard
+ *                        output, and only then answer (and log) the
+ *                        registration
  *
  * It exits 0 on SIGTERM or SIGINT, 1 when it cannot own the name.
  */
@@ -66,6 +69,7 @@ static GDBusConnection *conn;
 static GPtrArray *items;
 static gboolean host;
 static const char *log_file;
+static gboolean read_first;
 static int status;
 
 static void emit(const char *signal, GVariant *params)
@@ -98,21 +102,63 @@ static void log_item(const char *service)
 	fclose(f);
 }
 
+static void register_item(const char *service)
+{
+	log_item(service);
+	g_ptr_array_add(items, g_strdup(service));
+	emit("StatusNotifierItemRegistered", g_variant_new("(s)", service));
+}
+
+/* After the GetAll of --read-first: print the item, then register it and
+ * answer the call. */
+static void on_read(GObject *source, GAsyncResult *res, gpointer data)
+{
+	GDBusMethodInvocation *inv = data;
+	GError *error = NULL;
+	GVariant *reply;
+	const char *service;
+	char *text;
+
+	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res,
+		&error);
+	if (reply == NULL) {
+		fprintf(stderr, "fake_watcher: cannot read the item: %s\n",
+			error->message);
+		g_error_free(error);
+	} else {
+		text = g_variant_print(reply, FALSE);
+		printf("%s\n", text);
+		fflush(stdout);
+		g_free(text);
+		g_variant_unref(reply);
+	}
+	g_variant_get(g_dbus_method_invocation_get_parameters(inv), "(&s)",
+		&service);
+	register_item(service);
+	g_dbus_method_invocation_return_value(inv, NULL);
+}
+
 static void on_method(GDBusConnection *c, const char *sender, const char *path,
 	const char *iface, const char *method, GVariant *params,
 	GDBusMethodInvocation *inv, gpointer data)
 {
 	const char *service;
 
-	(void)c; (void)sender; (void)path; (void)iface; (void)data;
+	(void)path; (void)iface; (void)data;
 	g_variant_get(params, "(&s)", &service);
-	if (strcmp(method, "RegisterStatusNotifierItem") == 0) {
-		log_item(service);
-		g_ptr_array_add(items, g_strdup(service));
-		emit("StatusNotifierItemRegistered",
-			g_variant_new("(s)", service));
-	} else {
+	if (strcmp(method, "RegisterStatusNotifierItem") != 0) {
 		set_host();
+	} else if (read_first) {
+		/* The service is a bus name, or an object path of the sender. */
+		g_dbus_connection_call(c, service[0] == '/' ? sender : service,
+			service[0] == '/' ? service : "/StatusNotifierItem",
+			"org.freedesktop.DBus.Properties", "GetAll",
+			g_variant_new("(s)", "org.kde.StatusNotifierItem"),
+			G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, -1,
+			NULL, on_read, inv);
+		return;
+	} else {
+		register_item(service);
 	}
 	g_dbus_method_invocation_return_value(inv, NULL);
 }
@@ -172,7 +218,8 @@ static gboolean on_signal(gpointer data)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: fake_watcher [--host] [--host-after SECONDS] [--log FILE]\n");
+	fprintf(stderr, "usage: fake_watcher [--host] [--host-after SECONDS] "
+		"[--log FILE] [--read-first]\n");
 	exit(64);
 }
 
@@ -190,6 +237,8 @@ int main(int argc, char **argv)
 			host_after = g_ascii_strtod(argv[++i], NULL);
 		else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc)
 			log_file = argv[++i];
+		else if (strcmp(argv[i], "--read-first") == 0)
+			read_first = TRUE;
 		else
 			usage();
 	}

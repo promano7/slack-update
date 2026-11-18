@@ -67,6 +67,67 @@ static void drain(void)
 		;
 }
 
+/* 1 when FILE contains TEXT, after running the main context for up to 5
+ * seconds until it does. */
+static int wait_for_text(const char *file, const char *text)
+{
+	char *buf;
+	int i, found = 0;
+
+	for (i = 0; i < 500 && !found; i++) {
+		drain();
+		buf = NULL;
+		g_file_get_contents(file, &buf, NULL, NULL);
+		found = buf != NULL && strstr(buf, text) != NULL;
+		g_free(buf);
+		if (!found)
+			g_usleep(10000);
+	}
+	return found;
+}
+
+/* A watcher on the client connection: it records the service string of
+ * RegisterStatusNotifierItem. */
+static char *registered_service;
+
+static void on_watcher_method(GDBusConnection *c, const char *sender,
+	const char *path, const char *iface, const char *method,
+	GVariant *params, GDBusMethodInvocation *inv, gpointer data)
+{
+	(void)c; (void)sender; (void)path; (void)iface; (void)method; (void)data;
+	g_free(registered_service);
+	g_variant_get(params, "(s)", &registered_service);
+	g_dbus_method_invocation_return_value(inv, NULL);
+}
+
+static const GDBusInterfaceVTable watcher_vtable = {
+	on_watcher_method, NULL, NULL, { 0 }
+};
+
+static void start_watcher(void)
+{
+	GVariant *reply;
+	GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(
+		"<node><interface name='org.kde.StatusNotifierWatcher'>"
+		"<method name='RegisterStatusNotifierItem'>"
+		"<arg name='service' type='s' direction='in'/>"
+		"</method></interface></node>", NULL);
+
+	g_dbus_connection_register_object(client, "/StatusNotifierWatcher",
+		node->interfaces[0], &watcher_vtable, NULL, NULL, NULL);
+	g_dbus_node_info_unref(node);
+	g_bus_own_name_on_connection(client, "org.kde.StatusNotifierWatcher",
+		G_BUS_NAME_OWNER_FLAGS_NONE, NULL, NULL, NULL, NULL);
+	/* A call to the bus after the name request: its reply comes after
+	 * the name is ours. */
+	reply = g_dbus_connection_call_sync(client, "org.freedesktop.DBus",
+		"/org/freedesktop/DBus", "org.freedesktop.DBus", "GetId", NULL,
+		NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	if (reply != NULL)
+		g_variant_unref(reply);
+	drain();
+}
+
 /* Call a method of the tray; the reply, or NULL with *ERROR set. */
 static GVariant *call(const char *path, const char *iface, const char *method,
 	GVariant *params, GError **error)
@@ -195,7 +256,7 @@ int main(int argc, char **argv)
 	struct su_menu *m;
 	GError *error = NULL;
 	GVariant *reply;
-	char *text, *buf;
+	char *text;
 	int id, enabled;
 
 	(void)argc;
@@ -271,15 +332,19 @@ int main(int argc, char **argv)
 	fd = open(errfile, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	dup2(fd, 2);
 	close(fd);
-	ok(su_sni_register(s) == -1, "register without a watcher fails");
+	su_sni_register(s);
+	ok(wait_for_text(log, "cannot register with the tray host"),
+		"a registration without a watcher is logged as failed");
+	start_watcher();
+	su_sni_register(s);
+	ok(wait_for_text(log, "registered with the tray host"),
+		"a registration the watcher accepts is logged");
 	fflush(stderr);
 	dup2(saved_err, 2);
 	close(saved_err);
-	buf = NULL;
-	g_file_get_contents(log, &buf, NULL, NULL);
-	ok(buf != NULL && strstr(buf, "cannot register with the tray host") != NULL,
-		"the failed registration is logged");
-	g_free(buf);
+	ok(registered_service != NULL
+		&& strcmp(registered_service, tray_name) == 0,
+		"the item registers by its unique name");
 
 	/* The menu */
 	m = su_menu_new("/MenuBar", on_menu, NULL);

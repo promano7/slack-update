@@ -35,8 +35,9 @@ struct su_sni *su_sni_new(GDBusConnection *bus, const char *menu_path);
 void su_sni_set(struct su_sni *s, const char *icon_name, const char *line);
 
 /* Call RegisterStatusNotifierItem of org.kde.StatusNotifierWatcher with the
- * unique name of the bus connection. 0 when the watcher accepted it, -1 (with
- * a log line) otherwise. */
-int su_sni_register(struct su_sni *s);
+ * unique name of the bus connection, without waiting: the item keeps
+ * answering the host meanwhile. The answer is logged: "registered with the
+ * tray host", or "cannot register with the tray host: <error>". */
+void su_sni_register(struct su_sni *s);
 
 #endif

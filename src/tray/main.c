@@ -46,17 +46,17 @@ struct tray {
 	GMainLoop *loop;
 	GDBusConnection *bus;
 	struct su_sni *sni;
-	int registered;   /* with the watcher now on the bus */
+	int registered;   /* asked the watcher now on the bus to register */
 };
 
+/* Register once per appearance of the watcher. The answer is only logged:
+ * a failed registration is tried again when the watcher comes back. */
 static void try_register(struct tray *t)
 {
 	if (t->registered)
 		return;
-	if (su_sni_register(t->sni) == 0) {
-		t->registered = 1;
-		su_log("registered with the tray host");
-	}
+	t->registered = 1;
+	su_sni_register(t->sni);
 }
 
 static void on_host_property(GObject *source, GAsyncResult *res, gpointer data)

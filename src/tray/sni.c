@@ -42,7 +42,10 @@ static const char introspection[] =
 	"  <property name='IconName' type='s' access='read'/>"
 	"  <property name='IconPixmap' type='a(iiay)' access='read'/>"
 	"  <property name='OverlayIconName' type='s' access='read'/>"
+	"  <property name='OverlayIconPixmap' type='a(iiay)' access='read'/>"
 	"  <property name='AttentionIconName' type='s' access='read'/>"
+	"  <property name='AttentionIconPixmap' type='a(iiay)' access='read'/>"
+	"  <property name='AttentionMovieName' type='s' access='read'/>"
 	"  <property name='ToolTip' type='(sa(iiay)ss)' access='read'/>"
 	"  <property name='ItemIsMenu' type='b' access='read'/>"
 	"  <property name='Menu' type='o' access='read'/>"
@@ -113,11 +116,14 @@ static GVariant *on_get(GDBusConnection *c, const char *sender,
 		return g_variant_new_int32(0);
 	if (strcmp(prop, "IconName") == 0)
 		return g_variant_new_string(s->icon_name);
-	if (strcmp(prop, "IconPixmap") == 0)
+	if (strcmp(prop, "IconPixmap") == 0
+			|| strcmp(prop, "OverlayIconPixmap") == 0
+			|| strcmp(prop, "AttentionIconPixmap") == 0)
 		return empty_pixmaps();
 	if (strcmp(prop, "IconThemePath") == 0
 			|| strcmp(prop, "OverlayIconName") == 0
-			|| strcmp(prop, "AttentionIconName") == 0)
+			|| strcmp(prop, "AttentionIconName") == 0
+			|| strcmp(prop, "AttentionMovieName") == 0)
 		return g_variant_new_string("");
 	if (strcmp(prop, "ToolTip") == 0)
 		return g_variant_new("(s@a(iiay)ss)", s->icon_name,
@@ -186,20 +192,29 @@ void su_sni_set(struct su_sni *s, const char *icon_name, const char *line)
 		emit(s, "NewToolTip");
 }
 
-int su_sni_register(struct su_sni *s)
+static void on_registered(GObject *source, GAsyncResult *res, gpointer data)
 {
 	GError *error = NULL;
 	GVariant *reply;
 
-	reply = g_dbus_connection_call_sync(s->bus, WATCHER_NAME, WATCHER_PATH,
-		WATCHER_NAME, "RegisterStatusNotifierItem",
-		g_variant_new("(s)", g_dbus_connection_get_unique_name(s->bus)),
-		NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+	(void)data;
+	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res,
+		&error);
 	if (reply == NULL) {
 		su_log("cannot register with the tray host: %s", error->message);
 		g_error_free(error);
-		return -1;
+		return;
 	}
+	su_log("registered with the tray host");
 	g_variant_unref(reply);
-	return 0;
+}
+
+/* Not a synchronous call: it would hold back the calls of a host that reads
+ * the item before it answers, until the call times out. */
+void su_sni_register(struct su_sni *s)
+{
+	g_dbus_connection_call(s->bus, WATCHER_NAME, WATCHER_PATH,
+		WATCHER_NAME, "RegisterStatusNotifierItem",
+		g_variant_new("(s)", g_dbus_connection_get_unique_name(s->bus)),
+		NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_registered, NULL);
 }
