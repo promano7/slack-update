@@ -385,10 +385,12 @@ Design: `docs/design/milestone-4-tray-icon.md` (D11 and D17).
       targets `tray`, `install-tray`, `uninstall-tray` and `check-tray`, outside
       `all` and `install`; `make check` runs `check-tray` when the libraries
       are found
-- [ ] Test a minimal StatusNotifier item (GDBus and libdbusmenu-glib) on
+- [x] Test a minimal StatusNotifier item (GDBus and libdbusmenu-glib) on
       Cinnamon under X11 with `enable-indicators` false and true, and record
-      which host shows it in `docs/verified-facts.md`
-- [ ] Author: install Xfce with `slackpkg install xfce` on the test machine
+      which host shows it in `docs/verified-facts.md` (2026-11-18, facts 89
+      and 90: XApp's host shows it; the left click needs the appindicator path)
+- [x] Author: install Xfce with `slackpkg install xfce` on the test machine
+      (2026-11-18, fact 91)
 - [ ] Test the same item on Cinnamon under Wayland, and on KDE Plasma and Xfce
       under X11 and Wayland, all on the test machine
 - [ ] Implement the tray in C: read `status` and `run-state`, show one icon per
