@@ -22,10 +22,23 @@ BINDIR  = $(PREFIX)/bin
 LIBEXECDIR = $(PREFIX)/libexec
 DESTDIR =
 SYSCONFDIR = /etc
+DATADIR = $(PREFIX)/share
 
 BUILD_DIR = build
 
 SCRIPTS = $(BUILD_DIR)/slack-update $(BUILD_DIR)/slack-update-root
+
+# The tray icon, a C program that is not part of "all" or "install".
+TRAY_PKGS = gio-2.0 dbusmenu-glib-0.4
+TRAY_SOURCES = src/tray/main.c
+TRAY_DEFS = -DSU_VERSION='"$(VERSION)"' -DSU_BINDIR='"$(BINDIR)"' \
+	-DSU_LIBEXECDIR='"$(LIBEXECDIR)"'
+TRAY_CFLAGS = $(CFLAGS) -std=c99 -Wall -Wextra
+TRAY_TESTS = $(patsubst tests/tray/%.c,%,$(wildcard tests/tray/test_*.c))
+
+# Sources linked into each C test besides its own file (never main.c).
+# Adding a test means adding tests/tray/test_X.c and one variable:
+#   TEST_test_X_SOURCES = src/tray/X.c
 
 # Every shell file in the repository, for the syntax check and the linter.
 SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
@@ -36,9 +49,10 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	tests/cycle-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
 	tests/fake-tmux.sh tests/fake-update-grub.sh tests/fake-df.sh \
 	tests/fake-uname.sh tests/fake-script.sh tests/check-root.sh \
-	$(wildcard tests/test-*.sh) $(wildcard prototype/*.sh)
+	$(wildcard tests/test-*.sh) $(wildcard tests/tray/test-*.sh) \
+	$(wildcard prototype/*.sh)
 
-.PHONY: all check check-root lint install uninstall clean
+.PHONY: all check check-root check-tray tray lint install uninstall clean
 
 all: $(SCRIPTS)
 
@@ -61,6 +75,33 @@ check: all lint
 	SLACK_UPDATE_ROOT_PHASE_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-root \
 	EXPECTED_VERSION=$(VERSION) \
 	bash tests/run-tests.sh
+	@if pkg-config --exists $(TRAY_PKGS); then \
+		$(MAKE) check-tray; \
+	else \
+		echo "check: gio-2.0 or dbusmenu-glib-0.4 not found; the tray tests were skipped"; \
+	fi
+
+tray: $(BUILD_DIR)/slack-update-tray
+
+$(BUILD_DIR)/slack-update-tray: $(TRAY_SOURCES) Makefile
+	mkdir -p $(BUILD_DIR)
+	$(CC) $(TRAY_CFLAGS) $(TRAY_DEFS) $(TRAY_SOURCES) -o $@ $(LDFLAGS) \
+		$$(pkg-config --cflags --libs $(TRAY_PKGS))
+
+# One C test program per tests/tray/test_*.c, linked with the sources named
+# in its TEST_<name>_SOURCES variable.
+.SECONDEXPANSION:
+
+$(BUILD_DIR)/tray-tests/%: tests/tray/%.c $$(TEST_%_SOURCES) Makefile
+	mkdir -p $(BUILD_DIR)/tray-tests
+	$(CC) $(TRAY_CFLAGS) $< $(TEST_$*_SOURCES) -o $@ $(LDFLAGS) \
+		$$(pkg-config --cflags --libs $(TRAY_PKGS))
+
+check-tray: tray $(addprefix $(BUILD_DIR)/tray-tests/,$(TRAY_TESTS))
+	SLACK_UPDATE_TRAY_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-tray \
+	TRAY_TEST_BIN=$(CURDIR)/$(BUILD_DIR)/tray-tests \
+	EXPECTED_VERSION=$(VERSION) \
+	bash tests/run-tests.sh tests/tray
 
 # The cycle test with the real slackpkg in a separate root. It needs root and
 # is run by hand: "make" as your user first, then "sudo make check-root". It

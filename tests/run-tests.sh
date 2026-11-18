@@ -19,7 +19,7 @@
 
 set -u
 
-tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+tests_dir=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 failed_files=0
 found_files=0
 
