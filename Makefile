@@ -46,6 +46,7 @@ TEST_test_terminal_SOURCES = src/tray/terminal.c src/tray/log.c
 
 # Every shell file in the repository, for the syntax check and the linter.
 SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
+	src/slack-update-terminal.in \
 	src/cycle-common.sh tests/run-tests.sh tests/lib.sh \
 	tests/broken-fixture.sh tests/fake-ldd.sh \
 	tests/fake-slackpkg.sh tests/fake-clock.sh tests/fake-sleep.sh \
@@ -85,7 +86,14 @@ check: all lint
 		echo "check: gio-2.0 or dbusmenu-glib-0.4 not found; the tray tests were skipped"; \
 	fi
 
-tray: $(BUILD_DIR)/slack-update-tray
+tray: $(BUILD_DIR)/slack-update-tray $(BUILD_DIR)/slack-update-terminal
+
+# The wrapper that keeps the terminal window open after a run.
+$(BUILD_DIR)/slack-update-terminal: src/slack-update-terminal.in Makefile
+	mkdir -p $(BUILD_DIR)
+	sed -e 's|@VERSION@|$(VERSION)|g' -e 's|@LIBEXECDIR@|$(LIBEXECDIR)|g' \
+		-e 's|@BINDIR@|$(BINDIR)|g' $< > $@
+	chmod 755 $@
 
 $(BUILD_DIR)/slack-update-tray: $(TRAY_SOURCES) Makefile
 	mkdir -p $(BUILD_DIR)
@@ -103,6 +111,7 @@ $(BUILD_DIR)/tray-tests/%: tests/tray/%.c $$(TEST_%_SOURCES) Makefile
 
 check-tray: tray $(addprefix $(BUILD_DIR)/tray-tests/,$(TRAY_TESTS))
 	SLACK_UPDATE_TRAY_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-tray \
+	SLACK_UPDATE_TERMINAL_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-terminal \
 	TRAY_TEST_BIN=$(CURDIR)/$(BUILD_DIR)/tray-tests \
 	EXPECTED_VERSION=$(VERSION) \
 	bash tests/run-tests.sh tests/tray
