@@ -231,16 +231,15 @@ the VirtualBox snapshot `before-install-2026-11-14` taken.
 These need a password typed by the user, a real upgrade, a graphical test or an
 outside source. Each names the milestone of the roadmap that will check it.
 
-- `pkexec` answered through a text prompt in a terminal with no graphical
-  agent. Milestone 3 does not use `pkexec`; it is reconsidered with the tray.
-  (Milestone 4)
 - Exit code 50 from a real `upgrade-all` when slackpkg upgrades itself. No
   slackpkg was published during Milestone 3; the exit is shown in a separate
   root (fact 75). The `.new` prompt, a kernel upgrade and `update-grub` run by
   the kernel package were seen in real run 10 (fact 88). (The first real run
   after a slackpkg upgrade is published)
-- The tray icon on Xfce, on KDE Plasma, and on Cinnamon with indicators enabled.
-  (Milestone 4)
+- A StatusNotifier item (D11) on Cinnamon under X11 with `enable-indicators`
+  false and true, and on Cinnamon, KDE Plasma and Xfce under X11 and Wayland.
+  The session bus of the Cinnamon X11 session already has
+  `org.kde.StatusNotifierWatcher`, from `xapp-sn-watcher`. (Milestone 4)
 - slackpkg's own dialogs inside tmux, with a real terminal that is attached,
   closed and attached again during a run. Fact 71 covers `dialog` alone; in
   real runs 1 and 10 the window was closed at a prompt of slackpkg `update`

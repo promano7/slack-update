@@ -19,8 +19,10 @@ runs on the test machine are recorded (facts 79 to 88), among them a closed
 terminal attached again, a plain console with `--sudo`, a killed run, a
 cancelled run, a failed step, the program replaced during a run, the
 `clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
-run 10. Milestones 4 to 8 are not started; a few measurements for them were
-made early and are already ticked.
+run 10. Milestone 4 (the tray icon) has started: D11 and D17 are settled and
+its design is in `docs/design/milestone-4-tray-icon.md`. Milestones 5 to 8 are
+not started; a few measurements for them were made early and are already
+ticked.
 
 ## How to read this file
 
@@ -376,25 +378,38 @@ hand outside any run (fact 88).
 
 Goal: show the state from Milestone 2 as an icon, and start the cycle of
 Milestone 3 from its menu. The icon only displays; it holds no check logic.
+Design: `docs/design/milestone-4-tray-icon.md` (D11 and D17).
 
-- [ ] Settle D11 and D17
-- [ ] Name the source files and add the C build and C test rules to the
-      `Makefile`
-- [ ] Test a minimal libappindicator icon on Cinnamon with its indicator support
-      off and on, and record the result in `docs/verified-facts.md`
-- [ ] Test the same icon on KDE Plasma and on Xfce when those machines exist
-- [ ] Implement the tray program in C: read the status file, show one icon per
-      state, with a status line as the first menu entry
-- [ ] Add menu entries for "Check now", for showing the status, and for
-      "Update", which opens a terminal that runs the cycle
+- [x] Settle D11 and D17 (2026-11-18; the design above)
+- [ ] Add the C build and C test rules to the `Makefile` as the separate
+      targets `tray`, `install-tray`, `uninstall-tray` and `check-tray`, outside
+      `all` and `install`; `make check` runs `check-tray` when the libraries
+      are found
+- [ ] Test a minimal StatusNotifier item (GDBus and libdbusmenu-glib) on
+      Cinnamon under X11 with `enable-indicators` false and true, and record
+      which host shows it in `docs/verified-facts.md`
+- [ ] Author: install Xfce with `slackpkg install xfce` on the test machine
+- [ ] Test the same item on Cinnamon under Wayland, and on KDE Plasma and Xfce
+      under X11 and Wayland, all on the test machine
+- [ ] Implement the tray in C: read `status` and `run-state`, show one icon per
+      displayed state, with a status line as the first menu entry and as the
+      tooltip
+- [ ] Add the menu entries "Check now", "Show status" and "Update" ("Show the
+      running update" during a run), and the wrapper that keeps the terminal
+      open
+- [ ] Open the desktop's default terminal (D17), with `xterm` as the fallback
 - [ ] Enforce a single instance per user
-- [ ] Define and implement the behaviour when the desktop shows no tray
-- [ ] Add the XDG autostart entry, as chosen in D11
+- [ ] Exit when no tray host appears, and register again when the host comes
+      back
+- [ ] Add the XDG autostart entry
 - [ ] Add the icon set
+- [ ] Document the tray in `README.md` and its build in `BUILD.md`
 
-Exit criteria: on each desktop listed in the support matrix for this milestone,
-the icon showed each state of Milestone 2 at least once, and "Update" started
-the cycle.
+Exit criteria: on each of the six configurations (Cinnamon, KDE Plasma and
+Xfce, each under X11 and Wayland), the icon showed each displayed state at
+least once, and "Update" started the cycle in the configured terminal; a
+configuration with no StatusNotifier host passes when the tray exits after its
+wait with a log line, and is recorded as "no tray".
 
 ## Milestone 5 - Flatpak updates
 
@@ -507,8 +522,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D11 | M4 | Tray backend, behaviour when the desktop shows no tray, autostart system-wide or per user, source file locations |
-| D17 | M4 | Which terminal emulator the tray launches and how |
 | D20 | M5 | Flatpak system updates as root or through polkit; whether runtime updates count |
 | D21 | M6 | Data source for SBo updates without root, or SBo checked only inside the cycle |
 | D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files |
@@ -564,3 +577,5 @@ settled decision moves to the decision log.
 | 2026-11-14 | D27: the root phase holds `/var/lib/slack-update/run.lock` and writes `/var/lib/slack-update/run-state`; run journals go to `/var/log/slack-update/` (last 50 kept). `check` and `watch` skip their check while the lock is held, and check again after a run has ended. The run ends with `slack-update check` as the user. A step that prints "Another instance of slackpkg is running" has failed. Details in `docs/design/milestone-3-slackpkg-cycle.md`. |
 | 2026-11-14 | D16 and D18 amended after the builder check of the Milestone 3 design. D16: a release that differs from the last completed run, while installed and mirror releases agree, is a warning with confirmation, not a block; only a completed run stores the releases, read at its end. D18: Cancel or Esc in slackpkg's dialog, with no slackpkg error and no package change, ends the run as cancelled, not failed. |
 | 2026-11-14 | D15 amended by the author: when the terminal is detached from the run and the run goes on, `upgrade` exits 4, not 0, so that a caller (the tray of Milestone 4, a script) can tell it from a completed run. |
+| 2026-11-18 | D11: `watch` stays the timer and the notifier; the tray only reads `status` and `run-state`, and "Check now" runs `slack-update check`. The tray implements StatusNotifierItem itself with GDBus and exports its menu with libdbusmenu-glib; no GTK, no libappindicator, no X11 tray fallback. It waits 120 seconds for a watcher with a registered host and otherwise logs it and exits, so a desktop without a tray keeps `watch`. One tray per user, by a well-known bus name. Its autostart entry is system-wide, next to the one of `watch`. Sources in `src/tray/`; the tray has make targets of its own, outside `all` and `install`, until its version is published. On Cinnamon the XApp status applet must be on the panel; it is not made a dependency. Details in `docs/design/milestone-4-tray-icon.md`. |
+| 2026-11-18 | D17: "Update" opens the terminal configured in the current desktop (Cinnamon: GSettings `org.cinnamon.desktop.default-applications.terminal`; KDE: `TerminalApplication` in `kdeglobals`; Xfce: `TerminalEmulator` in `helpers.rc`), falling back to `xterm -e` when it is unknown or cannot be started. The terminal runs a wrapper that keeps the window open until Enter. Root is obtained with `su` inside the terminal, as in Milestone 3; `pkexec` is not used. The tray learns that a run ended from `run-state` and `status`, not from the terminal. |
