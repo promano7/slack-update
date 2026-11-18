@@ -23,7 +23,11 @@
 
 #include <string.h>
 
-#define ITEM_PATH "/StatusNotifierItem"
+/* The object path of appindicator items. xapp-sn-watcher (Cinnamon) ignores
+ * ItemIsMenu and opens the menu on a left click only for items under
+ * /org/ayatana/NotificationItem/; for others it calls Activate. The item is
+ * registered by this path: watchers take the bus name from the sender. */
+#define ITEM_PATH "/org/ayatana/NotificationItem/slack_update"
 #define ITEM_IFACE "org.kde.StatusNotifierItem"
 #define WATCHER_NAME "org.kde.StatusNotifierWatcher"
 #define WATCHER_PATH "/StatusNotifierWatcher"
@@ -215,6 +219,6 @@ void su_sni_register(struct su_sni *s)
 {
 	g_dbus_connection_call(s->bus, WATCHER_NAME, WATCHER_PATH,
 		WATCHER_NAME, "RegisterStatusNotifierItem",
-		g_variant_new("(s)", g_dbus_connection_get_unique_name(s->bus)),
+		g_variant_new("(s)", ITEM_PATH),
 		NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_registered, NULL);
 }

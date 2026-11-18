@@ -23,8 +23,8 @@
  *
  *   --host               a host is registered from the start
  *   --host-after SECONDS a host is registered after SECONDS (may be a fraction)
- *   --log FILE           append one line per item registration: the service
- *                        string given to RegisterStatusNotifierItem
+ *   --log FILE           append one line per item registration: the bus
+ *                        name and the object path of the item, with a space
  *   --read-first         read the item with GetAll, print it on standard
  *                        output, and only then answer (and log) the
  *                        registration
@@ -87,7 +87,27 @@ static void set_host(void)
 	emit("StatusNotifierHostRegistered", NULL);
 }
 
-static void log_item(const char *service)
+/* The item of a RegisterStatusNotifierItem call, as xapp-sn-watcher and
+ * KDE's watcher read it: an argument that starts with "/" is an object path
+ * of the sender; anything else is a bus name, with the item at
+ * /StatusNotifierItem. */
+static void resolve(GDBusMethodInvocation *inv, const char **bus_name,
+	const char **path)
+{
+	const char *service;
+
+	g_variant_get(g_dbus_method_invocation_get_parameters(inv), "(&s)",
+		&service);
+	if (service[0] == '/') {
+		*bus_name = g_dbus_method_invocation_get_sender(inv);
+		*path = service;
+	} else {
+		*bus_name = service;
+		*path = "/StatusNotifierItem";
+	}
+}
+
+static void log_item(const char *bus_name, const char *path)
 {
 	FILE *f;
 
@@ -98,25 +118,30 @@ static void log_item(const char *service)
 		fprintf(stderr, "fake_watcher: cannot write %s\n", log_file);
 		return;
 	}
-	fprintf(f, "%s\n", service);
+	fprintf(f, "%s %s\n", bus_name, path);
 	fclose(f);
 }
 
-static void register_item(const char *service)
+/* Log the item, add it as "bus name/path" (the form of KDE's watcher), emit
+ * the signal, and answer the call. */
+static void register_item(GDBusMethodInvocation *inv)
 {
-	log_item(service);
-	g_ptr_array_add(items, g_strdup(service));
-	emit("StatusNotifierItemRegistered", g_variant_new("(s)", service));
+	const char *bus_name, *path;
+	char *item;
+
+	resolve(inv, &bus_name, &path);
+	log_item(bus_name, path);
+	item = g_strdup_printf("%s%s", bus_name, path);
+	g_ptr_array_add(items, item);
+	emit("StatusNotifierItemRegistered", g_variant_new("(s)", item));
+	g_dbus_method_invocation_return_value(inv, NULL);
 }
 
-/* After the GetAll of --read-first: print the item, then register it and
- * answer the call. */
+/* After the GetAll of --read-first: print the item, then register it. */
 static void on_read(GObject *source, GAsyncResult *res, gpointer data)
 {
-	GDBusMethodInvocation *inv = data;
 	GError *error = NULL;
 	GVariant *reply;
-	const char *service;
 	char *text;
 
 	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res,
@@ -132,35 +157,29 @@ static void on_read(GObject *source, GAsyncResult *res, gpointer data)
 		g_free(text);
 		g_variant_unref(reply);
 	}
-	g_variant_get(g_dbus_method_invocation_get_parameters(inv), "(&s)",
-		&service);
-	register_item(service);
-	g_dbus_method_invocation_return_value(inv, NULL);
+	register_item(data);
 }
 
 static void on_method(GDBusConnection *c, const char *sender, const char *path,
 	const char *iface, const char *method, GVariant *params,
 	GDBusMethodInvocation *inv, gpointer data)
 {
-	const char *service;
+	const char *item_bus_name, *item_path;
 
-	(void)path; (void)iface; (void)data;
-	g_variant_get(params, "(&s)", &service);
+	(void)sender; (void)path; (void)iface; (void)params; (void)data;
 	if (strcmp(method, "RegisterStatusNotifierItem") != 0) {
 		set_host();
+		g_dbus_method_invocation_return_value(inv, NULL);
 	} else if (read_first) {
-		/* The service is a bus name, or an object path of the sender. */
-		g_dbus_connection_call(c, service[0] == '/' ? sender : service,
-			service[0] == '/' ? service : "/StatusNotifierItem",
+		resolve(inv, &item_bus_name, &item_path);
+		g_dbus_connection_call(c, item_bus_name, item_path,
 			"org.freedesktop.DBus.Properties", "GetAll",
 			g_variant_new("(s)", "org.kde.StatusNotifierItem"),
 			G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, -1,
 			NULL, on_read, inv);
-		return;
 	} else {
-		register_item(service);
+		register_item(inv);
 	}
-	g_dbus_method_invocation_return_value(inv, NULL);
 }
 
 static GVariant *on_get(GDBusConnection *c, const char *sender,

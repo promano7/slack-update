@@ -24,9 +24,9 @@
 
 struct su_sni;
 
-/* Export the item (org.kde.StatusNotifierItem) at /StatusNotifierItem on BUS,
- * with its menu at MENU_PATH. NULL, with a log line, when it cannot be
- * exported. */
+/* Export the item (org.kde.StatusNotifierItem) on BUS at
+ * /org/ayatana/NotificationItem/slack_update, with its menu at MENU_PATH.
+ * NULL, with a log line, when it cannot be exported. */
 struct su_sni *su_sni_new(GDBusConnection *bus, const char *menu_path);
 
 /* Set the icon name and the line of the tooltip. NewIcon is emitted when the
@@ -35,9 +35,10 @@ struct su_sni *su_sni_new(GDBusConnection *bus, const char *menu_path);
 void su_sni_set(struct su_sni *s, const char *icon_name, const char *line);
 
 /* Call RegisterStatusNotifierItem of org.kde.StatusNotifierWatcher with the
- * unique name of the bus connection, without waiting: the item keeps
- * answering the host meanwhile. The answer is logged: "registered with the
- * tray host", or "cannot register with the tray host: <error>". */
+ * object path of the item (the watcher takes the bus name from the sender),
+ * without waiting: the item keeps answering the host meanwhile. The answer
+ * is logged: "registered with the tray host", or "cannot register with the
+ * tray host: <error>". */
 void su_sni_register(struct su_sni *s);
 
 #endif

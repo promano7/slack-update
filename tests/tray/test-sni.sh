@@ -39,9 +39,13 @@ wait_for() {
 	return 1
 }
 
+# The object path of the item: the one appindicator items use, so that
+# xapp-sn-watcher opens the menu on a left click too.
+item_path=/org/ayatana/NotificationItem/slack_update
+
 # item_get PROPERTY - a property of the item, as gdbus prints it.
 item_get() {
-	gdbus call --session --dest "${name}" --object-path /StatusNotifierItem \
+	gdbus call --session --dest "${name}" --object-path "${item_path}" \
 		--method org.freedesktop.DBus.Properties.Get \
 		org.kde.StatusNotifierItem "$1" 2>&1
 }
@@ -54,7 +58,8 @@ now_ms() {
 # in_session - one case, run inside its own session bus by dbus-run-session.
 # It starts the fake watcher with the options in WATCHER_OPTS and the tray,
 # reads the item and the menu into files in $CASE_DIR, and stops both. The
-# watcher logs each registration in "registered" and prints what it read of
+# watcher logs each registration in "registered" (bus name and object path
+# of the item) and prints what it read of
 # the item in "watcher.out"; the tray's standard error, which has its log
 # lines, is in "tray.err".
 in_session() {
@@ -86,13 +91,13 @@ in_session() {
 	if [ "${CASE_NAME}" != no-host ] && wait_for test -s registered &&
 		wait_for grep -q 'registered with the tray host' tray.err; then
 		echo $(($(now_ms) - start)) >register-ms
-		name=$(head -n 1 registered)
+		name=$(head -n 1 registered | cut -d ' ' -f 1)
 		item_get IconName >icon-name
 		item_get ItemIsMenu >item-is-menu
 		item_get Menu >menu
 		item_get ToolTip >tool-tip
 		gdbus call --session --dest "${name}" \
-			--object-path /StatusNotifierItem \
+			--object-path "${item_path}" \
 			--method org.freedesktop.DBus.Properties.GetAll \
 			org.kde.StatusNotifierItem >all 2>&1
 		gdbus call --session --dest "${name}" --object-path /MenuBar \
@@ -133,8 +138,9 @@ read_file() {
 run_case host --host
 assert_equal "host: one registration" 1 \
 	"$(read_file host registered | wc -l)"
-assert_contains "host: registered by its unique name" ":" \
-	"$(read_file host registered)"
+reg=$(read_file host registered)
+assert_equal "host: registered by the object path, from its unique name" \
+	":1.* ${item_path}" "$(printf '%s\n' "${reg}" | sed 's/^:1\.[0-9]* /:1.* /')"
 assert_equal "host: IconName" "(<'slack-update-unknown'>,)" \
 	"$(read_file host icon-name)"
 assert_equal "host: ItemIsMenu" "(<true>,)" "$(read_file host item-is-menu)"

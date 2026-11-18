@@ -30,6 +30,10 @@
 #include <string.h>
 #include <unistd.h>
 
+/* The object path of appindicator items, which xapp-sn-watcher needs to open
+ * the menu on a left click. */
+#define ITEM_PATH "/org/ayatana/NotificationItem/slack_update"
+
 static int n_tests, n_failed;
 
 static void ok(int cond, const char *text)
@@ -86,17 +90,19 @@ static int wait_for_text(const char *file, const char *text)
 	return found;
 }
 
-/* A watcher on the client connection: it records the service string of
- * RegisterStatusNotifierItem. */
-static char *registered_service;
+/* A watcher on the client connection: it records the argument and the
+ * sender of RegisterStatusNotifierItem. */
+static char *registered_service, *registered_sender;
 
 static void on_watcher_method(GDBusConnection *c, const char *sender,
 	const char *path, const char *iface, const char *method,
 	GVariant *params, GDBusMethodInvocation *inv, gpointer data)
 {
-	(void)c; (void)sender; (void)path; (void)iface; (void)method; (void)data;
+	(void)c; (void)path; (void)iface; (void)method; (void)data;
 	g_free(registered_service);
 	g_variant_get(params, "(s)", &registered_service);
+	g_free(registered_sender);
+	registered_sender = g_strdup(sender);
 	g_dbus_method_invocation_return_value(inv, NULL);
 }
 
@@ -152,7 +158,7 @@ static char *item_get(const char *prop)
 	GVariant *reply, *value;
 	char *text;
 
-	reply = call("/StatusNotifierItem", "org.freedesktop.DBus.Properties",
+	reply = call(ITEM_PATH, "org.freedesktop.DBus.Properties",
 		"Get", g_variant_new("(ss)", "org.kde.StatusNotifierItem", prop),
 		NULL);
 	if (reply == NULL)
@@ -287,7 +293,7 @@ int main(int argc, char **argv)
 	}
 	tray_name = g_dbus_connection_get_unique_name(bus);
 	g_dbus_connection_signal_subscribe(client, tray_name,
-		"org.kde.StatusNotifierItem", NULL, "/StatusNotifierItem", NULL,
+		"org.kde.StatusNotifierItem", NULL, ITEM_PATH, NULL,
 		G_DBUS_SIGNAL_FLAGS_NONE, on_item_signal, NULL, NULL);
 
 	/* The item */
@@ -308,18 +314,18 @@ int main(int argc, char **argv)
 	ok(strcmp(text, "('slack-update-available', [], "
 		"'Checked 5 minutes ago', '')") == 0, "ToolTip follows");
 	g_free(text);
-	reply = call("/StatusNotifierItem", "org.freedesktop.DBus.Properties",
+	reply = call(ITEM_PATH, "org.freedesktop.DBus.Properties",
 		"Get", g_variant_new("(ss)", "org.kde.StatusNotifierItem", "Bogus"),
 		&error);
 	ok(reply == NULL && error != NULL, "an unknown property is an error");
 	g_clear_error(&error);
-	reply = call("/StatusNotifierItem", "org.kde.StatusNotifierItem",
+	reply = call(ITEM_PATH, "org.kde.StatusNotifierItem",
 		"Activate", g_variant_new("(ii)", 0, 0), &error);
 	ok(reply != NULL && error == NULL, "Activate answers and does nothing");
 	if (reply != NULL)
 		g_variant_unref(reply);
 	g_clear_error(&error);
-	reply = call("/StatusNotifierItem", "org.kde.StatusNotifierItem",
+	reply = call(ITEM_PATH, "org.kde.StatusNotifierItem",
 		"Scroll", g_variant_new("(is)", 1, "vertical"), &error);
 	ok(reply != NULL && error == NULL, "Scroll answers and does nothing");
 	if (reply != NULL)
@@ -343,8 +349,11 @@ int main(int argc, char **argv)
 	dup2(saved_err, 2);
 	close(saved_err);
 	ok(registered_service != NULL
-		&& strcmp(registered_service, tray_name) == 0,
-		"the item registers by its unique name");
+		&& strcmp(registered_service, ITEM_PATH) == 0,
+		"the registration argument is the object path of the item");
+	ok(registered_sender != NULL
+		&& strcmp(registered_sender, tray_name) == 0,
+		"the registration comes from the connection of the item");
 
 	/* The menu */
 	m = su_menu_new("/MenuBar", on_menu, NULL);
