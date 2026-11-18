@@ -90,11 +90,20 @@ has `org.kde.StatusNotifierWatcher` (from `xapp-sn-watcher`), although
 the X11 tray worked there. This is checked by the first task of the milestone
 (Tests on the desktops, below).
 
-The item registers itself with `org.kde.StatusNotifierWatcher` by its unique
-bus name and the object path `/StatusNotifierItem`. It sets `Category` to
-`SystemServices`, `Id` to `slack-update`, `ItemIsMenu` to true (so a left
-click opens the menu), and `Status` to `Active` for every state. The icon is
-given by `IconName`, from the icon theme (Icon set, below).
+The item is exported at the object path
+`/org/ayatana/NotificationItem/slack_update` and registers itself with
+`org.kde.StatusNotifierWatcher` by that path; the watcher takes the bus name
+from the sender of the call. It sets `Category` to `SystemServices`, `Id` to
+`slack-update`, `ItemIsMenu` to true (so a left click opens the menu), and
+`Status` to `Active` for every state. The icon is given by `IconName`, from
+the icon theme (Icon set, below).
+
+The path is the one libappindicator uses, because the Cinnamon host (XApp's
+`xapp-sn-watcher`) ignores `ItemIsMenu`: it opens the menu on a left click
+only for items under `/org/ayatana/NotificationItem/`, and calls `Activate`
+on the others. First seen on 2026-11-18 in Cinnamon X11, where the item
+registered at `/StatusNotifierItem` opened its menu only on a right click.
+(Decided by the author on 2026-11-18.)
 
 ### Single instance
 
