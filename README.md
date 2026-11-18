@@ -19,7 +19,9 @@ and `make check-root`, which runs a test copy of the root phase as root with
 the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real
 tmux, su and sudo, has not yet run on the author's machine. Flatpak, SlackBuilds.org and Cinnamon SlackBuilds updates are not
-covered yet.
+covered yet. The tray icon (`slack-update-tray`, see "Tray icon") is built and
+tested in `make check` and has been seen on Cinnamon under X11; it is not
+part of `make install` yet.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
 
@@ -634,10 +636,130 @@ These files only decide whether a finding is shown as new or known. They never
 change the exit status and never hide a finding. Deleting them is safe; the
 next run says there is no earlier check to compare with.
 
+## Tray icon
+
+`slack-update-tray` shows the state of the update check as an icon in the
+tray, and starts `slack-update upgrade` from its menu. It only displays what
+`check` and `upgrade` write: it checks nothing itself, never runs as root (it
+refuses and exits with 2), never sends a notification and writes only in
+`~/.local/state/slack-update/`. `watch` still makes the checks and sends the
+notifications. Everything the menu does is also a command, so a desktop with no
+tray loses nothing.
+
+The tray is built and installed on its own, and `make` and `make install` do
+not include it, until the version that has it is published:
+
+```sh
+make tray
+make install-tray   # as root
+```
+
+See [BUILD.md](BUILD.md) for what it needs. It has been tested on one
+configuration so far: Cinnamon under X11, on the test machine. It is still
+being tested on Cinnamon under Wayland, and on KDE Plasma and Xfce under X11
+and Wayland; the tray is not known to work there. The icons are stand-ins, and
+the final icon set is not made yet.
+
+### The icon and the menu
+
+| Shown | When | Icon name | First line of the menu and the tooltip |
+| --- | --- | --- | --- |
+| Run in progress | An `upgrade` run is going on (any user's) | `slack-update-running` | Update in progress |
+| Updates available | State `updates-available` | `slack-update-available` | Updates available - checked 14:05 |
+| Check failed | State `check-failed` | `slack-update-failed` | Update check failing since 2026-11-18 |
+| No new updates | State `no-new-updates` | `slack-update-none` | No new updates - checked 14:05 |
+| Unknown | No valid result stored | `slack-update-unknown` | No check result yet |
+
+The first row wins. Times are local; a date replaces the time when the check was
+not made today. The states are those under "Update check", and "No new updates"
+means the same as there. The icons are installed in the `hicolor` theme, in
+`/usr/share/icons/hicolor/scalable/status/`.
+
+A left click and a right click open the same menu:
+
+| Entry | Does |
+| --- | --- |
+| First line | The text above. It is a label, not an action. |
+| Check now | Runs `slack-update check`, with no terminal. The icon follows the result. |
+| Show status | Opens a terminal that runs `slack-update status`. |
+| Update | Opens a terminal that runs `slack-update upgrade`. While a run is going on the entry reads "Show the running update" and runs `slack-update attach`. |
+
+"Check now" and "Update" are switched off while a check started from the menu
+runs, because `upgrade` would refuse at the run lock. A run of another user of
+the machine also shows "Update in progress"; "Show the running update" then
+says that you have no such session.
+
+In the terminal, `upgrade` asks for the root password with `su`, as described
+under "Upgrade". The tray does not obtain root itself. A user who cannot become
+root can see the icon, but "Update" fails at the password prompt.
+
+When a command ends, the terminal shows one line with what the exit status
+means and waits for Enter, so that the summary stays on the screen. The tray
+learns that a run has ended from `run-state` and `status`, not from the
+terminal.
+
+### Which terminal
+
+The tray uses the terminal that your desktop is set to, found from
+`XDG_CURRENT_DESKTOP`:
+
+| Desktop | Where the terminal is set |
+| --- | --- |
+| Cinnamon | The GSettings key `org.cinnamon.desktop.default-applications.terminal` (`exec` and `exec-arg`) |
+| KDE Plasma | `TerminalApplication` in `kdeglobals` |
+| Xfce | The preferred terminal in `xfce4/helpers.rc` |
+
+To change the terminal, change it in the settings of your desktop. The tray has
+no setting of its own. When the desktop is none of these, the terminal is not
+known to the tray or is not found, or it cannot be started, the tray uses
+`xterm -e` and writes the reason to its log. The tray never runs a command
+through a shell.
+
+### When there is no tray
+
+The tray needs the session bus; without it, it exits with 2 and says why. It
+then waits up to 120 seconds for a tray host (a panel that shows
+StatusNotifier items) to appear. If none appears, it writes one line to its
+log and exits with 0; `watch` goes on checking and notifying. If the host goes
+away later, for example when the panel restarts, the tray waits for it again
+and registers again when it comes back.
+
+Only one tray runs for each user. A second one prints a note and exits with 0.
+
+On Cinnamon the host is the XApp status applet (`xapp-status@cinnamon.org`),
+which comes with Cinnamon and is on its default panel. It must be on your panel
+for the icon to show. On the tested Cinnamon, under X11, the icon showed with
+`org.cinnamon enable-indicators` false and true alike, so that setting need not
+be changed (facts 89 and 90).
+
+### Autostart
+
+`make install-tray` installs `/etc/xdg/autostart/slack-update-tray.desktop`,
+which starts `slack-update-tray` at login for every user, next to the entry of
+`watch`. To turn it off for yourself, open the startup applications settings of
+your desktop and switch off "slack-update tray", as described under "Update
+check". If your desktop has no such setting, create
+`~/.config/autostart/slack-update-tray.desktop` with the same two lines:
+
+```
+[Desktop Entry]
+Hidden=true
+```
+
+### Log
+
+The tray writes `tray.log` in the state directory, next to `check.log`: one
+line per event (start, host found or lost, each menu action with the exit
+status of its command, end). It is cut to its last 1000 lines when it passes
+1100. A log that cannot be written gives a warning on standard error and does
+not stop the tray.
+
 ## Documents
 
 - [ROADMAP.md](ROADMAP.md): the ordered plan and its progress.
 - [BUILD.md](BUILD.md): how to build, test and install.
+- [docs/design/milestone-4-tray-icon.md](docs/design/milestone-4-tray-icon.md):
+  the design of the tray icon.
 - [docs/design/milestone-3-slackpkg-cycle.md](docs/design/milestone-3-slackpkg-cycle.md):
   the design of the upgrade cycle.
 - [docs/design/milestone-2-update-check.md](docs/design/milestone-2-update-check.md):

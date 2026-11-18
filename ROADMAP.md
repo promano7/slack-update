@@ -19,8 +19,11 @@ runs on the test machine are recorded (facts 79 to 88), among them a closed
 terminal attached again, a plain console with `--sudo`, a killed run, a
 cancelled run, a failed step, the program replaced during a run, the
 `clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
-run 10. Milestone 4 (the tray icon) has started: D11 and D17 are settled and
-its design is in `docs/design/milestone-4-tray-icon.md`. Milestones 5 to 8 are
+run 10. Milestone 4 (the tray icon; design in `docs/design/milestone-4-tray-icon.md`,
+D11 and D17 settled) is built: the tray is tested in `make check` and was seen
+on Cinnamon under X11 (facts 89 and 90). Left: the same test on Cinnamon under
+Wayland and on KDE Plasma and Xfce under X11 and Wayland, and the icon set (the
+icons are stand-ins). Milestones 5 to 8 are
 not started; a few measurements for them were made early and are already
 ticked.
 
@@ -381,10 +384,10 @@ Milestone 3 from its menu. The icon only displays; it holds no check logic.
 Design: `docs/design/milestone-4-tray-icon.md` (D11 and D17).
 
 - [x] Settle D11 and D17 (2026-11-18; the design above)
-- [ ] Add the C build and C test rules to the `Makefile` as the separate
+- [x] Add the C build and C test rules to the `Makefile` as the separate
       targets `tray`, `install-tray`, `uninstall-tray` and `check-tray`, outside
       `all` and `install`; `make check` runs `check-tray` when the libraries
-      are found
+      are found (2026-11-18, `eba0cba`, `b497ef5`)
 - [x] Test a minimal StatusNotifier item (GDBus and libdbusmenu-glib) on
       Cinnamon under X11 with `enable-indicators` false and true, and record
       which host shows it in `docs/verified-facts.md` (2026-11-18, facts 89
@@ -393,19 +396,23 @@ Design: `docs/design/milestone-4-tray-icon.md` (D11 and D17).
       (2026-11-18, fact 91)
 - [ ] Test the same item on Cinnamon under Wayland, and on KDE Plasma and Xfce
       under X11 and Wayland, all on the test machine
-- [ ] Implement the tray in C: read `status` and `run-state`, show one icon per
+- [x] Implement the tray in C: read `status` and `run-state`, show one icon per
       displayed state, with a status line as the first menu entry and as the
-      tooltip
-- [ ] Add the menu entries "Check now", "Show status" and "Update" ("Show the
+      tooltip (2026-11-18, `a17488b`, `d4d3fdf`, `e8ffdf7`, `5a7d95a`,
+      `b9ef1e8`, `32b0a1f`; tested in `make check`)
+- [x] Add the menu entries "Check now", "Show status" and "Update" ("Show the
       running update" during a run), and the wrapper that keeps the terminal
-      open
-- [ ] Open the desktop's default terminal (D17), with `xterm` as the fallback
-- [ ] Enforce a single instance per user
-- [ ] Exit when no tray host appears, and register again when the host comes
-      back
-- [ ] Add the XDG autostart entry
-- [ ] Add the icon set
-- [ ] Document the tray in `README.md` and its build in `BUILD.md`
+      open (2026-11-18, `4fb6746`, `f1f6666`)
+- [x] Open the desktop's default terminal (D17), with `xterm` as the fallback
+      (2026-11-18, `29802a2`, `f1f6666`)
+- [x] Enforce a single instance per user (2026-11-18, `2316c57`)
+- [x] Exit when no tray host appears, and register again when the host comes
+      back (2026-11-18, `b9ef1e8`, `2316c57`)
+- [x] Add the XDG autostart entry (2026-11-18, `b497ef5`)
+- [ ] Add the icon set (the five SVGs in `data/icons/` are stand-ins; the
+      author decides the look)
+- [x] Document the tray in `README.md` and its build in `BUILD.md` (2026-11-18;
+      the commit "Document the tray icon")
 
 Exit criteria: on each of the six configurations (Cinnamon, KDE Plasma and
 Xfce, each under X11 and Wayland), the icon showed each displayed state at

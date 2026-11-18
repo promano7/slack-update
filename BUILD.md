@@ -8,8 +8,11 @@ A full Slackware install has everything needed: `bash`, `make`, `sed` and
 [shellcheck](https://www.shellcheck.net/) is optional. It is not part of
 Slackware; when it is installed, `make lint` uses it.
 
-The project has no compiled code yet. When the first C source is added, this
-file will list the compiler and library requirements.
+The tray icon (`slack-update-tray`) is a C program. It needs a C compiler
+(`gcc`), `pkg-config`, and the development files of two libraries that are part
+of Slackware: `gio-2.0` (GLib) and `dbusmenu-glib-0.4`. It needs no GTK and no
+other package from outside Slackware. Everything else in this file needs none of
+them.
 
 ## Build
 
@@ -23,6 +26,37 @@ with `su` or `sudo`. Both are made from their `.in` file in `src/`: `make` fills
 in the version and the libexec directory, and inserts `src/cycle-common.sh`, the
 code that the two programs share, at its marker line.
 
+## Build the tray
+
+```sh
+make tray
+```
+
+The result is `build/slack-update-tray`, the tray, and
+`build/slack-update-terminal`, the wrapper that the tray starts in a terminal.
+The tray is compiled with `CC`, `CFLAGS` and `LDFLAGS` from the environment,
+`-std=c99 -Wall -Wextra`, and the flags that `pkg-config` gives for `gio-2.0`
+and `dbusmenu-glib-0.4`. `make`, `make install` and `make uninstall` leave the
+tray out until the version that contains it is published; it has targets of its
+own:
+
+| Target | Does |
+| --- | --- |
+| `make tray` | Builds the tray and the wrapper. |
+| `make install-tray` | As root: installs the tray, the wrapper, its autostart entry and the icons. Depends on `tray`, not on `install`. |
+| `make uninstall-tray` | As root: removes them. |
+| `make check-tray` | Builds the tray and runs its C tests and bus tests. |
+
+`install-tray` puts `slack-update-tray` in `$(BINDIR)`, the wrapper in
+`$(LIBEXECDIR)/slack-update/slack-update-terminal`, the autostart entry
+`slack-update-tray.desktop` in `$(SYSCONFDIR)/xdg/autostart`, and the five icons
+in `$(PREFIX)/share/icons/hicolor/scalable/status`. It uses the same variables
+as `make install`, and `DESTDIR` works the same way. The tray starts the command
+and the wrapper by absolute paths recorded when it is built, so `BINDIR` and
+`LIBEXECDIR` need the same value at build time and at install time.
+`uninstall-tray` removes the libexec directory only when it is empty, because
+`make install` may have put the root phase there.
+
 ## Test
 
 ```sh
@@ -30,7 +64,11 @@ make check
 ```
 
 This builds the program, runs the lint step, and then runs every
-`tests/test-*.sh` file. It prints one `ok` or `not ok` line per check and exits
+`tests/test-*.sh` file. When `pkg-config` finds `gio-2.0` and
+`dbusmenu-glib-0.4`, it also runs `make check-tray`; otherwise it prints one
+line saying that the tray tests were skipped, and the result of the rest is not
+affected. The tray tests need no graphical session: they run the tray on a
+private session bus (`dbus-run-session`) against a fake tray host. It prints one `ok` or `not ok` line per check and exits
 with a non-zero status if any check fails.
 
 To run only the lint step:
@@ -94,6 +132,16 @@ journals in `/var/log/slack-update/` and the files in `/var/lib/slack-update/`
 are left in place. The state files of each user
 in `~/.local/state/slack-update/` are left in place.
 
+## Uninstall the tray
+
+As root, with the same variables used to install:
+
+```sh
+make uninstall-tray
+```
+
+The state files of each user, including `tray.log`, are left in place.
+
 ## Clean
 
 ```sh
@@ -107,7 +155,10 @@ make clean
 | `src/slack-update.in` | The command. `make` fills in the version and the libexec directory and writes `build/slack-update`. |
 | `src/slack-update-root.in` | The root phase of `upgrade`, run as root. `make` writes `build/slack-update-root`. |
 | `src/cycle-common.sh` | Code shared by the two programs: the gate, the pre-flight checks, the run lock and the run state. It is not run on its own; `make` inserts it into both. |
-| `data/` | Installed data files: `slack-update-watch.desktop`, the autostart entry. |
+| `src/slack-update-terminal.in` | The wrapper that the terminal runs for the tray. `make tray` writes `build/slack-update-terminal`. |
+| `src/tray/` | The C source of the tray. |
+| `data/` | Installed data files: `slack-update-watch.desktop` and `slack-update-tray.desktop`, the autostart entries, and `icons/`, the tray icons (stand-ins for now). |
+| `tests/tray/` | The C tests of the tray, and the fake tray host. |
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |
 | `tests/test-*.sh` | Test files, one per area. |
