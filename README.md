@@ -20,7 +20,8 @@ the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real
 tmux, su and sudo, has not yet run on the author's machine. Flatpak, SlackBuilds.org and Cinnamon SlackBuilds updates are not
 covered yet. The tray icon (`slack-update-tray`, see "Tray icon") is built and
-tested in `make check` and has been seen on Cinnamon under X11; it is not
+tested in `make check`; a minimal StatusNotifier item was shown on Cinnamon
+under X11, and the finished tray has not yet been run on a desktop. It is not
 part of `make install` yet.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
@@ -654,11 +655,12 @@ make tray
 make install-tray   # as root
 ```
 
-See [BUILD.md](BUILD.md) for what it needs. It has been tested on one
-configuration so far: Cinnamon under X11, on the test machine. It is still
-being tested on Cinnamon under Wayland, and on KDE Plasma and Xfce under X11
-and Wayland; the tray is not known to work there. The icons are stand-ins, and
-the final icon set is not made yet.
+See [BUILD.md](BUILD.md) for what it needs. The finished tray is tested
+in `make check`, on a private session bus with a fake tray host, but has not
+yet been run on a desktop. A minimal StatusNotifier item was shown on Cinnamon
+under X11 (facts 89 and 90). Cinnamon under Wayland, and KDE Plasma and Xfce
+under X11 and Wayland, are not tested yet; the tray is not known to work
+there. The icons are stand-ins, and the final icon set is not made yet.
 
 ### The icon and the menu
 
@@ -738,13 +740,11 @@ be changed (facts 89 and 90).
 which starts `slack-update-tray` at login for every user, next to the entry of
 `watch`. To turn it off for yourself, open the startup applications settings of
 your desktop and switch off "slack-update tray", as described under "Update
-check". If your desktop has no such setting, create
-`~/.config/autostart/slack-update-tray.desktop` with the same two lines:
-
-```
-[Desktop Entry]
-Hidden=true
-```
+check". For the entry of `watch`, Cinnamon's settings were tested: they copy
+the system entry to `~/.config/autostart` and set
+`X-GNOME-Autostart-enabled=false` in the copy (facts 69 and 79). The same
+copy, made by hand, is the form that was tested; the tray entry itself has not
+been turned off on a desktop yet.
 
 ### Log
 

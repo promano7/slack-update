@@ -20,8 +20,9 @@ terminal attached again, a plain console with `--sudo`, a killed run, a
 cancelled run, a failed step, the program replaced during a run, the
 `clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
 run 10. Milestone 4 (the tray icon; design in `docs/design/milestone-4-tray-icon.md`,
-D11 and D17 settled) is built: the tray is tested in `make check` and was seen
-on Cinnamon under X11 (facts 89 and 90). Left: the same test on Cinnamon under
+D11 and D17 settled) is built and tested in `make check`. A minimal StatusNotifier item was shown on
+Cinnamon under X11 (facts 89 and 90); the finished tray has not yet been run on
+a desktop. Left: the same test on Cinnamon under
 Wayland and on KDE Plasma and Xfce under X11 and Wayland, and the icon set (the
 icons are stand-ins). Milestones 5 to 8 are
 not started; a few measurements for them were made early and are already
