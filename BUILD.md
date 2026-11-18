@@ -68,8 +68,10 @@ This builds the program, runs the lint step, and then runs every
 `dbusmenu-glib-0.4`, it also runs `make check-tray`; otherwise it prints one
 line saying that the tray tests were skipped, and the result of the rest is not
 affected. The tray tests need no graphical session: they run the tray on a
-private session bus (`dbus-run-session`) against a fake tray host. It prints one `ok` or `not ok` line per check and exits
-with a non-zero status if any check fails.
+private session bus (`dbus-run-session`) against a fake tray host.
+
+The test run prints one `ok` or `not ok` line per check and exits with a
+non-zero status if any check fails.
 
 To run only the lint step:
 

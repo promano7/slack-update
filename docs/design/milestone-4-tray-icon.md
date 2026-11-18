@@ -202,8 +202,12 @@ The root phase takes `run.lock` exclusively without waiting
 even a shared lock for a few microseconds, makes the run refuse with "another
 run or an update check holds the run lock". The tray therefore probes the lock
 only when `run-state` says `in-progress`. The root phase writes `in-progress`
-after it has taken the lock, so a probe then can never be the reason a run
-fails to start. The probe opens the file read-only, takes a shared lock without
+after it has taken the lock, so a probe cannot disturb a run that has taken the
+lock. After a run that stopped, `run-state` stays `in-progress` and the tray
+probes once every 60 seconds, so the `flock -n -x` of a new run could meet a
+probe in a window of microseconds. This is accepted; taking the lock with a
+short wait in the root phase is noted as a possible follow-up for Milestone 3.
+The probe opens the file read-only, takes a shared lock without
 waiting and releases it at once (as `cycle_lock_held`); it never creates the
 file.
 
@@ -253,6 +257,10 @@ anti-goal forbids. A check started by `watch` at that moment is the race that
 Milestone 3 already accepts; the tray cannot see it. (The builder's call,
 recorded here.)
 
+Clicking "Check now" while a terminal opened by "Update" waits for the password
+can make that run refuse at the run lock, as with a check started by `watch`.
+This is accepted and documented.
+
 During a run of another user of the machine the tray also shows "Update in
 progress", because the run lock is system-wide, and "Show the running update"
 runs `attach`, which finds no session of this user, says so and exits 3; the
@@ -288,10 +296,11 @@ terminals; a value with more words keeps them before the argument:
 When the desktop is not one of the three, the program is not in the table or
 not found in `PATH`, or the launch fails, the tray uses `xterm -e` (stock in
 the X series) and writes the reason to its log. "The launch fails" means only
-that the process could not be started (the spawn returned an error). The exit
-code of the terminal program is written to the log and never acted on:
-`konsole` and `xterm` return only when the window closes, perhaps after a whole
-run, and starting `xterm` then would start a second cycle. (The builder's call,
+that the process could not be started (the spawn returned an error). The launch
+result is written to the log; the terminal is not waited for, and its exit code
+is never acted on: `konsole` and `xterm` return only when the window closes,
+perhaps after a whole run, and starting `xterm` then would start a second
+cycle. (The builder's call,
 recorded here.) Under Wayland `xterm` runs
 through Xwayland. When `xterm` cannot start either, the tray writes the error to
 its log and the menu action does nothing else.

@@ -18,9 +18,9 @@ so far: `make check`, with fakes for slackpkg, su, sudo, tmux and update-grub,
 and `make check-root`, which runs a test copy of the root phase as root with
 the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real
-tmux, su and sudo, has not yet run on the author's machine. Flatpak, SlackBuilds.org and Cinnamon SlackBuilds updates are not
-covered yet. The tray icon (`slack-update-tray`, see "Tray icon") is built and
-tested in `make check`; a minimal StatusNotifier item was shown on Cinnamon
+tmux, su and sudo, has not yet run on the author's machine. Flatpak,
+SlackBuilds.org and Cinnamon SlackBuilds updates are not covered yet. The tray icon (`slack-update-tray`, see "Tray icon") is built
+and tested in `make check`; a minimal StatusNotifier item was shown on Cinnamon
 under X11, and the finished tray has not yet been run on a desktop. It is not
 part of `make install` yet.
 
@@ -668,7 +668,7 @@ there. The icons are stand-ins, and the final icon set is not made yet.
 | --- | --- | --- | --- |
 | Run in progress | An `upgrade` run is going on (any user's) | `slack-update-running` | Update in progress |
 | Updates available | State `updates-available` | `slack-update-available` | Updates available - checked 14:05 |
-| Check failed | State `check-failed` | `slack-update-failed` | Update check failing since 2026-11-18 |
+| Check failed | State `check-failed` | `slack-update-failed` | Update check failing since 2026-11-18 14:05 |
 | No new updates | State `no-new-updates` | `slack-update-none` | No new updates - checked 14:05 |
 | Unknown | No valid result stored | `slack-update-unknown` | No check result yet |
 
@@ -689,7 +689,9 @@ A left click and a right click open the same menu:
 "Check now" and "Update" are switched off while a check started from the menu
 runs, because `upgrade` would refuse at the run lock. A run of another user of
 the machine also shows "Update in progress"; "Show the running update" then
-says that you have no such session.
+says that you have no such session. Clicking "Check now" while a terminal
+opened by "Update" waits for the password can make that run refuse at the run
+lock, as with a check started by `watch`; this is accepted.
 
 In the terminal, `upgrade` asks for the root password with `su`, as described
 under "Upgrade". The tray does not obtain root itself. A user who cannot become
@@ -726,13 +728,14 @@ log and exits with 0; `watch` goes on checking and notifying. If the host goes
 away later, for example when the panel restarts, the tray waits for it again
 and registers again when it comes back.
 
-Only one tray runs for each user. A second one prints a note and exits with 0.
+Only one tray runs for each user in each session (the bus name is per
+session). A second one prints a note and exits with 0.
 
 On Cinnamon the host is the XApp status applet (`xapp-status@cinnamon.org`),
 which comes with Cinnamon and is on its default panel. It must be on your panel
-for the icon to show. On the tested Cinnamon, under X11, the icon showed with
-`org.cinnamon enable-indicators` false and true alike, so that setting need not
-be changed (facts 89 and 90).
+for the icon to show. On the tested Cinnamon, under X11, the minimal item (fact
+90) showed with `org.cinnamon enable-indicators` false and true alike, so that
+setting need not be changed (facts 89 and 90).
 
 ### Autostart
 
@@ -749,8 +752,9 @@ been turned off on a desktop yet.
 ### Log
 
 The tray writes `tray.log` in the state directory, next to `check.log`: one
-line per event (start, host found or lost, each menu action with the exit
-status of its command, end). It is cut to its last 1000 lines when it passes
+line per event (start, host found or lost, each menu action, end). "Check now"
+logs the exit code of `check`; the actions that open a terminal log whether the
+terminal started, not an exit status. It is cut to its last 1000 lines when it passes
 1100. A log that cannot be written gives a warning on standard error and does
 not stop the tray.
 
