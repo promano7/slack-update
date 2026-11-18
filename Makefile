@@ -62,7 +62,8 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	$(wildcard tests/test-*.sh) $(wildcard tests/tray/test-*.sh) \
 	$(wildcard prototype/*.sh)
 
-.PHONY: all check check-root check-tray tray lint install uninstall clean
+.PHONY: all check check-root check-tray tray lint install uninstall \
+	install-tray uninstall-tray clean
 
 all: $(SCRIPTS)
 
@@ -157,6 +158,36 @@ uninstall:
 	rm -f $(DESTDIR)$(LIBEXECDIR)/slack-update/slack-update-root
 	-rmdir $(DESTDIR)$(LIBEXECDIR)/slack-update
 	rm -f $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-watch.desktop
+
+# The tray has install rules of its own, as it has build rules of its own.
+TRAY_ICONS = running available failed none unknown
+
+install-tray: tray
+	install -d $(DESTDIR)$(BINDIR)
+	install -m 755 $(BUILD_DIR)/slack-update-tray $(DESTDIR)$(BINDIR)/slack-update-tray
+	install -d $(DESTDIR)$(LIBEXECDIR)/slack-update
+	install -m 755 $(BUILD_DIR)/slack-update-terminal \
+		$(DESTDIR)$(LIBEXECDIR)/slack-update/slack-update-terminal
+	install -d $(DESTDIR)$(SYSCONFDIR)/xdg/autostart
+	install -m 644 data/slack-update-tray.desktop \
+		$(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-tray.desktop
+	install -d $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/status
+	for icon in $(TRAY_ICONS); do \
+		install -m 644 data/icons/slack-update-$$icon.svg \
+			$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/status/slack-update-$$icon.svg \
+			|| exit 1; \
+	done
+
+# The libexec directory also holds the root phase when "make install" was
+# run, so it is removed only when it is empty.
+uninstall-tray:
+	rm -f $(DESTDIR)$(BINDIR)/slack-update-tray
+	rm -f $(DESTDIR)$(LIBEXECDIR)/slack-update/slack-update-terminal
+	-rmdir $(DESTDIR)$(LIBEXECDIR)/slack-update
+	rm -f $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-tray.desktop
+	for icon in $(TRAY_ICONS); do \
+		rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/status/slack-update-$$icon.svg; \
+	done
 
 clean:
 	rm -rf $(BUILD_DIR)
