@@ -493,7 +493,7 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 2 (2026-11-14); Milestone 1 is under test |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for Milestone 4. Planned rows, not started: Slackware 16.0; KDE
