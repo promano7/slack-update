@@ -148,8 +148,10 @@ starts `slack-update watch` at login for every user. To turn it off for
 yourself, open the startup applications settings of your desktop and switch
 off "slack-update watch". The settings write a hidden copy of the entry to
 `~/.config/autostart`; the file in `/etc/xdg/autostart` stays as it is. If your
-desktop has no such setting, create the file
-`~/.config/autostart/slack-update-watch.desktop` with these two lines:
+desktop has no such setting, or does not list the entry (KDE Plasma's
+"Autostart" settings show only the entries in `~/.config/autostart`; fact 101),
+create the file `~/.config/autostart/slack-update-watch.desktop` with these two
+lines:
 
 ```
 [Desktop Entry]
@@ -745,11 +747,19 @@ setting need not be changed (facts 89 and 90).
 which starts `slack-update-tray` at login for every user, next to the entry of
 `watch`. To turn it off for yourself, open the startup applications settings of
 your desktop and switch off "slack-update tray", as described under "Update
-check". For the entry of `watch`, Cinnamon's settings were tested: they copy
-the system entry to `~/.config/autostart` and set
-`X-GNOME-Autostart-enabled=false` in the copy (facts 69 and 79). The same
-copy, made by hand, is the form that was tested; the tray entry itself has not
-been turned off on a desktop yet.
+check". On Cinnamon, under X11 and Wayland, switching it off there started no
+tray at the next login, and switching it on again started one (facts 98 and
+100). KDE Plasma's "Autostart" settings do not list the entry, because they
+show only the entries in `~/.config/autostart` (Plasma 6.7.6, fact 101); there,
+make a hidden copy by hand, which was tested:
+
+```sh
+mkdir -p ~/.config/autostart
+{ cat /etc/xdg/autostart/slack-update-tray.desktop; echo 'Hidden=true'; } \
+    > ~/.config/autostart/slack-update-tray.desktop
+```
+
+Remove the copy to turn the tray on again.
 
 ### Log
 
