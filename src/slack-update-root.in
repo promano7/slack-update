@@ -962,16 +962,23 @@ root_changelog_new() {
 	return 0
 }
 
+# The prompt of less while it shows the ChangeLog: the keys, and at the end
+# the way on. In a less prompt "?e...:...." is "at end of file or not", and
+# a backslash makes ":" and "." literal.
+ROOT_LESS_PROMPT='?e(END) Space or q\: continue:Lines %lt-%lb of %L - Space\: next page, b\: back, q\: continue.'
+
 # root_step_changelog - show the new ChangeLog entries, with less when
 # standard output is a terminal (LESSSECURE=1: no shell escape as root),
-# and ask whether to continue. Succeed when the user says yes.
+# and ask whether to continue. Succeed when the user says yes. less -e
+# leaves at the second forward move at the end, so Space pages through to
+# the question once the last page has been shown.
 root_step_changelog() {
 	local file=${RUN_DIR}/changelog-new
 	[ -z "${RUN_STOP}" ] || return 1
 	root_changelog_new "${file}"
 	if [ -s "${file}" ]; then
 		if [ -t 1 ]; then
-			LESSSECURE=1 /usr/bin/less -- "${file}" 7>&-
+			LESSSECURE=1 /usr/bin/less -e "-Ps${ROOT_LESS_PROMPT}" -- "${file}" 7>&-
 		else
 			cat -- "${file}"
 		fi

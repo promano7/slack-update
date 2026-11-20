@@ -248,7 +248,7 @@ keep a terminal while its output is recorded.
 | `su root -c ...` or `sudo -- ...` | Once, to start the root phase. |
 | `slackpkg update` | Step `update`. |
 | `slackpkg check-updates` | Right after `update`, to confirm it. |
-| `less` | Shows the new ChangeLog entries, when output goes to a terminal. It runs with `LESSSECURE=1`, so it has no shell escape. Press `q` to leave it. |
+| `less` | Shows the new ChangeLog entries, when output goes to a terminal. It runs with `LESSSECURE=1`, so it has no shell escape. Its bottom line names the keys: Space for the next page, `b` to go back, `q` to go on to the question. At the end it shows `(END)`, and Space or `q` goes on. |
 | `slackpkg install-new` | Step `install-new`. |
 | `slackpkg upgrade-all` | Step `upgrade-all`; a second time after exit 50. |
 | `slackpkg -dialog=off -batch=on -default_answer=n clean-system` | The guard of `clean-system`. It only lists the candidates and removes nothing. |

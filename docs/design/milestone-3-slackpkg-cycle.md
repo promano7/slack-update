@@ -391,7 +391,9 @@ Exit codes of `upgrade`, in line with the other commands:
    ("in progress"). Create the run directory and copy into it the package list
    and `/etc/slackpkg/{blacklist,mirrors,slackpkg.conf}`.
 3. `update`, confirmed by `check-updates` (D18). Show the new ChangeLog
-   entries: the lines above the old first line of the copy taken before. Ask
+   entries: the lines above the old first line of the copy taken before (in
+   `less -e`, whose prompt names Space, `b` and `q`; a Space at the end goes
+   on, added after real run 11, fact 98). Ask
    whether to continue; "no" ends the run as cancelled before any package
    changed.
 4. `install-new`, then `upgrade-all` (with the exit 50 rule), each judged by

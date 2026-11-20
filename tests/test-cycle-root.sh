@@ -687,6 +687,31 @@ assert_equal "SIGTERM to the root phase: the step ends, then cancelled" "cancell
 assert_equal "SIGTERM: no further slackpkg step" "update check-updates install-new upgrade-all" "$(calls)"
 assert_equal "SIGTERM: exit 2" 2 "${STATUS}"
 
+# The ChangeLog pager at a real terminal: its prompt names the keys, and a
+# Space at the end leaves it (less -e), so the run goes on to the question.
+# The feeder types a Space, then n (the ChangeLog question).
+feed_pager() {
+	wait_for_call check-updates || return 0
+	sleep 0.5
+	printf ' '
+	sleep 0.5
+	printf 'n\n'
+	sleep 1
+}
+
+if [ -x /usr/bin/script ] && [ -x /usr/bin/less ]; then
+	new_run
+	feed_pager | SHELL=/bin/bash TERM=vt100 timeout 20 /usr/bin/script -q -e -c \
+		"$(printf '%q ' "${SLACK_UPDATE_ROOT_PHASE_BUILT}" run)" "${FIXTURE}/terminal.log" \
+		>/dev/null 2>&1
+	assert_contains "pager: the prompt at the end names the keys" \
+		"(END) Space or q: continue" "$(cat "${FIXTURE}/terminal.log")"
+	assert_equal "pager: a Space at the end leaves it, and n cancels at update" \
+		"cancelled update" "$(state_get state) $(state_get step)"
+else
+	fail "the ChangeLog pager at a terminal" "/usr/bin/script or /usr/bin/less is missing"
+fi
+
 # A Ctrl+C typed at a real terminal. The outer script is that terminal; the
 # root phase runs each step in the real /usr/bin/script, which clears ISIG on
 # the outer terminal, so only the processes inside its own terminal get the
