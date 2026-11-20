@@ -657,10 +657,12 @@ make install-tray   # as root
 
 See [BUILD.md](BUILD.md) for what it needs. The finished tray is tested
 in `make check`, on a private session bus with a fake tray host, but has not
-yet been run on a desktop. A minimal StatusNotifier item was shown on Cinnamon
-under X11 (facts 89 and 90). Cinnamon under Wayland, and KDE Plasma and Xfce
-under X11 and Wayland, are not tested yet; the tray is not known to work
-there. The icons are stand-ins, and the final icon set is not made yet.
+yet been run on a desktop. A minimal StatusNotifier item showed its icon, and
+its menu on both the left and the right click, on Cinnamon, KDE Plasma and
+Xfce, each under X11 and Wayland (facts 89 to 97 in
+[docs/verified-facts.md](docs/verified-facts.md)). Under Wayland, Cinnamon
+shows the menu from Muffin 6.8.0 on: older versions show the icon but no menu
+(fact 92). The icons are stand-ins, and the final icon set is not made yet.
 
 ### The icon and the menu
 

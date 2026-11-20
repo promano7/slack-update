@@ -414,7 +414,10 @@ says so (decided by the author on 2026-11-18). If test 1 shows that the icon
 also needs `enable-indicators` true, the README says that too and the support
 matrix row names it. No dependency is added for it: `xapp` and the applet come
 with Cinnamon itself (from csb, not SlackBuilds.org), and a KDE or Xfce user
-does not need them.
+does not need them. Under Wayland the menu is drawn by `xapp-sn-watcher`
+through a layer-shell surface, which Muffin offers from 6.8.0 on; with Muffin
+6.6.3 the icon showed and no menu opened (facts 92 and 93). The README states
+that version; the tray does not check it.
 
 Also measured and recorded: the resident memory of the tray after an hour.
 

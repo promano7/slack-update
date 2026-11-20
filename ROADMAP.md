@@ -21,10 +21,10 @@ cancelled run, a failed step, the program replaced during a run, the
 `clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
 run 10. Milestone 4 (the tray icon; design in
 `docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) is built and
-tested in `make check`. A minimal StatusNotifier item was shown on Cinnamon
-under X11 (facts 89 and 90); the finished tray has not yet been run on a
-desktop. Left: the same test on Cinnamon under Wayland and on KDE Plasma and
-Xfce under X11 and Wayland, and the icon set (the icons are stand-ins).
+tested in `make check`. A minimal StatusNotifier item showed its icon and its
+menu on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland (facts 89 to
+97); the finished tray has not yet been run on a desktop. Left: the finished
+tray on the six configurations, and the icon set (the icons are stand-ins).
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -395,8 +395,11 @@ Design: `docs/design/milestone-4-tray-icon.md` (D11 and D17).
       and 90: XApp's host shows it; the left click needs the appindicator path)
 - [x] Author: install Xfce with `slackpkg install xfce` on the test machine
       (2026-11-18, fact 91)
-- [ ] Test the same item on Cinnamon under Wayland, and on KDE Plasma and Xfce
-      under X11 and Wayland, all on the test machine
+- [x] Test the same item on Cinnamon under Wayland, and on KDE Plasma and Xfce
+      under X11 and Wayland, all on the test machine (2026-11-20, facts 92 to
+      97: both clicks open the menu on all five; Cinnamon under Wayland needs
+      Muffin 6.8.0 or later, and Xfce under Wayland in the VirtualBox guest
+      needs `WLR_RENDERER=pixman`)
 - [x] Implement the tray in C: read `status` and `run-state`, show one icon per
       displayed state, with a status line as the first menu entry and as the
       tooltip (2026-11-18, `a17488b`, `d4d3fdf`, `e8ffdf7`, `5a7d95a`,
