@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-18):** Milestones 0 to 3 are closed. Milestone 1 closed
+**Status (2026-11-21):** Milestones 0 to 3 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -20,11 +20,11 @@ terminal attached again, a plain console with `--sudo`, a killed run, a
 cancelled run, a failed step, the program replaced during a run, the
 `clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
 run 10. Milestone 4 (the tray icon; design in
-`docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) is built and
-tested in `make check`. A minimal StatusNotifier item showed its icon and its
-menu on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland (facts 89 to
-97); the finished tray has not yet been run on a desktop. Left: the finished
-tray on the six configurations, and the icon set (the icons are stand-ins).
+`docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) is tested in
+`make check`, and the finished tray ran on Cinnamon, KDE Plasma and Xfce, each
+under X11 and Wayland, on 2026-11-20 (facts 98 to 106). Left: the icon set
+(the icons are stand-ins), and the "updates available" icon on the six, which
+waits for the next published updates.
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -424,6 +424,18 @@ least once, and "Update" started the cycle in the configured terminal; a
 configuration with no StatusNotifier host passes when the tray exits after its
 wait with a log line, and is recorded as "no tray".
 
+Met on 2026-11-20 with the stand-in icons, except one state (facts 98 to
+104). On each of the six, the autostart entry started the tray; "Check now"
+with the network off showed the failed state, a missing status file the
+unknown state, and "Update" started a run in the desktop's terminal, with the
+running state during it and "no new updates" after it. Real run 11 upgraded 30
+packages from the tray on Cinnamon under X11. Left: the available state was
+seen only on Cinnamon under X11, in the menu, before the icons loaded (fact
+98); no update has been published since run 11, so it is checked on the six
+with the icon set, when the next updates come. Every configuration tested had
+a host, so none is recorded as "no tray"; the exit without a host is tested in
+`make check`. The resident memory after an hour was 7696 KB (fact 106).
+
 ## Milestone 5 - Flatpak updates
 
 Goal: update flatpak applications at the end of the cycle, and include flatpak
@@ -521,11 +533,16 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-20) |
+| -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-20) |
+| -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-20) |
+| -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-20) |
+| -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-20) |
+| -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-20) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
-matters only for Milestone 4. Planned rows, not started: Slackware 16.0; KDE
-Plasma; Xfce; slackpkg+.
+matters only for Milestone 4. Planned rows, not started: Slackware 16.0;
+slackpkg+.
 
 ## Open decisions
 

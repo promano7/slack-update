@@ -419,7 +419,8 @@ through a layer-shell surface, which Muffin offers from 6.8.0 on; with Muffin
 6.6.3 the icon showed and no menu opened (facts 92 and 93). The README states
 that version; the tray does not check it.
 
-Also measured and recorded: the resident memory of the tray after an hour.
+Also measured and recorded: the resident memory of the tray after an hour
+(fact 106: 7696 KB at the start and after 1 h 20 min).
 
 ## Icon set
 

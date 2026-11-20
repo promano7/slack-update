@@ -7,7 +7,7 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project is at its third milestone. The installed command can run the
+The project is at its fourth milestone. The installed command can run the
 stock Slackware update cycle in a terminal with checks, guards and a summary
 (`slack-update upgrade` and `attach`, below), report third-party packages
 that an upgrade has broken (`slack-update broken`) and tell when new
@@ -18,11 +18,12 @@ so far: `make check`, with fakes for slackpkg, su, sudo, tmux and update-grub,
 and `make check-root`, which runs a test copy of the root phase as root with
 the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real
-tmux, su and sudo, has not yet run on the author's machine. Flatpak,
-SlackBuilds.org and Cinnamon SlackBuilds updates are not covered yet. The tray icon (`slack-update-tray`, see "Tray icon") is built
-and tested in `make check`; a minimal StatusNotifier item was shown on Cinnamon
-under X11, and the finished tray has not yet been run on a desktop. It is not
-part of `make install` yet.
+tmux, su and sudo, has done eleven real runs on the author's machine (facts 79
+to 88 and 98 in [docs/verified-facts.md](docs/verified-facts.md)). Flatpak,
+SlackBuilds.org and Cinnamon SlackBuilds updates are not covered yet. The tray
+icon (`slack-update-tray`, see "Tray icon") is tested in `make check` and ran
+on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not part
+of `make install` yet, and its icons are stand-ins.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
 
@@ -657,12 +658,14 @@ make tray
 make install-tray   # as root
 ```
 
-See [BUILD.md](BUILD.md) for what it needs. The finished tray is tested
-in `make check`, on a private session bus with a fake tray host, but has not
-yet been run on a desktop. A minimal StatusNotifier item showed its icon, and
-its menu on both the left and the right click, on Cinnamon, KDE Plasma and
-Xfce, each under X11 and Wayland (facts 89 to 97 in
-[docs/verified-facts.md](docs/verified-facts.md)). Under Wayland, Cinnamon
+See [BUILD.md](BUILD.md) for what it needs. The tray is tested in
+`make check`, on a private session bus with a fake tray host. On the author's
+machine it ran on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland:
+it started at login, showed its states (the one for available updates only on
+Cinnamon under X11, before the icons loaded), and "Check now", "Show status" and
+"Update" worked from its menu on both the left and the right click (facts 98
+to 104 in [docs/verified-facts.md](docs/verified-facts.md)). It used about
+7.5 MB of memory, the same after an hour (fact 106). Under Wayland, Cinnamon
 shows the menu from Muffin 6.8.0 on: older versions show the icon but no menu
 (fact 92). The icons are stand-ins, and the final icon set is not made yet.
 
