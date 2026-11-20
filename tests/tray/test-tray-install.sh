@@ -68,6 +68,14 @@ if command -v xmllint >/dev/null 2>&1; then
 else
 	echo "note: xmllint not installed, icons not checked"
 fi
+# shared-mime-info finds an SVG by "<svg" in its first 256 bytes (or a
+# DOCTYPE there); gdk-pixbuf picks its loader by that type, so an icon whose
+# "<svg" comes later is not loaded and the tray shows an empty space.
+for icon in ${icons}; do
+	head -c 256 "${tray_dest}/usr/share/icons/hicolor/scalable/status/slack-update-${icon}.svg" \
+		2>/dev/null | grep -q '<svg'
+	assert_equal "icon ${icon}: <svg in the first 256 bytes" 0 "$?"
+done
 
 # The plain install leaves the tray out.
 make -C "${repo}" install DESTDIR="${other_dest}" >"${work}/out2" 2>&1
