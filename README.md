@@ -761,6 +761,20 @@ mkdir -p ~/.config/autostart
 
 Remove the copy to turn the tray on again.
 
+Xfce's "Application Autostart" lists the entry, and its switch worked (facts
+103 and 104), but it does not copy the whole entry: it leaves a file with only
+`[Desktop Entry]` and `Hidden=true` or `Hidden=false` in `~/.config/autostart`.
+Xfce and Cinnamon still start the tray with that file. KDE Plasma reads it as
+an entry with no `Exec` and starts nothing, even with `Hidden=false` (fact
+105). If you also log in to Plasma, remove the file after switching the tray
+on again in Xfce:
+
+```sh
+rm ~/.config/autostart/slack-update-tray.desktop
+```
+
+The entry of `watch` is written the same way by Xfce; that was not tested.
+
 ### Log
 
 The tray writes `tray.log` in the state directory, next to `check.log`: one
