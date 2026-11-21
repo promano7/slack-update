@@ -84,7 +84,8 @@ static void status(const char *state, const char *reason, const char *checked,
 	putstr("status", buf);
 }
 
-/* A status file as Task 2 writes it, with the Flatpak keys and slackpkg_updates. */
+/* A status file as `slack-update check` writes it, with the Flatpak keys and
+ * slackpkg_updates. */
 static void with_flatpak(const char *state, const char *reason, const char *failures,
 	const char *since, const char *notified, const char *flatpak, const char *refs,
 	const char *partial)

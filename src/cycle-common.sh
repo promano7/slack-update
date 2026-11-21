@@ -925,15 +925,16 @@ cycle_flatpak_glob_field() {
 }
 
 # cycle_flatpak_mask_match REF PATTERN - succeed when the "flatpak mask"
-# PATTERN masks REF (kind/id/arch/branch). A first field "app" or "runtime"
-# must be the kind of REF; the other fields are id, arch and branch, and a
-# missing one matches anything.
+# PATTERN masks REF (kind/id/arch/branch). In a pattern with a "/", a first
+# field "app" or "runtime" must be the kind of REF; a pattern without one is an
+# id, even "app". The other fields are id, arch and branch, and a missing one
+# matches anything.
 cycle_flatpak_mask_match() {
 	local ref=$1 pattern=$2 i
 	local -a rf pf
 	IFS=/ read -r -a rf <<<"${ref}"
 	IFS=/ read -r -a pf <<<"${pattern}"
-	if [ "${#pf[@]}" -gt 0 ] && { [ "${pf[0]}" = app ] || [ "${pf[0]}" = runtime ]; }; then
+	if [[ ${pattern} == */* ]] && { [ "${pf[0]:-}" = app ] || [ "${pf[0]:-}" = runtime ]; }; then
 		[ "${pf[0]}" = "${rf[0]:-}" ] || return 1
 		pf=("${pf[@]:1}")
 	fi
@@ -1145,7 +1146,15 @@ cycle_flatpak_step() {
 		return 0
 	fi
 	printf '%s ref(s) to update in the Flatpak %s installation.\n' "${FP_COUNT}" "${scope}"
+	# The log is judged after the update: what an earlier run left in it,
+	# if script does not start, must not read as this run's answer.
+	if ! { : >"${log}"; } 2>/dev/null; then
+		"${journal}" - failed -
+		"${end}" failed "the log ${log} could not be written"
+		return 0
+	fi
 	cycle_flush_input
+	"${cancelled}" - "before flatpak update started" && return 0
 	"${run}"
 	"${cancelled}" "${SP_EXIT}" "during flatpak update" && return 0
 	after=$(cycle_flatpak_commits "${scope}")

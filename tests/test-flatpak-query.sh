@@ -67,6 +67,16 @@ for pattern in org.b.App runtime/org.a.App/x86_64/stable org.a.App/aarch64 \
 	org.a.App/x86_64/beta 'org.[a].App' 'org.a.Ap?' runtime/org.a.App; do
 	not_masks "${pattern}"
 done
+# A pattern with no "/" is an id, even when it reads like a kind.
+for pattern in app runtime; do
+	not_masks "${pattern}"
+done
+ref=app/app/x86_64/stable
+masks app
+ref=runtime/runtime/x86_64/1
+masks runtime
+not_masks app
+ref=app/org.a.App/x86_64/stable
 
 # pending
 
@@ -224,6 +234,19 @@ judge_big "work after the question, on many lines" failed
 judge_big "the question, then only progress" declined
 yes "${PROMPT}" | tr -d '\n' | head -c 5000000 >"${work}/big.log"
 judge_big "the question many times on one line" declined
+
+# A Ctrl+C while the input is discarded stops the step before Flatpak starts.
+assert_equal "flush: a signal during it, the update does not run" "cancelled" "$(
+	cycle_flush_input() { flush_signal=1; }
+	flush_signal=0
+	step_cancelled() { [ "${flush_signal}" -eq 1 ] && printf 'cancelled'; }
+	step_run() { printf 'ran'; SP_EXIT=0; }
+	step_journal() { :; }
+	step_end() { :; }
+	new_fake "remote-ls.user.stdout=app/a/x86_64/s${NL}" "list.user.stdout=r1	aaa${NL}"
+	cycle_flatpak_step user "${work}/flush.log" step_cancelled step_run step_journal step_end |
+		sed -e '/ref(s) to update/d'
+)"
 
 # Input that is not a terminal is never discarded: it may be a script's answers.
 assert_equal "flush: input that is no terminal stays" kept \

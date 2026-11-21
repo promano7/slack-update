@@ -707,9 +707,10 @@ update_status_unknown() {
 # ST_NOTIFIED, ST_FLATPAK, ST_FLATPAK_REFS, ST_PARTIAL and
 # ST_SLACKPKG_UPDATES. The four Flatpak keys may be missing (an older file):
 # they then read as absent, 0, empty, and 1 when the state is
-# updates-available, else 0. Returns 0 for a valid file. Otherwise the state is "unknown",
-# ST_UNKNOWN_WHY says why, a warning is printed (except for a missing file)
-# and the return value is 1. The file is parsed line by line, never sourced.
+# updates-available, else 0. Returns 0 for a valid file. Otherwise the state
+# is "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for a
+# missing file) and the return value is 1. The file is parsed line by line,
+# never sourced.
 update_status_read() {
 	local file=$1 line key value
 	local -A kv=()
@@ -801,7 +802,6 @@ update_status_read() {
 		"" | flatpak-failed | flatpak-timeout) ;;
 		*) damaged=1 ;;
 		esac
-		default_slackpkg=0
 		[ "${kv[state]}" != updates-available ] || default_slackpkg=1
 		case "${kv[slackpkg_updates]:-${default_slackpkg}}" in
 		0 | 1) ;;
@@ -1155,7 +1155,7 @@ update_combine() {
 		case "${CK_FLATPAK}" in
 		available)
 			CK_STATE=updates-available
-			CK_LINE="Flatpak has ${CK_FLATPAK_REFS} pending updates."
+			CK_LINE="$(update_flatpak_plural "${CK_FLATPAK_REFS}") pending."
 			;;
 		failed)
 			CK_STATE=check-failed
@@ -1929,7 +1929,7 @@ upgrade_summary_breakage() {
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
 # of the run, BREAKAGE 1 when the breakage check gave a warning.
 upgrade_summary_next() {
-	local dir=${RS_JOURNAL%/*} item kernel_failed=0 where=""
+	local dir=${RS_JOURNAL%/*} item kernel_failed=0 where="" pending="" noun=installation
 	local -a next=()
 	[ -n "${dir}" ] || dir=${CY_LOG_DIR}
 	case "${RS_RESULT_KERNEL}" in
@@ -1960,6 +1960,19 @@ upgrade_summary_next() {
 	fi
 	[ -z "${where}" ] ||
 		next+=("fix the cause of the failed Flatpak update (see ${where}), then update Flatpak by hand or run ${PROGRAM_NAME} upgrade again")
+	# A step that did not apply its updates leaves them pending; so does the
+	# user step skipped because the system step was cancelled.
+	case "${RS_RESULT_FLATPAK_SYSTEM}" in
+	declined | cancelled | unchanged) pending=system ;;
+	esac
+	case "${UPGRADE_FP_RESULT}:${RS_RESULT_FLATPAK_SYSTEM}" in
+	declined:* | cancelled:* | unchanged:* | skipped:cancelled)
+		[ -z "${pending}" ] || noun=installations
+		pending+="${pending:+ and }user"
+		;;
+	esac
+	[ -z "${pending}" ] ||
+		next+=("Flatpak updates may still be pending in the ${pending} ${noun}: run ${PROGRAM_NAME} upgrade again, or update Flatpak by hand")
 	case "${RS_BLACKLIST_LOST}" in
 	"" | 0) ;;
 	*) next+=("add the lost lines back to ${CY_ETC}/slackpkg/blacklist") ;;
@@ -1988,7 +2001,8 @@ upgrade_summary_next() {
 # read by upgrade_root, and from UPGRADE_BREAKAGE and UPGRADE_NEW, and set
 # UPGRADE_CODE: the code of the root phase's result (0 completed, 1 completed
 # with warnings, 2 otherwise), at least 1 after a warning of the breakage
-# check. run-state keeps the root phase's result only.
+# check or a failed or cancelled flatpak-user step. run-state keeps the root
+# phase's result only.
 upgrade_summary() {
 	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
 	local state=${RS_STATE} reason=${RS_REASON} breakage=0 step key result why warning width=13

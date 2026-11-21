@@ -98,6 +98,20 @@ row "slackpkg failed, fp" down 2-refs check-failed mirror-unreachable "" availab
 row "both failed" down failed check-failed mirror-unreachable "" failed 0 0 2
 row "one scope failed" none system-ok-user-failed check-failed flatpak-failed "" failed 0 0 2
 
+# The line of the check log counts the updates in good English.
+update_fixture_new
+slackpkg_no_updates
+flatpak_fake "app/org.b.App/x86_64/stable" 0 "" 0
+run_update check
+assert_contains "one ref: the log says 1 update" "1 Flatpak update is pending." \
+	"$(cat "${XDG_STATE_HOME}/slack-update/check.log")"
+update_fixture_new
+slackpkg_no_updates
+flatpak_case 2-refs
+run_update check
+assert_contains "two refs: the log says 2 updates" "2 Flatpak updates are pending." \
+	"$(cat "${XDG_STATE_HOME}/slack-update/check.log")"
+
 # The output of check names the Flatpak reason.
 update_fixture_new
 slackpkg_no_updates

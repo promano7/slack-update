@@ -422,6 +422,93 @@ assert_contains "root left in-progress: the system step is interrupted" \
 assert_equal "root left in-progress: no update or list call for the user installation" "0 0" \
 	"$(fp_count update) $(fp_count list)"
 
+# --- a log left by an earlier run is not judged ---
+# script does not start: the log of the last run still holds the question.
+new_upgrade
+fp_on
+fp_pending
+fp_program list.user.2 stdout "${REF}${TAB}c1"$'\n'
+mkdir -p "${USER_STATE}"
+printf '%s\n' "${PROMPT}" >"${USER_STATE}/flatpak-user.log"
+printf '#!/bin/bash\ncase "$*" in *"update --user"*) exit 127 ;; esac\nexec %q "$@"\n' \
+	"${tests_dir}/fake-script.sh" >"${FIXTURE}/no-script"
+chmod 755 "${FIXTURE}/no-script"
+SLACK_UPDATE_SCRIPT="${FIXTURE}/no-script" run_with "${ANSWERS_OK}" upgrade
+user_case "stale log, script does not start" failed 1
+assert_equal "stale log: the log was emptied" 0 "$(wc -c <"${USER_STATE}/flatpak-user.log")"
+
+# A log that cannot be emptied could be judged stale: the update does not run.
+new_upgrade
+fp_on
+fp_pending
+mkdir -p "${USER_STATE}/flatpak-user.log"
+run_with "${ANSWERS_OK}" upgrade
+user_case "log cannot be written" failed 1
+assert_contains "log cannot be written: the reason" "could not be written" "$(user_row)"
+assert_equal "log cannot be written: no update call" 0 "$(fp_count update)"
+
+# --- Next tells about updates that stay pending ---
+# next_block - the lines of the summary from "Next:" on, up to the journal.
+next_block() {
+	summary | sed -n '/^Next:$/,/^Journal:/p'
+}
+
+new_upgrade
+fp_on
+fp_pending
+fp_program list.user.2 stdout "${REF}${TAB}c1"$'\n'
+fp_program update.user stdout "${PROMPT} n"$'\n'
+fp_program update.user status 1
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "Next, declined: names the user installation" \
+	"Flatpak updates may still be pending in the user installation" "$(next_block)"
+assert_equal "Next, declined: does not say nothing" 0 "$(next_block | grep -c 'nothing:')"
+
+new_upgrade
+fp_on
+fp_program remote-ls.user stdout "${REF}"$'\n'
+fp_program list.user stdout "${REF}${TAB}c1"$'\n'
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "Next, unchanged: names the user installation" \
+	"Flatpak updates may still be pending in the user installation" "$(next_block)"
+assert_equal "Next, unchanged: does not say nothing" 0 "$(next_block | grep -c 'nothing:')"
+
+new_upgrade
+fp_on
+fp_program remote-ls.system stdout "${REF2}"$'\n'
+fp_program list.system stdout "${REF2}${TAB}c1"$'\n'
+fp_program update.system stdout "${PROMPT/user/system} n"$'\n'
+fp_program update.system status 1
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "Next, system declined: names the system installation" \
+	"Flatpak updates may still be pending in the system installation" "$(next_block)"
+
+new_upgrade
+fp_on
+fp_pending
+fp_program remote-ls.system stdout "${REF2}"$'\n'
+fp_program list.system stdout "${REF2}${TAB}c1"$'\n'
+fp_program update.system status 1
+fp_program update.system run 'kill -INT "$(ps -o ppid= -p "${PPID}" | tr -d " ")"'
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "Next, system cancelled: names both installations" \
+	"Flatpak updates may still be pending in the system and user installations" "$(next_block)"
+assert_equal "Next, system cancelled: does not say nothing" 0 "$(next_block | grep -c 'nothing:')"
+
+new_upgrade
+fp_on
+fp_pending
+fp_program update.user stdout $'error: something broke\n'
+fp_program update.user status 1
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "Next, failed: does not say nothing" 0 "$(next_block | grep -c 'nothing:')"
+
+new_upgrade
+fp_on
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "Next, nothing pending: still says nothing" \
+	"nothing: the installed packages match the mirror" "$(next_block)"
+
 # --- the order of the run ---
 new_upgrade
 fp_on

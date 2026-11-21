@@ -667,9 +667,11 @@ When the directory of a run already exists, the next one is named
 - The cycle covers stock packages and Flatpak. SlackBuilds.org and Cinnamon
   SlackBuilds are later milestones.
 - Flatpak: only the default system installation and the invoking user's
-  installation are updated, and nothing is installed or removed. The `flatpak`
-  program may itself be broken by the slackpkg upgrade of the same run; the
-  step then fails with a warning, and the breakage check names the cause.
+  installation are updated. The tool itself asks for no install or removal
+  beyond what `flatpak update` does, which can pull related or dependent refs.
+  The `flatpak` program may itself be broken by the slackpkg upgrade of the
+  same run; the step then fails with a warning, and the breakage check names
+  the cause.
 - `.new` files are not resolved, and the blacklist is not edited. These stay
   with slackpkg's prompts and with you.
 - The tool replaces nothing that slackpkg decides: a package that slackpkg

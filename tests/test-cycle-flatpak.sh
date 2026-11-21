@@ -121,11 +121,6 @@ run_background() {
 	set +m
 }
 
-# program SUB EXT CONTENT - write a file of the programmed fake.
-program() {
-	printf '%s' "$3" >"${FAKE_SLACKPKG_DIR}/$1.$2"
-}
-
 # fp_on - point the root phase at a new, empty fake Flatpak.
 fp_on() {
 	export SLACK_UPDATE_FLATPAK="${tests_dir}/fake-flatpak.sh"
@@ -244,7 +239,11 @@ new_run
 fp_on
 fp_pending
 fp_program update.system run "for fd in 6 7 8 9; do [ -e /proc/\$PPID/fd/\${fd} ] && echo open-\${fd} >>'${FIXTURE}/fds'; done; true"
+# The root phase takes 7 itself; the other three are open from its start.
+: >"${FIXTURE}/held"
+exec 6<"${FIXTURE}/held" 8<"${FIXTURE}/held" 9<"${FIXTURE}/held"
 run_with $'y\n'
+exec 6<&- 8<&- 9<&-
 assert_equal "descriptors 6 to 9 are closed in flatpak update" "" "$(cat "${FIXTURE}/fds" 2>/dev/null)"
 assert_equal "descriptors: the run still completed" "done completed" "$(fp_result)"
 

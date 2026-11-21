@@ -265,8 +265,11 @@ since it is a third-party package linked against system libraries. That ends as
   name, to `flatpak-journal` in the user's state directory (mode 600), keeping
   the last 200 lines.
 - The summary lists both steps after `kernel`, and "Next" gains a line when
-  either failed. A failed user step makes the result at least
-  `completed-with-warnings` (exit 1), as a breakage warning does.
+  either failed, and another when a step left updates pending (`declined`,
+  `cancelled` or `unchanged`, or `flatpak-user` skipped after a cancelled
+  system step), so that it never says "nothing" while they remain. A failed
+  user step makes the result at least `completed-with-warnings` (exit 1), as a
+  breakage warning does.
 - The tray leaves "Update in progress" when the root phase ends, as it does
   today during the breakage check after. So during `flatpak-user` it shows the
   last check's state. This is accepted. "Update" then attaches to the open tmux
