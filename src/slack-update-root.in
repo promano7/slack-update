@@ -84,30 +84,39 @@ root_pkg_list() {
 # trap is set.
 ROOT_SIGNAL_MARKER=""
 
-# root_slackpkg STEP LOG [OPTIONS...] - run slackpkg through script, so it
-# keeps a terminal and its output is recorded in LOG. Sets SP_EXIT.
+# root_script LOG WORD... - run the words as a command through script, so
+# that it keeps a terminal and its output is recorded in LOG. Sets SP_EXIT.
 #
 # script clears ISIG on the terminal while it runs, so a Ctrl+C reaches only
 # the processes inside its terminal. When ROOT_SIGNAL_MARKER is set, the shell
 # there traps the signals and creates that file; the trap also keeps the
-# shell from replacing itself with slackpkg, and $? after a trap is still
-# slackpkg's exit code.
-root_slackpkg() {
-	local step=$1 log=$2 command marker
-	local -a words=(LC_ALL=C)
-	shift 2
-	[ -z "${CY_ROOT}" ] || words+=("ROOT=${CY_ROOT}")
-	words+=("${CY_SLACKPKG}" "$@" "${step}")
-	printf -v command '%q ' "${words[@]}"
+# shell from replacing itself with the command, and $? after a trap is still
+# the command's exit code.
+root_script() {
+	local log=$1 command marker
+	shift
+	printf -v command '%q ' "$@"
 	if [ -n "${ROOT_SIGNAL_MARKER}" ]; then
 		printf -v marker ': >%q' "${ROOT_SIGNAL_MARKER}"
 		printf -v command 'trap %q INT TERM HUP; %s; exit $?' "${marker}" "${command}"
 	fi
 	# script itself runs under LC_ALL=C too, so that its header and footer
-	# are the English ones root_log_text knows. It does not get descriptor 7,
-	# so that a daemon a package script starts cannot keep the run lock.
-	LC_ALL=C "${CY_SCRIPT}" -q -e -c "${command}" "${log}" 7>&-
+	# are the English ones root_log_text knows. It does not get the
+	# descriptors 6 to 9, so that a daemon a package script or flatpak starts
+	# cannot keep the run lock (7) or a lock of the update program (6, 8, 9).
+	LC_ALL=C "${CY_SCRIPT}" -q -e -c "${command}" "${log}" 6>&- 7>&- 8>&- 9>&-
 	SP_EXIT=$?
+}
+
+# root_slackpkg STEP LOG [OPTIONS...] - run slackpkg through root_script.
+# Sets SP_EXIT.
+root_slackpkg() {
+	local step=$1 log=$2
+	local -a words=(LC_ALL=C)
+	shift 2
+	[ -z "${CY_ROOT}" ] || words+=("ROOT=${CY_ROOT}")
+	words+=("${CY_SLACKPKG}" "$@" "${step}")
+	root_script "${log}" "${words[@]}"
 }
 
 # root_log_text LOG - print the lines script recorded for the command: no
@@ -538,8 +547,8 @@ root_kernel_restart_needed() {
 # confirmed, and an unknown code would be a usage error after the password.
 readonly ROOT_WARN_CODES="release-changed space-warn blacklist-gap reboot-pending run-interrupted checkgpg-off"
 
-# The steps of a run, in order; the kernel and bootloader check is the last.
-readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel"
+# The steps of a run, in order; the Flatpak system update is the last.
+readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel flatpak-system"
 
 # The state of the run. RUN_STOP is failed or cancelled once a step stopped
 # the slackpkg steps, at RUN_STOP_STEP for RUN_STOP_REASON. RUN_RESULT and
@@ -1190,6 +1199,89 @@ root_step_kernel() {
 	cycle_state_write "result_kernel=${verdict}" "reason_kernel=${reason}" || true
 }
 
+# root_flatpak_end RESULT REASON - record the result of flatpak-system in
+# RUN_RESULT and run-state, and print it unless it is "skipped", so that a run
+# without Flatpak prints what it did before. A failed Flatpak step does not
+# stop the run, as root_step_end would do: it adds a warning instead.
+root_flatpak_end() {
+	RUN_RESULT[flatpak-system]=$1
+	RUN_REASON[flatpak-system]=$2
+	[ "$1" = skipped ] || printf 'flatpak-system: %s (%s)\n' "$1" "$2"
+	[ "$1" != failed ] || RUN_WARNINGS+=("the Flatpak system update failed: $2")
+	cycle_state_write "result_flatpak_system=$1" "reason_flatpak_system=$2" || true
+}
+
+# root_step_flatpak_system - update the Flatpak system installation, the last
+# step of the root phase. It is skipped when the run stopped, when the kernel
+# check did not pass or when there is no Flatpak. Else it queries the pending
+# refs, saves the list of active commits, runs "flatpak update --system"
+# attached to the terminal, saves the list again and judges. A list that
+# cannot be read is a failure: an empty list would read as a change.
+root_step_flatpak_system() {
+	local why="" log=${RUN_DIR}/flatpak-system.log iso start before after changed result reason
+	local command="flatpak update --system"
+	case "${RUN_RESULT[kernel]:-}" in
+	failed | declined) why="the kernel and bootloader check did not pass" ;;
+	esac
+	[ -z "${RUN_STOP}" ] || why="the run stopped at step ${RUN_STOP_STEP}"
+	[ -n "${why}" ] || cycle_flatpak_present || why="Flatpak is not installed"
+	if [ -n "${why}" ]; then
+		root_flatpak_end skipped "${why}"
+		return 0
+	fi
+	root_step_begin flatpak-system || return 0
+	root_now_iso iso
+	start=${SECONDS}
+	cycle_flatpak_pending system
+	case "${FP_ANSWER}" in
+	none)
+		root_journal "${iso}" flatpak-system "${command}" - "${start}" nothing 0
+		root_flatpak_end nothing "no Flatpak update is pending"
+		return 0
+		;;
+	failed | timeout)
+		root_journal "${iso}" flatpak-system "${command}" - "${start}" failed -
+		root_flatpak_end failed "the query of the pending updates ${FP_ANSWER/timeout/timed out}"
+		return 0
+		;;
+	esac
+	if ! before=$(cycle_flatpak_commits system); then
+		root_journal "${iso}" flatpak-system "${command}" - "${start}" failed -
+		root_flatpak_end failed "the list of installed refs could not be read before the update"
+		return 0
+	fi
+	if root_signal_seen; then
+		root_journal "${iso}" flatpak-system "${command}" - "${start}" cancelled -
+		root_step_end flatpak-system cancelled "stopped by a signal before flatpak update started"
+		return 0
+	fi
+	printf '%s ref(s) to update in the Flatpak system installation.\n' "${FP_COUNT}"
+	root_script "${log}" LC_ALL=C "${CY_FLATPAK}" update --system
+	if root_signal_seen; then
+		root_journal "${iso}" flatpak-system "${command}" "${SP_EXIT}" "${start}" cancelled -
+		root_step_end flatpak-system cancelled "stopped by a signal; flatpak exited with code ${SP_EXIT}"
+		return 0
+	fi
+	if ! after=$(cycle_flatpak_commits system); then
+		root_journal "${iso}" flatpak-system "${command}" "${SP_EXIT}" "${start}" failed -
+		root_flatpak_end failed "the list of installed refs could not be read after the update"
+		return 0
+	fi
+	changed=$(cycle_flatpak_changed "${before}" "${after}")
+	result=$(cycle_flatpak_judge system "${SP_EXIT}" "${log}" "${before}" "${after}")
+	case "${result}" in
+	done) reason="${changed} ref(s) changed" ;;
+	declined) reason="nothing was changed: declined in flatpak" ;;
+	unchanged) reason="flatpak changed nothing; ${FP_COUNT} ref(s) are still pending" ;;
+	*)
+		result=failed
+		reason="flatpak exited with code ${SP_EXIT}"
+		;;
+	esac
+	root_journal "${iso}" flatpak-system "${command}" "${SP_EXIT}" "${start}" "${result}" "${changed}"
+	root_flatpak_end "${result}" "${reason}"
+}
+
 # root_run_end_state - set END_STATE, END_STEP and END_REASON from the
 # results: a failed step, else a failed kernel check, else a cancelled step,
 # else the warnings, else completed.
@@ -1248,9 +1340,9 @@ root_run_summary() {
 	esac
 	for step in ${ROOT_STEPS}; do
 		if [ -n "${RUN_RESULT[${step}]+x}" ]; then
-			printf '  %-13s %s (%s)\n' "${step}" "${RUN_RESULT[${step}]}" "${RUN_REASON[${step}]}"
+			printf '  %-14s %s (%s)\n' "${step}" "${RUN_RESULT[${step}]}" "${RUN_REASON[${step}]}"
 		else
-			printf '  %-13s not run\n' "${step}"
+			printf '  %-14s not run\n' "${step}"
 		fi
 	done
 	printf 'Journal: %s\n' "${RUN_JOURNAL:-none}"
@@ -1344,6 +1436,7 @@ root_run() {
 		root_step_blacklist
 		root_step_clean_system
 		root_step_kernel
+		root_step_flatpak_system
 	fi
 	root_run_finish
 }

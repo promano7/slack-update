@@ -440,7 +440,7 @@ cycle_lock_take() {
 
 # Keys of run-state, in the order they are written. The names of the steps
 # in result_STEP and reason_STEP are update, install_new, upgrade_all,
-# clean_system and kernel. blacklist_lost is the number of blacklist lines
+# clean_system, kernel and flatpak_system. blacklist_lost is the number of blacklist lines
 # lost during the run; the lines are in the file blacklist-lost of the run
 # directory. upgrade_pending is 1 from the moment a run brings new ChangeLog
 # entries until a run has finished upgrade-all: slackpkg check-updates cannot
@@ -449,8 +449,8 @@ cycle_lock_take() {
 CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
-reason_clean_system result_kernel reason_kernel restart_needed dotnew
-blacklist_lost upgrade_pending"
+reason_clean_system result_kernel reason_kernel result_flatpak_system
+reason_flatpak_system restart_needed dotnew blacklist_lost upgrade_pending"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {
