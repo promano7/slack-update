@@ -1838,15 +1838,15 @@ upgrade_root() {
 	return 0
 }
 
-# upgrade_result_line STEP RESULT REASON - one line of the summary, in the
-# words of the root phase's own summary.
+# upgrade_result_line STEP RESULT REASON WIDTH - one line of the summary, in
+# the words of the root phase's own summary; WIDTH is that of the step column.
 upgrade_result_line() {
 	local text=$2
 	[ -n "${text}" ] || text="not run"
 	if [ -n "$3" ]; then
-		printf '  %-13s %s (%s)\n' "$1" "${text}" "$3"
+		printf '  %-*s %s (%s)\n' "$4" "$1" "${text}" "$3"
 	else
-		printf '  %-13s %s\n' "$1" "${text}"
+		printf '  %-*s %s\n' "$4" "$1" "${text}"
 	fi
 }
 
@@ -1929,7 +1929,7 @@ upgrade_summary_breakage() {
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
 # of the run, BREAKAGE 1 when the breakage check gave a warning.
 upgrade_summary_next() {
-	local dir=${RS_JOURNAL%/*} item kernel_failed=0
+	local dir=${RS_JOURNAL%/*} item kernel_failed=0 where=""
 	local -a next=()
 	[ -n "${dir}" ] || dir=${CY_LOG_DIR}
 	case "${RS_RESULT_KERNEL}" in
@@ -1952,6 +1952,14 @@ upgrade_summary_next() {
 	esac
 	[ "$2" -eq 0 ] ||
 		next+=("run ${PROGRAM_NAME} broken to see the broken packages, and rebuild them")
+	# The system step is the root phase's, with its log in the run
+	# directory; the user step's log is in the user's state directory.
+	[ "${RS_RESULT_FLATPAK_SYSTEM}" != failed ] || where="the logs in ${dir}"
+	if [ "${UPGRADE_FP_RESULT}" = failed ]; then
+		where+="${where:+ and }$(update_state_dir)/flatpak-user.log"
+	fi
+	[ -z "${where}" ] ||
+		next+=("fix the cause of the failed Flatpak update (see ${where}), then update Flatpak by hand or run ${PROGRAM_NAME} upgrade again")
 	case "${RS_BLACKLIST_LOST}" in
 	"" | 0) ;;
 	*) next+=("add the lost lines back to ${CY_ETC}/slackpkg/blacklist") ;;
@@ -1983,20 +1991,28 @@ upgrade_summary_next() {
 # check. run-state keeps the root phase's result only.
 upgrade_summary() {
 	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
-	local state=${RS_STATE} reason=${RS_REASON} breakage=0 step key result why
+	local state=${RS_STATE} reason=${RS_REASON} breakage=0 step key result why warning width=13
+	local -a warnings=()
 	case "${UPGRADE_BREAKAGE}" in
 	compared | uncompared) [ -z "${UPGRADE_NEW}" ] || breakage=1 ;;
 	*) breakage=1 ;;
 	esac
-	if [ "${breakage}" -eq 1 ]; then
-		case "${state}" in
-		completed)
+	[ "${breakage}" -eq 0 ] || warnings+=("the breakage check found problems")
+	case "${UPGRADE_FP_RESULT}" in
+	failed) warnings+=("the Flatpak user update failed: ${UPGRADE_FP_REASON}") ;;
+	cancelled) warnings+=("the Flatpak user update was cancelled") ;;
+	esac
+	case "${state}" in
+	completed | completed-with-warnings)
+		for warning in "${warnings[@]}"; do
+			[ "${state}" = completed ] || reason+="; "
+			reason+=${warning}
 			state=completed-with-warnings
-			reason="the breakage check found problems"
-			;;
-		completed-with-warnings) reason+="; the breakage check found problems" ;;
-		esac
-	fi
+		done
+		;;
+	esac
+	# Without Flatpak the summary is the one of a run before these steps existed.
+	cycle_flatpak_present && width=14
 
 	printf '\n==> Summary of the run\n'
 	case "${state}" in
@@ -2010,16 +2026,18 @@ upgrade_summary() {
 		;;
 	*) printf 'The result of the run cannot be read from %s.\n' "${CY_STATE_DIR}/run-state" ;;
 	esac
-	for step in update install-new upgrade-all clean-system kernel; do
+	for step in update install-new upgrade-all clean-system kernel flatpak-system; do
+		[ "${step}" != flatpak-system ] || [ "${width}" -eq 14 ] || continue
 		key=${step//-/_}
 		result=RS_RESULT_${key^^}
 		why=RS_REASON_${key^^}
 		if [ "${state}" = in-progress ] && [ "${step}" = "${RS_STEP}" ] && [ -z "${!result}" ]; then
-			upgrade_result_line "${step}" interrupted ""
+			upgrade_result_line "${step}" interrupted "" "${width}"
 		else
-			upgrade_result_line "${step}" "${!result}" "${!why}"
+			upgrade_result_line "${step}" "${!result}" "${!why}" "${width}"
 		fi
 	done
+	[ "${width}" -ne 14 ] || upgrade_result_line flatpak-user "${UPGRADE_FP_RESULT}" "${UPGRADE_FP_REASON}" "${width}"
 	upgrade_summary_kernel
 	# The hint is for a Cancel in slackpkg's dialog, the one way a package
 	# step ends "cancelled"; a no after the ChangeLog cancels no step.
@@ -2099,6 +2117,132 @@ upgrade_wait_slackpkg() {
 	printf 'slackpkg has ended.\n' >&2
 }
 
+# upgrade_flatpak_journal DIR ISO COMMAND EXIT SECONDS RESULT CHANGED - add one
+# line to flatpak-journal in DIR, the user's counterpart of the root journal
+# (which the user cannot write): the seven fields of the root journal and the
+# name of the run directory. The file is private and keeps its last 200 lines.
+# A failure is a warning; it never changes the result of the step.
+upgrade_flatpak_journal() {
+	local dir=$1 file=$1/flatpak-journal run=${RS_JOURNAL%/*}
+	run=${run##*/}
+	[ -n "${run}" ] || run=-
+	if ! (
+		umask 077
+		printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$2" flatpak-user "$3" "$4" "$5" "$6" "$7" "${run}" >>"${file}" &&
+			chmod 600 -- "${file}" &&
+			if [ "$(wc -l <"${file}")" -gt 200 ]; then
+				tail -n 200 "${file}" >"${file}.new" && mv -f -- "${file}.new" "${file}"
+			fi
+	) 2>/dev/null; then
+		update_warn "the journal ${file} could not be written"
+	fi
+}
+
+# upgrade_flatpak_end RESULT REASON - record the result of flatpak-user in
+# UPGRADE_FP_RESULT and UPGRADE_FP_REASON, print it, and put back the handler
+# of SIGINT that upgrade_in_session set.
+upgrade_flatpak_end() {
+	UPGRADE_FP_RESULT=$1
+	UPGRADE_FP_REASON=$2
+	printf 'flatpak-user: %s (%s)\n' "$1" "$2"
+	trap ':' INT
+}
+
+# upgrade_flatpak_cancelled EXIT WHERE - when a signal came, journal and end
+# the step as cancelled, and succeed. EXIT is the exit code of flatpak update,
+# or - before it ran; 130 and 143 are a signal too. The signal is decided
+# before the result of that point is read. Uses the variables iso, start and
+# command of upgrade_flatpak_user.
+upgrade_flatpak_cancelled() {
+	case "$1" in
+	130 | 143) UPGRADE_FP_SIGNAL=1 ;;
+	esac
+	[ "${UPGRADE_FP_SIGNAL}" -eq 1 ] || return 1
+	upgrade_flatpak_journal "${dir}" "${iso}" "${command}" "$1" "$((SECONDS - start))" cancelled -
+	upgrade_flatpak_end cancelled "stopped by a signal $2"
+	return 0
+}
+
+# upgrade_flatpak_user DIR - phase 3, the update of the user's Flatpak
+# installation, as the root phase does it for the system one: query the pending
+# refs, save the list of active commits, run "flatpak update --user" attached
+# to the terminal under script (its log is DIR/flatpak-user.log), save the list
+# again and judge. It runs only when the root phase ended completed or
+# completed-with-warnings, and prints nothing when there is no Flatpak. Sets
+# UPGRADE_FP_RESULT and UPGRADE_FP_REASON. A list that cannot be read is a
+# failure: an empty list would read as a change.
+#
+# upgrade_in_session's SIGINT handler does nothing, so during the step another
+# one records the signal in UPGRADE_FP_SIGNAL, and still does not end the
+# program; upgrade_flatpak_end puts the first one back.
+upgrade_flatpak_user() {
+	local dir=$1 log=$1/flatpak-user.log iso start before after changed result reason rc lrc run
+	local command="flatpak update --user"
+	UPGRADE_FP_RESULT=skipped
+	UPGRADE_FP_REASON="Flatpak is not installed"
+	cycle_flatpak_present || return 0
+	case "${RS_STATE}" in
+	completed | completed-with-warnings) ;;
+	*)
+		upgrade_flatpak_end skipped "the root phase did not complete the run"
+		return 0
+		;;
+	esac
+	UPGRADE_FP_SIGNAL=0
+	trap 'UPGRADE_FP_SIGNAL=1' INT
+	printf '\n==> flatpak-user\n'
+	printf -v iso '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+	start=${SECONDS}
+	cycle_flatpak_pending user
+	upgrade_flatpak_cancelled - "while the pending updates were queried" && return 0
+	case "${FP_ANSWER}" in
+	none)
+		upgrade_flatpak_journal "${dir}" "${iso}" "${command}" - "$((SECONDS - start))" nothing 0
+		upgrade_flatpak_end nothing "no Flatpak update is pending"
+		return 0
+		;;
+	failed | timeout)
+		upgrade_flatpak_journal "${dir}" "${iso}" "${command}" - "$((SECONDS - start))" failed -
+		upgrade_flatpak_end failed "the query of the pending updates ${FP_ANSWER/timeout/timed out}"
+		return 0
+		;;
+	esac
+	before=$(cycle_flatpak_commits user)
+	rc=$?
+	upgrade_flatpak_cancelled - "while the installed refs were listed" && return 0
+	if [ "${rc}" -ne 0 ]; then
+		upgrade_flatpak_journal "${dir}" "${iso}" "${command}" - "$((SECONDS - start))" failed -
+		upgrade_flatpak_end failed "the list of installed refs could not be read before the update"
+		return 0
+	fi
+	printf '%s ref(s) to update in the Flatpak user installation.\n' "${FP_COUNT}"
+	printf -v run '%q ' LC_ALL=C "${CY_FLATPAK}" update --user
+	LC_ALL=C "${CY_SCRIPT}" -q -e -c "${run% }" "${log}" 6>&- 7>&- 8>&- 9>&-
+	rc=$?
+	upgrade_flatpak_cancelled "${rc}" "during flatpak update" && return 0
+	after=$(cycle_flatpak_commits user)
+	lrc=$?
+	upgrade_flatpak_cancelled "${rc}" "while the installed refs were listed again" && return 0
+	if [ "${lrc}" -ne 0 ]; then
+		upgrade_flatpak_journal "${dir}" "${iso}" "${command}" "${rc}" "$((SECONDS - start))" failed -
+		upgrade_flatpak_end failed "the list of installed refs could not be read after the update"
+		return 0
+	fi
+	changed=$(cycle_flatpak_changed "${before}" "${after}")
+	result=$(cycle_flatpak_judge user "${rc}" "${log}" "${before}" "${after}")
+	case "${result}" in
+	done) reason="${changed} ref(s) changed" ;;
+	declined) reason="nothing was changed: declined in flatpak" ;;
+	unchanged) reason="flatpak changed nothing; still pending: ${FP_REFS//$'\n'/, }" ;;
+	*)
+		result=failed
+		reason="flatpak exited with code ${rc}"
+		;;
+	esac
+	upgrade_flatpak_journal "${dir}" "${iso}" "${command}" "${rc}" "$((SECONDS - start))" "${result}" "${changed}"
+	upgrade_flatpak_end "${result}" "${reason}"
+}
+
 # upgrade_session SUDO DIR ROOT_ARGS... - the three phases of a run inside the
 # tmux session; DIR is the state directory. Return the exit code of the run.
 upgrade_session() {
@@ -2134,7 +2278,9 @@ upgrade_session() {
 	upgrade_root "${sudo}" "$@" || return "${EXIT_REFUSED}"
 	[ "${RS_STATE}" != in-progress ] || upgrade_wait_slackpkg
 
-	# Phase 3: the breakage check after, the update check, the summary.
+	# Phase 3: the user's Flatpak update, the breakage check after, the
+	# update check, the summary.
+	upgrade_flatpak_user "${dir}"
 	printf '\n==> Breakage check after the upgrade\n'
 	upgrade_broken "${dir}/upgrade-broken-after"
 	rc=$?
