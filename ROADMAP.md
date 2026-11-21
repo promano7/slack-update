@@ -23,8 +23,8 @@ run 10. Milestone 4 (the tray icon; design in
 `docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) is tested in
 `make check`, and the finished tray ran on Cinnamon, KDE Plasma and Xfce, each
 under X11 and Wayland, on 2026-11-20 (facts 98 to 106). The final icons are in
-(2026-11-21); four of the five were seen on Cinnamon under X11 (fact 107). Left:
-the final icons in each state on the six configurations.
+(2026-11-21); four of the five were seen on the six configurations (facts 107
+and 108). Left: the icon of a running update.
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -429,9 +429,9 @@ Met on 2026-11-20 with the stand-in icons, except one state (facts 98 to
 with the network off showed the failed state, a missing status file the
 unknown state, and "Update" started a run in the desktop's terminal, with the
 running state during it and "no new updates" after it. Real run 11 upgraded 30
-packages from the tray on Cinnamon under X11. Left: the final icons in each
-state on the six; so far four of the five were seen on Cinnamon under X11
-(fact 107). Every configuration tested had
+packages from the tray on Cinnamon under X11. The final icons were
+seen on the six in four of the five states (facts 107 and 108); left: the
+icon of a running update. Every configuration tested had
 a host, so none is recorded as "no tray"; the exit without a host is tested in
 `make check`. The resident memory after an hour was 7696 KB (fact 106).
 

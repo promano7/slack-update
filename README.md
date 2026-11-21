@@ -661,14 +661,13 @@ make install-tray   # as root
 See [BUILD.md](BUILD.md) for what it needs. The tray is tested in
 `make check`, on a private session bus with a fake tray host. On the author's
 machine it ran on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland:
-it started at login, showed its states (the one for available updates only on
-Cinnamon under X11), and "Check now", "Show status" and
+it started at login, showed its states, and "Check now", "Show status" and
 "Update" worked from its menu on both the left and the right click (facts 98
 to 104 in [docs/verified-facts.md](docs/verified-facts.md)). It used about
 7.5 MB of memory, the same after an hour (fact 106). Under Wayland, Cinnamon
 shows the menu from Muffin 6.8.0 on: older versions show the icon but no menu
-(fact 92). The final icons have so far been seen on Cinnamon under X11, all
-but the one of a running update (fact 107).
+(fact 92). The final icons were seen on all six, except the one of a running
+update, which is still to be seen (facts 107 and 108).
 
 ### The icon and the menu
 

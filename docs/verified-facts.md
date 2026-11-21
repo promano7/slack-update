@@ -249,6 +249,7 @@ the VirtualBox snapshot `before-install-2026-11-14` taken.
 | 105 | Xfce's two-line copy of facts 103 and 104 (`[Desktop Entry]` and `Hidden=false`) left in `~/.config/autostart/slack-update-tray.desktop`, 2026-11-20, then a login to another desktop. Cinnamon under X11 (22:43) started the tray (22:43:04, `/usr/bin/slack-update-tray`). KDE Plasma under X11 (22:44) started none: no line in `tray.log`, and `~/.xsession-errors` says that the file "does not have a "Type=Application" set" and has "No Exec field". `watch`, whose entry has no copy there, was running. | run |
 | 106 | The copy of fact 105 removed, 2026-11-20, then a login to KDE Plasma under X11 at 22:48: the tray started (22:48:59, PID 1706) and registered with the tray host (22:49:01). `ps -o rss= -C slack-update-tray` gave 7696 KB right after the start and 7696 KB on 2026-11-21 at 00:09, after 1 h 20 min (VSZ 304920 KB). Earlier starts gave 7712 KB (Cinnamon under X11) and 7744 KB (Xfce under Wayland). | run |
 | 107 | The final icons, installed on 2026-11-21 with `sudo make install-tray` (the five files in `/usr/share/icons/hicolor/scalable/status/` equal those in `data/icons/`). The check of 08:50:55 found real updates (`check.log`: `updates-available`, notification sent; the ChangeLog entry of Fri Nov 20 23:31:24 UTC). On Cinnamon under X11 the login at 09:06 started the tray (09:06:31, registered 09:06:32), and the author saw the amber disc with the down arrow on the panel. It is the first time the available state was seen as an icon (fact 98 saw it in the menu, with blank icons). With a throwaway script that replaced `status` for a moment and then restored it byte for byte, the author also saw the green, red and gray icons there. The blue icon of a running update has not yet been seen. | run |
+| 108 | The final icons (commit `80a941b` installed) on the other five desktops, 2026-11-21, with the real `updates-available` status of fact 107. Logins: Cinnamon under Wayland 10:11:06 (tray started 10:11:08), KDE Plasma under X11 10:13:03 (10:13:04), KDE Plasma under Wayland 10:15:40 (10:15:42), Xfce under X11 10:17:21 (10:17:23), Xfce under Wayland 10:20:01 (10:20:10); each tray registered with its host within 2 seconds. On each, the author saw the amber icon and, with the throwaway script of fact 107, the green, red and gray ones, and reported all as right. Resident memory 7684 to 7752 KB. After each desktop `status` was still the real one (`checked=1795247455`). The blue icon of a running update has not yet been seen. | run |
 
 ## Not yet verified
 
@@ -260,9 +261,8 @@ outside source. Each names the milestone of the roadmap that will check it.
   root (fact 75). The `.new` prompt, a kernel upgrade and `update-grub` run by
   the kernel package were seen in real run 10 (fact 88). (The first real run
   after a slackpkg upgrade is published)
-- The final tray icons in each state on the six desktops. So far four of the
-  five were seen, on Cinnamon under X11; the icon of a running update was not
-  (fact 107). (Milestone 4, exit criteria)
+- The final icon of a running update on a panel. The other four were seen on
+  the six desktops (facts 107 and 108). (Milestone 4, exit criteria)
 - slackpkg's own dialogs inside tmux, with a real terminal that is attached,
   closed and attached again during a run. Fact 71 covers `dialog` alone; in
   real runs 1 and 10 the window was closed at a prompt of slackpkg `update`
