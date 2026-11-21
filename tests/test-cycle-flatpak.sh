@@ -396,9 +396,16 @@ assert_equal "during the step run-state records it" "in-progress flatpak-system"
 kill -INT -- "-${BG}"
 wait "${BG}"
 STATUS=$?
-assert_equal "SIGINT in flatpak update: cancelled" "cancelled cancelled" "$(fp_result)"
-assert_equal "SIGINT in flatpak update: the step is flatpak-system" flatpak-system "$(state_get step)"
-assert_equal "SIGINT in flatpak update: exit 2" 2 "${STATUS}"
+assert_equal "SIGINT in flatpak update: cancelled, completed with warnings" \
+	"cancelled completed-with-warnings" "$(fp_result)"
+assert_equal "SIGINT in flatpak update: the run did not stop at a step" "" "$(state_get step)"
+assert_equal "SIGINT in flatpak update: exit 1" 1 "${STATUS}"
+assert_contains "SIGINT in flatpak update: the warning is in the reason of the run" \
+	"the Flatpak system update was cancelled" "$(state_get reason)"
+assert_equal "SIGINT in flatpak update: the release is recorded" "current current" \
+	"$(state_get last_release_installed) $(state_get last_release_mirror)"
+assert_equal "SIGINT in flatpak update: the results of slackpkg stay" "done declined" \
+	"$(state_get result_update) $(state_get result_upgrade_all)"
 
 # sig_at KEY N - run with the calls of the fake Flatpak key KEY slowed down, send SIGINT
 # to the root phase alone once the Nth call began (the call itself ends
@@ -417,11 +424,16 @@ sig_at() {
 	STATUS=$?
 }
 
-# sig_check LABEL - the step and the run are cancelled and the journal says so.
+# sig_check LABEL - the step is cancelled, the completed slackpkg run ends with
+# a warning and its release recorded, and the journal says so.
 sig_check() {
-	assert_equal "$1: cancelled, run cancelled" "cancelled cancelled" "$(fp_result)"
-	assert_equal "$1: the step is flatpak-system" flatpak-system "$(state_get step)"
-	assert_equal "$1: exit 2" 2 "${STATUS}"
+	assert_equal "$1: cancelled, completed with warnings" \
+		"cancelled completed-with-warnings" "$(fp_result)"
+	assert_equal "$1: the run did not stop at a step" "" "$(state_get step)"
+	assert_equal "$1: exit 1" 1 "${STATUS}"
+	assert_contains "$1: the warning" "the Flatpak system update was cancelled" \
+		"$(state_get reason)"
+	assert_equal "$1: the release is recorded" current "$(state_get last_release_installed)"
 	assert_equal "$1: the journal says cancelled" cancelled \
 		"$(awk -F '\t' '$2 == "flatpak-system" { print $6 }' "$(run_dirs)/journal")"
 }
@@ -453,6 +465,25 @@ fp_on
 fp_pending
 sig_at list.system 2
 sig_check "SIGINT in the second list"
+
+# --- a signal just before the step ---
+# update-grub, the last program before the step, leaves the mark of a signal.
+new_run
+fp_on
+fp_pending
+program upgrade-all run "$(kernel_script 7.4.0 1)
+printf 'linux /vmlinuz-7.3.4 root=/dev/sda2\\n' >'${R}/boot/grub/grub.cfg'"
+export FAKE_UPDATE_GRUB_RUN="printf 'linux /vmlinuz-7.4.0 root=/dev/sda2\\n' >'${R}/boot/grub/grub.cfg'
+touch -d '2026-01-02 00:00:00' '${R}/boot/grub/grub.cfg'
+: >\"\$(ls -d '${LOGS}'/run-*)/signal\""
+run_with $'y\ny\n'
+unset FAKE_UPDATE_GRUB_RUN
+sig_check "a signal just before the step"
+assert_equal "a signal just before the step: the kernel result stays" fixed \
+	"$(state_get result_kernel)"
+assert_contains "a signal just before the step: the reason says when" \
+	"before the step began" "$(state_get reason_flatpak_system)"
+assert_equal "a signal just before the step: no Flatpak call" "" "$(fp_calls)"
 
 # --- a second run clears the previous result ---
 new_run

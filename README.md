@@ -354,9 +354,10 @@ question and no line in the summary.
 
 Neither step runs after a failed or cancelled slackpkg step, or when the check
 of the kernel failed; they are then `skipped`. `flatpak-user` also runs only
-when the root phase ended as completed or completed with warnings. Each step
-first asks Flatpak which refs are pending (masked refs are not counted). When
-none is, the result is `nothing` and no question is shown.
+when the root phase ended as completed or completed with warnings and
+`flatpak-system` was not cancelled. Each step first asks Flatpak which refs are
+pending (masked refs are not counted). When none is, the result is `nothing`
+and no question is shown.
 
 Flatpak keeps its own question. The tool never uses `-y` or `--noninteractive`,
 so you see the list of changes and any new permissions an application would get
@@ -373,8 +374,10 @@ The results of a Flatpak step are `done` (at least one installed ref changed),
 changed nothing, and the summary names the refs still pending), `skipped`,
 `failed` and `cancelled`. A failed Flatpak step does not turn the run into a
 failed one and does not hide the result of the kernel check: the run is
-"completed with warnings". A cancelled `flatpak-system` ends the run as
-cancelled, like any root step; a cancelled `flatpak-user` is a warning.
+"completed with warnings". Ctrl+C in a Flatpak step cancels that step only: the
+slackpkg steps are over, so the run is "completed with warnings" (exit 1). After
+a cancelled `flatpak-system`, `flatpak-user` is `skipped`, because you asked to
+stop.
 
 The system step is in the journal of the run (`flatpak-system.log` in the run
 directory holds what Flatpak printed). The user step cannot write there, so its
@@ -545,12 +548,12 @@ that runs as root. This is the same as typing `su` in your own terminal.
 | 64 | Wrong command line | Wrong command line |
 
 A run is **completed with warnings** when `clean-system` was skipped by its
-guard, a Flatpak step failed, `.new` files are left in `/etc`, a restart is needed for a new kernel,
+guard, a Flatpak step failed or was cancelled, `.new` files are left in `/etc`, a restart is needed for a new kernel,
 blacklist lines were lost, the journal could not be written, or the breakage
 check after the upgrade found a new problem or did not finish. It **failed**
 when a step failed or the kernel check failed. It was **cancelled** when you
-cancelled at a step, pressed `Ctrl+C`, or declined to continue after the
-ChangeLog.
+cancelled at a slackpkg step, pressed `Ctrl+C` before the Flatpak steps, or
+declined to continue after the ChangeLog.
 
 ### The summary
 

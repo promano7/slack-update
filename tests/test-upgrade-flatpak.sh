@@ -375,6 +375,53 @@ assert_equal "root cancelled: exit 2" 2 "${STATUS}"
 assert_contains "root cancelled: flatpak-user skipped" "flatpak-user   skipped" "$(user_row)"
 assert_equal "root cancelled: no update or list call for the user installation" "0 0" "$(fp_count update) $(fp_count list)"
 
+# --- Ctrl+C in the system step: the user asked to stop, so no user step ---
+new_upgrade
+fp_on
+fp_pending
+fp_program remote-ls.system stdout "${REF2}"$'\n'
+fp_program list.system stdout "${REF2}${TAB}c1"$'\n'
+fp_program update.system stdout "${PROMPT/user/system} "$'\n'
+fp_program update.system status 1
+fp_program update.system run 'kill -INT "$(ps -o ppid= -p "${PPID}" | tr -d " ")"'
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "system cancelled: exit 1" 1 "${STATUS}"
+assert_contains "system cancelled: the run completed with warnings" \
+	"The run completed with warnings: the Flatpak system update was cancelled" "$(summary)"
+assert_contains "system cancelled: the system row" "flatpak-system cancelled" "$(summary)"
+assert_contains "system cancelled: flatpak-user skipped" "flatpak-user   skipped" "$(user_row)"
+assert_contains "system cancelled: the reason names the system step" \
+	"flatpak-system was cancelled" "$(user_row)"
+assert_equal "system cancelled: no update or list call for the user installation" "0 0" \
+	"$(fp_count update) $(fp_count list)"
+assert_equal "system cancelled: no user journal" "" "$(user_journal)"
+assert_equal "system cancelled: the release is recorded" current \
+	"$(state_get last_release_installed)"
+assert_equal "system cancelled: the breakage check after still ran" 1 \
+	"$(printf '%s\n' "${OUT}" | grep -c '^==> Breakage check after')"
+
+# --- a root phase left in-progress: skipped ---
+new_upgrade
+fp_on
+fp_pending
+{
+	printf '#!/bin/bash\n'
+	printf "printf 'format=1\\\\nstate=in-progress\\\\nstep=flatpak-system\\\\nstarted=%%s\\\\njournal=%%s\\\\n' \"\$(date +%%s)\" %q >%q\n" \
+		"${R}/var/log/slack-update/run-killed/journal" "${RUN_STATE}"
+	printf 'exit 137\n'
+} >"${FIXTURE}/killed-root-phase"
+chmod 755 "${FIXTURE}/killed-root-phase"
+export SLACK_UPDATE_ROOT_PHASE="${FIXTURE}/killed-root-phase"
+run_with "${ANSWERS_OK}" upgrade
+export SLACK_UPDATE_ROOT_PHASE="${SLACK_UPDATE_ROOT_PHASE_BUILT}"
+assert_equal "root left in-progress: exit 2" 2 "${STATUS}"
+assert_contains "root left in-progress: flatpak-user skipped" "flatpak-user   skipped" "$(user_row)"
+assert_contains "root left in-progress: the reason" "did not complete the run" "$(user_row)"
+assert_contains "root left in-progress: the system step is interrupted" \
+	"flatpak-system interrupted" "$(summary)"
+assert_equal "root left in-progress: no update or list call for the user installation" "0 0" \
+	"$(fp_count update) $(fp_count list)"
+
 # --- the order of the run ---
 new_upgrade
 fp_on

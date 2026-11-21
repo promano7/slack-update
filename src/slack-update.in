@@ -2194,9 +2194,9 @@ upgrade_flatpak_user_journal() {
 # upgrade_flatpak_user DIR - phase 3, the update of the user's Flatpak
 # installation, as the root phase does it for the system one
 # (cycle_flatpak_step); the log of the update is DIR/flatpak-user.log. It runs
-# only when the root phase ended completed or completed-with-warnings, and
-# prints nothing when there is no Flatpak. Sets UPGRADE_FP_RESULT and
-# UPGRADE_FP_REASON.
+# only when the root phase ended completed or completed-with-warnings and the
+# system step was not cancelled (the user asked to stop), and prints nothing
+# when there is no Flatpak. Sets UPGRADE_FP_RESULT and UPGRADE_FP_REASON.
 #
 # upgrade_in_session's SIGINT handler does nothing, so during the step another
 # one records the signal in UPGRADE_FP_SIGNAL, and still does not end the
@@ -2214,6 +2214,10 @@ upgrade_flatpak_user() {
 		return 0
 		;;
 	esac
+	if [ "${RS_RESULT_FLATPAK_SYSTEM}" = cancelled ]; then
+		upgrade_flatpak_end skipped "flatpak-system was cancelled"
+		return 0
+	fi
 	UPGRADE_FP_SIGNAL=0
 	UPGRADE_FP_MARKER=${dir}/flatpak-user.signal
 	rm -f -- "${UPGRADE_FP_MARKER}"

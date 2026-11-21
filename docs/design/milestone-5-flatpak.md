@@ -224,7 +224,8 @@ It runs in phase 3, as the invoking user, before the breakage check, under
 `script`, with its log in `flatpak-user.log` of the user's state directory. It
 follows the same five steps with `--user`, and runs only when `run-state` says
 `completed` or `completed-with-warnings`. When the root phase did not record
-such an end, it is `skipped`.
+such an end, it is `skipped`. It is also `skipped`, with a reason naming the
+system step, when `flatpak-system` was `cancelled`: the user asked to stop.
 
 ### Results
 
@@ -236,11 +237,14 @@ such an end, it is `skipped`.
 | `unchanged` | exit 0, no commit changed, and not recognised as `declined` | none; the summary names the refs still pending |
 | `skipped` | a skip condition above | none |
 | `failed` | a non-zero exit that is not a recognised no, also when some refs changed before the failure | `completed-with-warnings` |
-| `cancelled` | stopped by a signal | the root step ends the run as `cancelled`, like any step; the user step is a warning |
+| `cancelled` | stopped by a signal, during the step or just before it | `completed-with-warnings` (exit 1), with `last_release_*` recorded; after a cancelled `flatpak-system`, `flatpak-user` is `skipped` |
 
-A failed Flatpak step does **not** go through `root_stop`: `root_step_end`
-stops the run on `failed`, so the step needs a path that records the result and
-adds to `RUN_WARNINGS` instead.
+A failed or cancelled Flatpak step does **not** go through `root_stop`:
+`root_step_end` stops the run on `failed` and `cancelled`, so the step needs a
+path that records the result and adds to `RUN_WARNINGS` instead. Every slackpkg
+step and the kernel check are over by then, so a signal here must not report
+them as a cancelled run, nor leave `last_release_*` unrecorded, which could
+raise a false `release-changed` question on the next run (R7).
 
 A ref that `remote-ls --updates` keeps listing and `flatpak update` does not
 change ends as `unchanged`, with no warning and no exit 1 on every run. The

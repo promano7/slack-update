@@ -1201,24 +1201,28 @@ root_step_kernel() {
 
 # root_flatpak_end RESULT REASON - record the result of flatpak-system in
 # RUN_RESULT and run-state, and print it unless it is "skipped", so that a run
-# without Flatpak prints what it did before. A failed Flatpak step does not
-# stop the run, as root_step_end would do: it adds a warning instead.
+# without Flatpak prints what it did before. A failed or cancelled Flatpak step
+# does not stop the run, as root_step_end would do: every slackpkg step is
+# already over, so it adds a warning instead.
 root_flatpak_end() {
 	RUN_RESULT[flatpak-system]=$1
 	RUN_REASON[flatpak-system]=$2
 	[ "$1" = skipped ] || printf 'flatpak-system: %s (%s)\n' "$1" "$2"
-	[ "$1" != failed ] || RUN_WARNINGS+=("the Flatpak system update failed: $2")
+	case "$1" in
+	failed) RUN_WARNINGS+=("the Flatpak system update failed: $2") ;;
+	cancelled) RUN_WARNINGS+=("the Flatpak system update was cancelled") ;;
+	esac
 	cycle_state_write "result_flatpak_system=$1" "reason_flatpak_system=$2" || true
 }
 
 # root_flatpak_cancelled EXIT WHERE - when a signal came, journal and end the
-# step flatpak-system as cancelled, which stops the run, and succeed. EXIT is
+# step flatpak-system as cancelled, which is a warning, and succeed. EXIT is
 # the exit code of flatpak update, or - before it ran. Uses the variables iso,
 # start and command of root_step_flatpak_system.
 root_flatpak_cancelled() {
 	root_signal_seen || return 1
 	root_flatpak_journal "$1" cancelled -
-	root_step_end flatpak-system cancelled "stopped by a signal $2"
+	root_flatpak_end cancelled "stopped by a signal $2"
 	return 0
 }
 
@@ -1240,7 +1244,9 @@ root_flatpak_journal() {
 # check did not pass or when there is no Flatpak. Else it queries the pending
 # refs, saves the list of active commits, runs "flatpak update --system"
 # attached to the terminal, saves the list again and judges. A list that
-# cannot be read is a failure: an empty list would read as a change.
+# cannot be read is a failure: an empty list would read as a change. It does
+# not use root_step_begin, which would stop the run on a signal that came just
+# before the step: here that signal cancels this step only.
 root_step_flatpak_system() {
 	local why="" log=${RUN_DIR}/flatpak-system.log iso start
 	local command="flatpak update --system"
@@ -1253,9 +1259,11 @@ root_step_flatpak_system() {
 		root_flatpak_end skipped "${why}"
 		return 0
 	fi
-	root_step_begin flatpak-system || return 0
 	root_now_iso iso
 	start=${SECONDS}
+	root_flatpak_cancelled - "before the step began" && return 0
+	root_state_save flatpak-system step=flatpak-system || return 0
+	printf '\n==> flatpak-system\n'
 	cycle_flatpak_step system "${log}" root_flatpak_cancelled root_flatpak_run \
 		root_flatpak_journal root_flatpak_end
 }
