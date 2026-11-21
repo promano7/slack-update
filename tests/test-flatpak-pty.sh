@@ -37,6 +37,12 @@ if ! command -v python3 >/dev/null 2>&1 || [ ! -x /usr/bin/script ]; then
 	finish
 	exit
 fi
+python3 -I "${tests_dir}/pty-drive.py" /dev/null 10 -- true
+if [ "$?" -eq 77 ]; then
+	printf '# SKIP: the real-terminal test needs a usable pseudo-terminal\n'
+	finish
+	exit
+fi
 
 unset TMUX
 
@@ -124,6 +130,30 @@ assert_equal "real terminal: the keys typed early reached neither question" \
 assert_equal "real terminal: the system step was declined" declined \
 	"$(sed -n 's/^result_flatpak_system=//p' "${RUN_STATE}")"
 assert_equal "real terminal: the user step was declined" declined \
+	"$(awk -F '\t' '{ print $6 }' "${USER_STATE}/flatpak-journal" | tail -n 1)"
+
+# --- a key held during the query: 1000 Enters queued before each step ---
+new_upgrade
+export SLACK_UPDATE_FLATPAK="${tests_dir}/fake-flatpak.sh"
+export FAKE_FLATPAK_DIR="${FIXTURE}/fp"
+mkdir -p "${FAKE_FLATPAK_DIR}"
+fp_question system
+fp_question user
+printf -v HELD '%1000s' ""
+HELD=${HELD// /${ENTER}}
+drive 60 \
+	"${QUESTION}" "y${ENTER}" \
+	"==> flatpak-system" "${HELD}" \
+	"to the system installation? [Y/n]: " "n${ENTER}" \
+	"==> flatpak-user" "${HELD}" \
+	"to the user installation? [Y/n]: " "n${ENTER}" \
+	"Press Enter to close." "${ENTER}"
+assert_equal "1000 Enters: the run ended by itself" 0 "${STATUS}"
+assert_equal "1000 Enters: none reached either question" \
+	"system=[n]"$'\n'"user=[n]" "$(cat "${FIXTURE}/answers-seen" 2>/dev/null)"
+assert_equal "1000 Enters: the system step was declined" declined \
+	"$(sed -n 's/^result_flatpak_system=//p' "${RUN_STATE}")"
+assert_equal "1000 Enters: the user step was declined" declined \
 	"$(awk -F '\t' '{ print $6 }' "${USER_STATE}/flatpak-journal" | tail -n 1)"
 
 # --- without Flatpak the same key stays queued, for the last question ---

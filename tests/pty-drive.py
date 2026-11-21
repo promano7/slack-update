@@ -4,7 +4,8 @@
 # types into it: "pty-drive.py TRANSCRIPT LIMIT [EXPECT SEND]... -- COMMAND...".
 # Each SEND is typed once the text EXPECT has appeared after the previous
 # match. Everything the terminal showed is written to TRANSCRIPT. Exits with
-# the code of COMMAND, or 124 when it is still running after LIMIT seconds.
+# the code of COMMAND, 124 when it is still running after LIMIT seconds, or 77
+# when this host has no usable pseudo-terminal.
 #
 # Copyright (C) 2026 promano7
 #
@@ -36,7 +37,11 @@ def main(argv):
     command = argv[split + 1:]
     steps = [(words[i].encode(), words[i + 1].encode()) for i in range(0, len(words), 2)]
 
-    pid, master = pty.fork()
+    try:
+        pid, master = pty.fork()
+    except OSError as error:
+        print(f"pty-drive: no usable pseudo-terminal: {error}", file=sys.stderr)
+        return 77
     if pid == 0:
         os.execvp(command[0], command)
 
@@ -65,8 +70,9 @@ def main(argv):
                 if found < 0:
                     break
                 position = found + len(steps[0][0])
-                os.write(master, steps[0][1])
-                steps.pop(0)
+                keys = steps.pop(0)[1]
+                while keys:
+                    keys = keys[os.write(master, keys):]
         elif status is None:
             done, code = os.waitpid(pid, os.WNOHANG)
             if done:
