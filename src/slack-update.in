@@ -696,11 +696,18 @@ update_status_unknown() {
 	ST_FAILURES=0
 	ST_FAILING_SINCE=""
 	ST_NOTIFIED=none
+	ST_FLATPAK=absent
+	ST_FLATPAK_REFS=0
+	ST_PARTIAL=""
+	ST_SLACKPKG_UPDATES=0
 }
 
 # update_status_read FILE - read the status file into ST_STATE, ST_REASON,
-# ST_DETAIL, ST_CHECKED, ST_SUCCEEDED, ST_FAILURES, ST_FAILING_SINCE and
-# ST_NOTIFIED. Returns 0 for a valid file. Otherwise the state is "unknown",
+# ST_DETAIL, ST_CHECKED, ST_SUCCEEDED, ST_FAILURES, ST_FAILING_SINCE,
+# ST_NOTIFIED, ST_FLATPAK, ST_FLATPAK_REFS, ST_PARTIAL and
+# ST_SLACKPKG_UPDATES. The four Flatpak keys may be missing (an older file):
+# they then read as absent, 0, empty, and 1 when the state is
+# updates-available, else 0. Returns 0 for a valid file. Otherwise the state is "unknown",
 # ST_UNKNOWN_WHY says why, a warning is printed (except for a missing file)
 # and the return value is 1. The file is parsed line by line, never sourced.
 update_status_read() {
@@ -715,7 +722,7 @@ update_status_read() {
 		return 1
 	fi
 
-	local damaged=0
+	local damaged=0 default_slackpkg=0
 	local cr=$'\r'
 	if [ ! -f "${file}" ] || [ ! -r "${file}" ]; then
 		damaged=1
@@ -765,7 +772,7 @@ update_status_read() {
 			case "${kv[reason]}" in
 			slackpkg-running | stale-lock | config-outdated | no-mirror | \
 				several-mirrors | mirror-unreachable | timeout | no-slackpkg | \
-				unrecognised) ;;
+				unrecognised | flatpak-failed | flatpak-timeout) ;;
 			*) damaged=1 ;;
 			esac
 			;;
@@ -785,6 +792,21 @@ update_status_read() {
 		none | updates-available | check-failed) ;;
 		*) damaged=1 ;;
 		esac
+		case "${kv[flatpak]:-absent}" in
+		absent | none | available | failed) ;;
+		*) damaged=1 ;;
+		esac
+		[[ "${kv[flatpak_refs]:-0}" =~ ${num} ]] || damaged=1
+		case "${kv[partial]:-}" in
+		"" | flatpak-failed | flatpak-timeout) ;;
+		*) damaged=1 ;;
+		esac
+		default_slackpkg=0
+		[ "${kv[state]}" != updates-available ] || default_slackpkg=1
+		case "${kv[slackpkg_updates]:-${default_slackpkg}}" in
+		0 | 1) ;;
+		*) damaged=1 ;;
+		esac
 	fi
 
 	if [ "${damaged}" -ne 0 ]; then
@@ -801,6 +823,10 @@ update_status_read() {
 	ST_FAILURES=${kv[failures]}
 	ST_FAILING_SINCE=${kv[failing_since]}
 	ST_NOTIFIED=${kv[notified]}
+	ST_FLATPAK=${kv[flatpak]:-absent}
+	ST_FLATPAK_REFS=${kv[flatpak_refs]:-0}
+	ST_PARTIAL=${kv[partial]:-}
+	ST_SLACKPKG_UPDATES=${kv[slackpkg_updates]:-${default_slackpkg}}
 	ST_UNKNOWN_WHY=""
 	return 0
 }
@@ -818,7 +844,40 @@ update_reason_text() {
 	timeout) printf 'slackpkg did not finish in time\n' ;;
 	no-slackpkg) printf 'slackpkg cannot be run\n' ;;
 	unrecognised) printf 'unrecognised output from slackpkg: %s\n' "$2" ;;
+	flatpak-failed) printf 'the Flatpak query failed\n' ;;
+	flatpak-timeout) printf 'Flatpak did not answer in time\n' ;;
 	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+# update_flatpak_plural COUNT - print "1 Flatpak update is" or "N Flatpak
+# updates are".
+update_flatpak_plural() {
+	if [ "$1" -eq 1 ]; then
+		printf '1 Flatpak update is\n'
+	else
+		printf '%s Flatpak updates are\n' "$1"
+	fi
+}
+
+# update_flatpak_status_line - print what Flatpak said, as a line of
+# `status`, when the other lines do not already say it.
+update_flatpak_status_line() {
+	case "${ST_FLATPAK}" in
+	available)
+		if [ "${ST_FLATPAK_REFS}" = 1 ]; then
+			printf 'Flatpak: 1 update pending\n'
+		else
+			printf 'Flatpak: %s updates pending\n' "${ST_FLATPAK_REFS}"
+		fi
+		;;
+	failed)
+		case "${ST_REASON}" in
+		flatpak-*) ;;
+		*) printf 'Flatpak: not counted; %s\n' \
+			"$(update_reason_text "${ST_PARTIAL:-flatpak-failed}" "")" ;;
+		esac
+		;;
 	esac
 }
 
@@ -867,11 +926,14 @@ status_main() {
 		;;
 	updates-available)
 		printf 'State: updates available\n'
-		if update_upgrade_pending; then
-			printf '  A run brought new ChangeLog entries, and their packages are not installed yet.\n'
-		else
-			printf '  There are new ChangeLog entries since the last `slackpkg update`.\n'
+		if [ "${ST_SLACKPKG_UPDATES}" = 1 ]; then
+			if update_upgrade_pending; then
+				printf '  A run brought new ChangeLog entries, and their packages are not installed yet.\n'
+			else
+				printf '  There are new ChangeLog entries since the last `slackpkg update`.\n'
+			fi
 		fi
+		update_flatpak_status_line
 		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
 		exit "${EXIT_UPDATES}"
 		;;
@@ -879,6 +941,7 @@ status_main() {
 		printf 'State: check failed\n'
 		printf '  The check did not get an answer: %s.\n' \
 			"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
+		update_flatpak_status_line
 		printf 'Last check: %s, failed\n' "$(update_date "${ST_CHECKED}")"
 		if [ -n "${ST_FAILING_SINCE}" ]; then
 			printf 'Failing since: %s (%s in a row)\n' \
@@ -912,7 +975,7 @@ update_config() {
 	UPD_SLEEP=${SLACK_UPDATE_SLEEP:-sleep}
 	UPD_LOCK_DIR=${SLACK_UPDATE_LOCK_DIR:-/var/lock}
 	UPD_TIMEOUT=${SLACK_UPDATE_TIMEOUT:-120}
-	UPD_WATCH_LOCK_WAIT=${SLACK_UPDATE_WATCH_LOCK_WAIT:-450}
+	UPD_WATCH_LOCK_WAIT=${SLACK_UPDATE_WATCH_LOCK_WAIT:-720}
 	# CY_STATE_DIR and CY_FLOCK: where the run lock and run-state are.
 	cycle_config
 }
@@ -1044,6 +1107,67 @@ update_pending_apply() {
 	CK_LINE="The ChangeLog is up to date, but the packages of its new entries are not installed."
 }
 
+# update_flatpak_check - ask Flatpak about both installations and set
+# CK_FLATPAK (absent, none, available or failed), CK_FLATPAK_REASON (empty,
+# flatpak-failed or flatpak-timeout) and CK_FLATPAK_REFS (the pending refs of
+# both installations, 0 when the answer failed). A timeout gives the reason
+# flatpak-timeout only when no query failed in another way.
+update_flatpak_check() {
+	local scope failed=0 timed_out=0
+	CK_FLATPAK=absent
+	CK_FLATPAK_REASON=""
+	CK_FLATPAK_REFS=0
+	cycle_flatpak_present || return 0
+	CK_FLATPAK=none
+	for scope in system user; do
+		cycle_flatpak_pending "${scope}"
+		case "${FP_ANSWER}" in
+		failed) failed=1 ;;
+		timeout) timed_out=1 ;;
+		available) CK_FLATPAK_REFS=$((CK_FLATPAK_REFS + FP_COUNT)) ;;
+		esac
+	done
+	if [ "${failed}" -eq 1 ] || [ "${timed_out}" -eq 1 ]; then
+		CK_FLATPAK=failed
+		CK_FLATPAK_REFS=0
+		CK_FLATPAK_REASON=flatpak-failed
+		[ "${failed}" -eq 1 ] || CK_FLATPAK_REASON=flatpak-timeout
+	elif [ "${CK_FLATPAK_REFS}" -gt 0 ]; then
+		CK_FLATPAK=available
+	fi
+	return 0
+}
+
+# update_combine - after update_flatpak_check: make one state for the machine
+# out of slackpkg's (CK_STATE, CK_REASON) and Flatpak's answer. It sets
+# CK_PARTIAL (the Flatpak failure that slackpkg's updates hide, or empty) and
+# CK_SLACKPKG_AVAILABLE (1 when slackpkg's side has updates). A slackpkg
+# failure always wins.
+update_combine() {
+	CK_PARTIAL=""
+	CK_SLACKPKG_AVAILABLE=0
+	case "${CK_STATE}" in
+	updates-available)
+		CK_SLACKPKG_AVAILABLE=1
+		[ "${CK_FLATPAK}" != failed ] || CK_PARTIAL=${CK_FLATPAK_REASON}
+		;;
+	no-new-updates)
+		case "${CK_FLATPAK}" in
+		available)
+			CK_STATE=updates-available
+			CK_LINE="Flatpak has ${CK_FLATPAK_REFS} pending updates."
+			;;
+		failed)
+			CK_STATE=check-failed
+			CK_REASON=${CK_FLATPAK_REASON}
+			CK_LINE="The Flatpak query did not get an answer."
+			;;
+		esac
+		;;
+	esac
+	return 0
+}
+
 # update_apply NOW - merge the classified check (CK_*) into the status
 # values (ST_*). ST_NOTIFIED is left alone.
 update_apply() {
@@ -1052,6 +1176,10 @@ update_apply() {
 	ST_REASON=${CK_REASON}
 	ST_DETAIL=${CK_DETAIL}
 	ST_CHECKED=${now}
+	ST_FLATPAK=${CK_FLATPAK}
+	ST_FLATPAK_REFS=${CK_FLATPAK_REFS}
+	ST_PARTIAL=${CK_PARTIAL}
+	ST_SLACKPKG_UPDATES=${CK_SLACKPKG_AVAILABLE}
 	if [ "${CK_STATE}" = "check-failed" ]; then
 		ST_FAILURES=$((ST_FAILURES + 1))
 		[ -n "${ST_FAILING_SINCE}" ] || ST_FAILING_SINCE=${now}
@@ -1076,10 +1204,21 @@ update_notify_rule() {
 	case "${ST_STATE}" in
 	updates-available)
 		if [ "${ST_NOTIFIED}" != updates-available ]; then
-			NOTE_SUMMARY="Slackware updates available"
-			NOTE_BODY="There are new ChangeLog entries since the last slackpkg update."
-			[ "${CK_PENDING}" -eq 0 ] ||
-				NOTE_BODY="The last update run did not install the new packages."
+			local flatpak_text
+			flatpak_text="$(update_flatpak_plural "${ST_FLATPAK_REFS}") pending."
+			if [ "${ST_SLACKPKG_UPDATES}" -eq 0 ]; then
+				NOTE_SUMMARY="Flatpak updates available"
+				NOTE_BODY=${flatpak_text}
+			else
+				NOTE_SUMMARY="Slackware updates available"
+				NOTE_BODY="There are new ChangeLog entries since the last slackpkg update."
+				[ "${CK_PENDING}" -eq 0 ] ||
+					NOTE_BODY="The last update run did not install the new packages."
+				if [ "${ST_FLATPAK}" = available ]; then
+					NOTE_SUMMARY="Slackware and Flatpak updates available"
+					NOTE_BODY="${NOTE_BODY%.}, and ${flatpak_text}"
+				fi
+			fi
 			ST_NOTIFIED=updates-available
 		fi
 		;;
@@ -1122,10 +1261,11 @@ update_notify_send() {
 # file TMP. Returns 1, with TMP removed, when the write fails.
 update_status_stage() {
 	local tmp=$1 content
-	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\n' \
+	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\nflatpak=%s\nflatpak_refs=%s\npartial=%s\nslackpkg_updates=%s\n' \
 		"${UPDATE_STATUS_FORMAT}" "${ST_STATE}" "${ST_REASON}" "${ST_DETAIL}" \
 		"${ST_CHECKED}" "${ST_SUCCEEDED}" "${ST_FAILURES}" \
-		"${ST_FAILING_SINCE}" "${ST_NOTIFIED}"
+		"${ST_FAILING_SINCE}" "${ST_NOTIFIED}" "${ST_FLATPAK}" \
+		"${ST_FLATPAK_REFS}" "${ST_PARTIAL}" "${ST_SLACKPKG_UPDATES}"
 	if ! { printf '%s' "${content}" >"${tmp}"; } 2>/dev/null; then
 		rm -f "${tmp}"
 		return 1
@@ -1209,6 +1349,10 @@ update_check_once() {
 	update_status_read "${dir}/status" || true
 	update_classify
 	update_pending_apply
+	# Flatpak does not need the run lock: a run can start while it answers.
+	exec 6>&-
+	update_flatpak_check
+	update_combine
 	now=$(update_now)
 	update_apply "${now}"
 	update_notify_rule "${now}"

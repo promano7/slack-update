@@ -157,11 +157,17 @@ always written:
 
 - `flatpak`: `absent`, `none`, `available` or `failed`;
 - `flatpak_refs`: the number of pending refs of both installations;
-- `partial`: empty, `flatpak-failed` or `flatpak-timeout`.
+- `partial`: empty, `flatpak-failed` or `flatpak-timeout`;
+- `slackpkg_updates`: `0` or `1`, whether slackpkg's side has updates (or an
+  `upgrade_pending`). Without it, "Flatpak only" and "both" cannot be told
+  apart, and `status` would claim ChangeLog entries that do not exist. Under
+  `updates-available`, `status` prints its ChangeLog line only when it is `1`.
 
 `flatpak-failed` and `flatpak-timeout` are added to the known reasons in both
 readers, `update_status_read` and `su_status_read`. A file without the new keys
-stays valid and reads as `flatpak=absent`, `flatpak_refs=0`, `partial=`.
+stays valid and reads as `flatpak=absent`, `flatpak_refs=0`, `partial=`, and
+`slackpkg_updates=1` when the state is `updates-available`, else `0`. Any other
+value of a new key makes the file damaged.
 
 ### What the user sees
 
