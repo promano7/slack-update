@@ -26,8 +26,10 @@ X11 and Wayland, and has its final icons (facts 98 to 108). Its real runs
 brought two fixes to the cycle (facts 109 to 111). The tray keeps its own make
 targets until its version is published.
 Milestone 5 (Flatpak) has D20 settled and its design in
-`docs/design/milestone-5-flatpak.md`; its code is not started. Milestones 6 to
-8 are not started; a few measurements for them were made early and are already
+`docs/design/milestone-5-flatpak.md`. Its code is done and tested in
+`make check` with a fake Flatpak (2026-11-21); the real runs, including `sudo
+make check-root`, are still pending, so its exit criteria are open. Milestones
+6 to 8 are not started; a few measurements for them were made early and are already
 ticked.
 
 ## How to read this file
@@ -444,12 +446,17 @@ Goal: update flatpak applications at the end of the cycle, and include flatpak
 in the update check.
 
 - [x] Settle D20 (2026-11-21; design in `docs/design/milestone-5-flatpak.md`)
-- [ ] Measure how flatpak reports pending updates without root, and add flatpak
-      to the update check when it is installed
-- [ ] Update the system installation
-- [ ] Update the invoking user's installation as that user, not as root
-- [ ] Add the step to the cycle, after the slackpkg steps
-- [ ] Record the result in the run journal and the summary
+- [x] Measure how flatpak reports pending updates without root, and add flatpak
+      to the update check when it is installed (2026-11-21; facts 112 and 113)
+- [x] Update the system installation (2026-11-21)
+- [x] Update the invoking user's installation as that user, not as root
+      (2026-11-21)
+- [x] Add the step to the cycle, after the slackpkg steps (2026-11-21)
+- [x] Record the result in the run journal and the summary (2026-11-21)
+
+These boxes mean the code is done and tested with a fake Flatpak in
+`make check`. Not yet done: `sudo make check-root` with the Flatpak assertion,
+and the real runs below.
 
 Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.

@@ -19,8 +19,11 @@ and `make check-root`, which runs a test copy of the root phase as root with
 the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real
 tmux, su and sudo, has done eleven real runs on the author's machine (facts 79
-to 88 and 98 in [docs/verified-facts.md](docs/verified-facts.md)). Flatpak,
-SlackBuilds.org and Cinnamon SlackBuilds updates are not covered yet. The tray
+to 88 and 98 in [docs/verified-facts.md](docs/verified-facts.md)). Flatpak
+updates are in the check and in the cycle, and are tested in `make check` with
+a fake Flatpak; no real run with Flatpak has been made yet, so they are not
+counted as tested on a configuration. SlackBuilds.org and Cinnamon SlackBuilds
+updates are not covered yet. The tray
 icon (`slack-update-tray`, see "Tray icon") is tested in `make check` and ran
 on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not part
 of `make install` yet.
@@ -79,6 +82,15 @@ installs anything.
 - `slack-update watch` runs the check now and then and sends a desktop
   notification. It is meant to be started at login (see "Autostart").
 
+When Flatpak is installed (`/usr/bin/flatpak`), the check counts its pending
+updates too, for the system installation and for your own (`--user`)
+installation. Applications, runtimes and extensions all count, including the
+`.Locale` and `.Debug` extensions that Flatpak hides unless it is asked for
+`--all`. A ref you hold back with `flatpak mask` does not count. The check asks
+Flatpak with `flatpak remote-ls --updates`, never from its cache, with a limit
+of 120 seconds for each installation. Without Flatpak, slack-update prints
+nothing about it.
+
 `check` and `watch` never run as root: they refuse and exit with 2. Run them as
 a normal user. They run `slackpkg` as `/usr/sbin/slackpkg`, so `/usr/sbin`
 need not be in your `PATH`.
@@ -88,9 +100,9 @@ need not be in your `PATH`.
 | State | Meaning |
 | --- | --- |
 | `unknown` | No valid result is stored: no check has run yet, or the file is missing, damaged or of a newer format. A check never ends in this state. |
-| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, and no run left the packages of earlier entries uninstalled. |
-| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet. |
-| `check-failed` | The check did not get a recognised answer from `slackpkg`. The reason is stored with it. |
+| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled, and Flatpak has no pending update (or is not installed). |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet, or Flatpak has a pending update. |
+| `check-failed` | The check did not get a recognised answer from `slackpkg`, or from Flatpak when slackpkg has nothing. The reason is stored with it. |
 
 "No new updates" does **not** mean that every package is up to date. It means
 that the ChangeLog has not changed since the last `slackpkg update`. If you ran
@@ -98,12 +110,34 @@ that the ChangeLog has not changed since the last `slackpkg update`. If you ran
 waiting, and the check says "no new updates". A check that could not finish is
 always `check-failed`, never "no new updates".
 
+There is one state for the whole machine, and it is decided in this order:
+
+| slackpkg | Flatpak | State |
+| --- | --- | --- |
+| failed | any | `check-failed`, with slackpkg's reason |
+| updates | any | `updates-available`; when Flatpak failed, `status` says that the Flatpak query failed |
+| nothing | updates | `updates-available` |
+| nothing | none, or not installed | `no-new-updates` |
+| nothing | failed | `check-failed`, with the reason `flatpak-failed` or `flatpak-timeout` |
+
+A failure of slackpkg always wins: the run could not get past it, so offering
+an update that fails every time would be wrong. A failed Flatpak query is never
+shown as green. `status` also prints a line such as `Flatpak: 3 updates
+pending`, and the notification says "Slackware updates available", "Flatpak
+updates available" or "Slackware and Flatpak updates available", according to
+where the updates are. A Flatpak update that appears while updates are already
+available sends no second notification.
+
 The reasons of a failed check are: `slackpkg-running` (another slackpkg is
 running), `stale-lock` (a slackpkg lock file names a process that is not
 running; the tool reports it and leaves the file), `config-outdated`,
 `no-mirror`, `several-mirrors`, `mirror-unreachable`, `timeout` (no answer
-after 120 seconds), `no-slackpkg` and `unrecognised` (the first line of the
-output is kept with it).
+after 120 seconds), `no-slackpkg`, `unrecognised` (the first line of the
+output is kept with it), `flatpak-failed` (Flatpak exited with an error, or
+printed a line that is not a ref) and `flatpak-timeout` (no answer after 120
+seconds). The last two are the reason of a failed check only when slackpkg had
+nothing; otherwise they are only noted as the Flatpak part of an available
+update.
 
 ### Exit status
 
@@ -171,7 +205,7 @@ directory as the files of `broken`.
 | `check.log` | One line per check: time, state, reason, slackpkg exit code, first output line, and the notification result (`sent`, `failed` or `-`). It is cut to its last 1000 lines when it passes 1100. |
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
-| `upgrade-exit`, `upgrade-broken-before`, `upgrade-broken-after` | Files of the last `upgrade` run, described under "Upgrade". |
+| `upgrade-exit`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
@@ -182,8 +216,9 @@ until the next check.
 `slack-update upgrade` runs the stock Slackware update cycle for you, in order,
 with checks before it and a summary after it: `slackpkg update`,
 `install-new`, `upgrade-all`, `clean-system`, then a check of the kernel and
-of the boot loader. slackpkg keeps its own dialogs: every package change is
-still confirmed by you, in slackpkg's own prompt.
+of the boot loader, then the Flatpak installations when Flatpak is installed.
+slackpkg and Flatpak keep their own dialogs: every package change is still
+confirmed by you, in their own prompts.
 
 ```sh
 slack-update upgrade [--sudo] [--no-clean-system]
@@ -220,8 +255,9 @@ A run has three parts.
    `/usr/libexec/slack-update/slack-update-root`. It clears its environment,
    sets its own `PATH`, takes the run lock, runs the pre-flight checks again
    (it trusts nothing the first part found), and then runs the steps.
-3. **As you again.** The breakage check after the upgrade, a `slack-update
-   check` so that `status` is current at once, and the summary.
+3. **As you again.** The update of your Flatpak installation, the breakage
+   check after the upgrade, a `slack-update check` so that `status` is current
+   at once, and the summary.
 
 The steps of the root phase, in order:
 
@@ -237,6 +273,10 @@ The steps of the root phase, in order:
 4. `clean-system`: `slackpkg clean-system`, only when the guard allows it (see
    "The `clean-system` guard"). `--no-clean-system` skips it.
 5. The kernel and boot loader check, also when an earlier step failed.
+6. `flatpak-system`: `flatpak update --system`, the last step of the root
+   phase. See "Flatpak" below.
+
+After the root phase, as you, comes `flatpak-user`: `flatpak update --user`.
 
 After the package steps the tool compares `/etc/slackpkg/blacklist` with the
 copy taken before the run, and reports every line that is gone.
@@ -257,10 +297,13 @@ keep a terminal while its output is recorded.
 | `slackpkg upgrade-all` | Step `upgrade-all`; a second time after exit 50. |
 | `slackpkg -dialog=off -batch=on -default_answer=n clean-system` | The guard of `clean-system`. It only lists the candidates and removes nothing. |
 | `slackpkg clean-system` | Step `clean-system`, only when the guard says every candidate is former stock. This is the one you answer. |
+| `flatpak update --system` | Step `flatpak-system`, only when Flatpak has pending updates for the system installation. Flatpak asks its own question (see "Flatpak"). |
 | `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). |
 
 The root phase also reads `df`, `uname -r` and `find` to check the free space,
-the running kernel and the `.new` files.
+the running kernel and the `.new` files, and asks Flatpak which refs are pending
+and which are installed. `flatpak update --user` does not run as root: it runs
+in the third part, as you.
 
 What the root phase writes itself: `/var/lib/slack-update/run.lock` and
 `run-state`, and the run directory under `/var/log/slack-update`. In the run
@@ -290,12 +333,56 @@ missing.
 | `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
 | Whether to take the Slackware key from the mirror (when slackpkg cannot reach www.slackware.com) | slackpkg | In `update`, only when root's keyring lacks the key | slackpkg does not import the key; see slackpkg's own message. |
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
+| `Proceed with these changes to the system installation? [Y/n]` (and `... to the user installation? [Y/n]`) | Flatpak | In `flatpak-system` and `flatpak-user`, when updates are pending | No (or end of input) leaves the updates pending; the step is "declined". **Enter means yes.** |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
 | `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
 
 A warning you confirmed in the first part is passed to the root phase and not
 asked again. Only `y` or `Y` means yes; anything else, or the end of the input,
 means no.
+
+### Flatpak
+
+Flatpak is updated after the slackpkg steps, and only when `/usr/bin/flatpak`
+exists. Without it, slack-update prints nothing about Flatpak: no step, no
+question and no line in the summary.
+
+- `flatpak-system` is the last step of the root phase and updates the system
+  installation as root.
+- `flatpak-user` runs next, as you, before the breakage check after the
+  upgrade, and updates your own installation.
+
+Neither step runs after a failed or cancelled slackpkg step, or when the check
+of the kernel failed; they are then `skipped`. `flatpak-user` also runs only
+when the root phase ended as completed or completed with warnings. Each step
+first asks Flatpak which refs are pending (masked refs are not counted). When
+none is, the result is `nothing` and no question is shown.
+
+Flatpak keeps its own question. The tool never uses `-y` or `--noninteractive`,
+so you see the list of changes and any new permissions an application would get
+(for example `New ... permissions: network`) before anything is installed. The
+question is `[Y/n]`: **Enter means yes**, unlike the questions of slack-update,
+none of which takes Enter as yes. Read the list before you press Enter. `n`, or
+the end of the input, declines.
+
+The results of a Flatpak step are `done` (at least one installed ref changed),
+`nothing`, `declined` (you answered no), `unchanged` (Flatpak exited with 0 but
+changed nothing, and the summary names the refs still pending), `skipped`,
+`failed` and `cancelled`. A failed Flatpak step does not turn the run into a
+failed one and does not hide the result of the kernel check: the run is
+"completed with warnings". A cancelled `flatpak-system` ends the run as
+cancelled, like any root step; a cancelled `flatpak-user` is a warning.
+
+The system step is in the journal of the run (`flatpak-system.log` in the run
+directory holds what Flatpak printed). The user step cannot write there, so its
+journal is `flatpak-journal` in your state directory, with the same fields and
+the name of the run directory added, and its log is `flatpak-user.log`; the
+journal keeps its last 200 lines.
+
+Only the default system installation and your own installation are updated.
+The installations of other users, and extra system installations declared in
+`/etc/flatpak/installations.d/`, are not; each user updates their own with a
+run of their own.
 
 ### Pre-flight checks
 
@@ -455,7 +542,7 @@ that runs as root. This is the same as typing `su` in your own terminal.
 | 64 | Wrong command line | Wrong command line |
 
 A run is **completed with warnings** when `clean-system` was skipped by its
-guard, `.new` files are left in `/etc`, a restart is needed for a new kernel,
+guard, a Flatpak step failed, `.new` files are left in `/etc`, a restart is needed for a new kernel,
 blacklist lines were lost, the journal could not be written, or the breakage
 check after the upgrade found a new problem or did not finish. It **failed**
 when a step failed or the kernel check failed. It was **cancelled** when you
@@ -477,12 +564,16 @@ The run completed with warnings: a restart is needed for the new kernel.
   kernel        ok (the new kernel is in grub.cfg, with its modules and initrd)
 ```
 
+With Flatpak installed, two more lines follow, `flatpak-system` and
+`flatpak-user`, and the names are aligned one column further.
+
 | Result of a step | Meaning |
 | --- | --- |
 | `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
 | `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
-| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. |
-| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The reason says which. |
+| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak: you answered no to its question. |
+| `unchanged` | Flatpak only: it exited with 0 and changed nothing. The refs still pending are named. |
+| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. A Flatpak step was not run: an earlier step failed, the kernel check failed, or there is no Flatpak. The reason says which. |
 | `failed` | Anything else; the reason gives the exit code or what was missing. |
 | `cancelled` | You cancelled, or a signal came. |
 | `interrupted` | The root phase stopped at this step without recording its end, for example because it was killed. |
@@ -509,6 +600,8 @@ journal.
 | `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
 | `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
 | `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, read by the command that started the session. |
+| `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
+| `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |
 | `~/.local/state/slack-update/upgrade-broken-before` and `-after` | you | The breakage check before and after the last run, tab-separated, as `broken --tsv` prints it. They are rewritten by each run. |
 
 `check` and `watch` try to take the run lock without waiting. While a run holds
@@ -530,7 +623,7 @@ other keys appear when they have a value:
 | `started`, `ended` | Seconds since 1970 (`date +%s`). |
 | `journal` | The path of the journal of the run. |
 | `reason` | Why the run ended as it did. |
-| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system` or `kernel`. |
+| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system`, `kernel` or `flatpak_system`. |
 | `restart_needed` | 1 when a restart is needed to use an installed kernel: a kernel changed in the run, or a kernel checked again after an earlier run is not the running one. |
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
@@ -557,6 +650,7 @@ The directory of a run holds, as far as the run got:
 | `blacklist`, `mirrors`, `slackpkg.conf` | Copies of the slackpkg configuration files taken before the run. |
 | `ChangeLog-first-line`, `changelog-new` | The first line of the local ChangeLog before `update`, and the new entries shown after it. |
 | `update.log`, `update.log.check`, `install-new.log`, `upgrade-all.log`, `upgrade-all-2.log`, `clean-system-list.log`, `clean-system.log` | What slackpkg printed in each call, as `script` recorded it. |
+| `flatpak-system.log` | What `flatpak update --system` printed, as `script` recorded it. |
 | `blacklist-lost` | The blacklist lines lost during the run. |
 
 When the directory of a run already exists, the next one is named
@@ -564,8 +658,12 @@ When the directory of a run already exists, the next one is named
 
 ### Limits
 
-- Only the stock cycle is covered. Flatpak, SlackBuilds.org and Cinnamon
+- The cycle covers stock packages and Flatpak. SlackBuilds.org and Cinnamon
   SlackBuilds are later milestones.
+- Flatpak: only the default system installation and the invoking user's
+  installation are updated, and nothing is installed or removed. The `flatpak`
+  program may itself be broken by the slackpkg upgrade of the same run; the
+  step then fails with a warning, and the breakage check names the cause.
 - `.new` files are not resolved, and the blacklist is not edited. These stay
   with slackpkg's prompts and with you.
 - The tool replaces nothing that slackpkg decides: a package that slackpkg
