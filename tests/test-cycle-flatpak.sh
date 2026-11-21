@@ -175,9 +175,19 @@ run_with $'y\n'
 assert_equal "no flatpak: skipped, completed" "skipped completed" "$(fp_result)"
 assert_equal "no flatpak: exit 0" 0 "${STATUS}"
 assert_contains "no flatpak: the reason is recorded" "not installed" "$(state_get reason_flatpak_system)"
-assert_equal "no flatpak: the step prints nothing" "" \
-	"$(printf '%s\n' "${OUT}" | grep -F 'flatpak-system:')"
+assert_equal "no flatpak: the output says nothing about Flatpak" "" \
+	"$(printf '%s\n%s\n' "${OUT}" "${ERR}" | grep -i flatpak)"
+assert_equal "no flatpak: the skip is in run-state" skipped "$(state_get result_flatpak_system)"
 assert_equal "no flatpak: no journal line" 0 "$(grep -c "${TAB}flatpak-system${TAB}" "$(run_dirs)/journal")"
+
+# --- no flatpak, a run that fails before the step ---
+new_run
+export SLACK_UPDATE_FLATPAK="${FIXTURE}/no-such-flatpak"
+program upgrade-all status 7
+run_with $'y\n'
+assert_equal "no flatpak, failed run: exit 2" 2 "${STATUS}"
+assert_equal "no flatpak, failed run: the output says nothing about Flatpak" "" \
+	"$(printf '%s\n%s\n' "${OUT}" "${ERR}" | grep -i flatpak)"
 
 # --- the real path under a separate root is never run ---
 new_run
@@ -345,6 +355,8 @@ program upgrade-all status 7
 run_with $'y\n'
 assert_equal "upgrade-all failed: flatpak-system skipped, run failed" "skipped failed" "$(fp_result)"
 assert_equal "upgrade-all failed: no Flatpak call" "" "$(fp_calls)"
+assert_equal "upgrade-all failed: the summary has the skipped row" 1 \
+	"$(printf '%s\n' "${OUT}" | grep -cE '^  flatpak-system +skipped')"
 assert_equal "upgrade-all failed: the end is that of a run without Flatpak" \
 	"upgrade-all failed 2" "$(state_get step) $(state_get state) ${STATUS}"
 

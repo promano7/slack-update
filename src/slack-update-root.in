@@ -1330,7 +1330,8 @@ root_run_end_state() {
 
 # root_run_summary - print the result of the run and of each step.
 root_run_summary() {
-	local step
+	local step width=14
+	cycle_flatpak_present || width=13
 	printf '\n'
 	case "${END_STATE}" in
 	completed) printf 'The run completed.\n' ;;
@@ -1338,11 +1339,15 @@ root_run_summary() {
 	failed) printf 'The run failed at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
 	cancelled) printf 'The run was cancelled at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
 	esac
+	# Without Flatpak the summary is the one of a run before this step existed.
 	for step in ${ROOT_STEPS}; do
+		if [ "${step}" = flatpak-system ] && [ "${width}" -eq 13 ]; then
+			continue
+		fi
 		if [ -n "${RUN_RESULT[${step}]+x}" ]; then
-			printf '  %-14s %s (%s)\n' "${step}" "${RUN_RESULT[${step}]}" "${RUN_REASON[${step}]}"
+			printf '  %-*s %s (%s)\n' "${width}" "${step}" "${RUN_RESULT[${step}]}" "${RUN_REASON[${step}]}"
 		else
-			printf '  %-14s not run\n' "${step}"
+			printf '  %-*s not run\n' "${width}" "${step}"
 		fi
 	done
 	printf 'Journal: %s\n' "${RUN_JOURNAL:-none}"
