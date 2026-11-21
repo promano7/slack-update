@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <!--
-    slack-update-running.svg - stand-in icon of the tray
+    slack-update-running.svg - tray icon: update in progress
 
     Copyright (C) 2026 promano7
 
@@ -18,5 +18,9 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-  <circle cx="8" cy="8" r="6" fill="#2d7fd3"/>
+  <circle cx="8" cy="8" r="8" fill="#4962ae"/>
+  <path d="M3.92 8.36 A4.1 4.1 0 0 1 10.35 4.64" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M11.44 3.08 L12.32 6.02 L9.26 6.2 Z" fill="#ffffff" stroke="#ffffff" stroke-width="0.5" stroke-linejoin="round"/>
+  <path d="M12.08 7.64 A4.1 4.1 0 0 1 5.65 11.36" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4.56 12.92 L3.68 9.98 L6.74 9.8 Z" fill="#ffffff" stroke="#ffffff" stroke-width="0.5" stroke-linejoin="round"/>
 </svg>

@@ -159,7 +159,7 @@ make clean
 | `src/cycle-common.sh` | Code shared by the two programs: the gate, the pre-flight checks, the run lock and the run state. It is not run on its own; `make` inserts it into both. |
 | `src/slack-update-terminal.in` | The wrapper that the terminal runs for the tray. `make tray` writes `build/slack-update-terminal`. |
 | `src/tray/` | The C source of the tray. |
-| `data/` | Installed data files: `slack-update-watch.desktop` and `slack-update-tray.desktop`, the autostart entries, and `icons/`, the tray icons (stand-ins for now). |
+| `data/` | Installed data files: `slack-update-watch.desktop` and `slack-update-tray.desktop`, the autostart entries, and `icons/`, the tray icons. |
 | `tests/tray/` | The C tests of the tray, and the fake tray host. |
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |

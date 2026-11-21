@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <!--
-    slack-update-failed.svg - stand-in icon of the tray
+    slack-update-failed.svg - tray icon: check failed
 
     Copyright (C) 2026 promano7
 
@@ -18,5 +18,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-  <rect x="2" y="2" width="12" height="12" fill="#cc2b2b"/>
+  <circle cx="8" cy="8" r="8" fill="#d5122a"/>
+  <path d="M5 5 L11 11" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M11 5 L5 11" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

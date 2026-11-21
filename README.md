@@ -23,7 +23,7 @@ to 88 and 98 in [docs/verified-facts.md](docs/verified-facts.md)). Flatpak,
 SlackBuilds.org and Cinnamon SlackBuilds updates are not covered yet. The tray
 icon (`slack-update-tray`, see "Tray icon") is tested in `make check` and ran
 on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not part
-of `make install` yet, and its icons are stand-ins.
+of `make install` yet.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
 
@@ -662,12 +662,13 @@ See [BUILD.md](BUILD.md) for what it needs. The tray is tested in
 `make check`, on a private session bus with a fake tray host. On the author's
 machine it ran on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland:
 it started at login, showed its states (the one for available updates only on
-Cinnamon under X11, before the icons loaded), and "Check now", "Show status" and
+Cinnamon under X11), and "Check now", "Show status" and
 "Update" worked from its menu on both the left and the right click (facts 98
 to 104 in [docs/verified-facts.md](docs/verified-facts.md)). It used about
 7.5 MB of memory, the same after an hour (fact 106). Under Wayland, Cinnamon
 shows the menu from Muffin 6.8.0 on: older versions show the icon but no menu
-(fact 92). The icons are stand-ins, and the final icon set is not made yet.
+(fact 92). The final icons have so far been seen on Cinnamon under X11, all
+but the one of a running update (fact 107).
 
 ### The icon and the menu
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <!--
-    slack-update-unknown.svg - stand-in icon of the tray
+    slack-update-unknown.svg - tray icon: no check result yet
 
     Copyright (C) 2026 promano7
 
@@ -18,5 +18,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-  <path d="M8 1 L15 8 L8 15 L1 8 Z" fill="#808080"/>
+  <circle cx="8" cy="8" r="8" fill="#767b81"/>
+  <path d="M5.6 6 A2.45 2.45 0 1 1 9.5 8 C8.5 8.6 8 9 8 9.9" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="8" cy="12.6" r="1.25" fill="#ffffff"/>
 </svg>

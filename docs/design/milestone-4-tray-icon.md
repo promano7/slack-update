@@ -425,8 +425,21 @@ Also measured and recorded: the resident memory of the tray after an hour
 ## Icon set
 
 Five SVG icons, named as in the table of states, installed in the `hicolor`
-theme under `status`, so every icon theme falls back to them. Their look is
-decided in the task "Add the icon set"; until then the tray uses stand-ins.
+theme under `status`, so every icon theme falls back to them. Each is a colored
+disc with one thick symbol, drawn as vectors on a 16-unit grid so that it reads
+at 16 pixels:
+
+| Displayed state | Disc | Symbol |
+| --- | --- | --- |
+| Run in progress | blue `#4962ae` | two arrows in a circle, white |
+| Updates available | amber `#ffc107` | down arrow, dark |
+| Check failed | red `#d5122a` | cross, white |
+| No new updates | green `#0cb322` | check mark, dark |
+| Unknown | gray `#767b81` | question mark, white |
+
+The symbol tells the states apart without the color. It is dark on the two
+brightest discs, where white has too little contrast. The icons do not use the
+Slackware logo (decision log, 2026-11-21).
 
 ## Documentation
 
@@ -447,5 +460,4 @@ decided in the task "Add the icon set"; until then the tray uses stand-ins.
   harness (a plain `main` with checks is enough).
 - The exact wording of the status lines, menu labels and log lines.
 - How `GFileMonitor` is set up for a state directory that does not exist yet.
-- The stand-in icons.
 - How the fake tray host and its fixtures are laid out under `tests/tray/`.

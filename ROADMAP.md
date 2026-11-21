@@ -22,9 +22,9 @@ cancelled run, a failed step, the program replaced during a run, the
 run 10. Milestone 4 (the tray icon; design in
 `docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) is tested in
 `make check`, and the finished tray ran on Cinnamon, KDE Plasma and Xfce, each
-under X11 and Wayland, on 2026-11-20 (facts 98 to 106). Left: the icon set
-(the icons are stand-ins), and the "updates available" icon on the six, which
-waits for the next published updates.
+under X11 and Wayland, on 2026-11-20 (facts 98 to 106). The final icons are in
+(2026-11-21); four of the five were seen on Cinnamon under X11 (fact 107). Left:
+the final icons in each state on the six configurations.
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -413,8 +413,8 @@ Design: `docs/design/milestone-4-tray-icon.md` (D11 and D17).
 - [x] Exit when no tray host appears, and register again when the host comes
       back (2026-11-18, `b9ef1e8`, `2316c57`)
 - [x] Add the XDG autostart entry (2026-11-18, `b497ef5`)
-- [ ] Add the icon set (the five SVGs in `data/icons/` are stand-ins; the
-      author decides the look)
+- [x] Add the icon set (2026-11-21, the commit "Add the final tray icons"; a
+      colored disc with one symbol per state, the look chosen by the author)
 - [x] Document the tray in `README.md` and its build in `BUILD.md` (2026-11-18;
       the commit "Document the tray icon")
 
@@ -429,10 +429,9 @@ Met on 2026-11-20 with the stand-in icons, except one state (facts 98 to
 with the network off showed the failed state, a missing status file the
 unknown state, and "Update" started a run in the desktop's terminal, with the
 running state during it and "no new updates" after it. Real run 11 upgraded 30
-packages from the tray on Cinnamon under X11. Left: the available state was
-seen only on Cinnamon under X11, in the menu, before the icons loaded (fact
-98); no update has been published since run 11, so it is checked on the six
-with the icon set, when the next updates come. Every configuration tested had
+packages from the tray on Cinnamon under X11. Left: the final icons in each
+state on the six; so far four of the five were seen on Cinnamon under X11
+(fact 107). Every configuration tested had
 a host, so none is recorded as "no tray"; the exit without a host is tested in
 `make check`. The resident memory after an hour was 7696 KB (fact 106).
 
@@ -609,3 +608,4 @@ settled decision moves to the decision log.
 | 2026-11-14 | D15 amended by the author: when the terminal is detached from the run and the run goes on, `upgrade` exits 4, not 0, so that a caller (the tray of Milestone 4, a script) can tell it from a completed run. |
 | 2026-11-18 | D11: `watch` stays the timer and the notifier; the tray only reads `status` and `run-state`, and "Check now" runs `slack-update check`. The tray implements StatusNotifierItem itself with GDBus and exports its menu with libdbusmenu-glib; no GTK, no libappindicator, no X11 tray fallback. It waits 120 seconds for a watcher with a registered host and otherwise logs it and exits, so a desktop without a tray keeps `watch`. One tray per user, by a well-known bus name. Its autostart entry is system-wide, next to the one of `watch`. Sources in `src/tray/`; the tray has make targets of its own, outside `all` and `install`, until its version is published. On Cinnamon the XApp status applet must be on the panel; it is not made a dependency. Details in `docs/design/milestone-4-tray-icon.md`. |
 | 2026-11-18 | D17: "Update" opens the terminal configured in the current desktop (Cinnamon: GSettings `org.cinnamon.desktop.default-applications.terminal`; KDE: `TerminalApplication` in `kdeglobals`; Xfce: `TerminalEmulator` in `helpers.rc`), falling back to `xterm -e` when it is unknown or cannot be started. The terminal runs a wrapper that keeps the window open until Enter. Root is obtained with `su` inside the terminal, as in Milestone 3; `pkexec` is not used. The tray learns that a run ended from `run-state` and `status`, not from the terminal. |
+| 2026-11-21 | The final tray icons are a colored disc with one symbol per state (check mark, down arrow, two arrows in a circle, cross, question mark), drawn as vectors for this project and licensed under the GPL. The author first proposed the Slackware "S" on the same discs and chose these instead: the logo is a trademark of Slackware Linux, Inc., this project cannot license it under the GPL, and no public permission for such a use was found. Cinnamon SlackBuilds ships the logo with no license or permission recorded in its repository. |
