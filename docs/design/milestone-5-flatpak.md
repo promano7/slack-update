@@ -80,6 +80,13 @@ only would have shown "no new updates" there.
 At Flatpak's `[Y/n]` question Enter accepts (fact 113), so a user who presses
 Enter accepts the update.
 
+A step is silent during its query, for up to 120 seconds, and a key typed then
+would stay queued and answer the question. So each step discards pending
+terminal input immediately before it starts `script` (`cycle_flush_input`, only
+when standard input is a terminal). A key typed between Flatpak's start and its
+question can still answer it: that cannot be closed while Flatpak keeps its own
+question (R6).
+
 ## What was measured (2026-11-21, Flatpak 1.16.0)
 
 All without root, and without changing an installation.

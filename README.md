@@ -363,7 +363,10 @@ so you see the list of changes and any new permissions an application would get
 (for example `New ... permissions: network`) before anything is installed. The
 question is `[Y/n]`: **Enter means yes**, unlike the questions of slack-update,
 none of which takes Enter as yes. Read the list before you press Enter. `n`, or
-the end of the input, declines.
+the end of the input, declines. Keys typed while the step is still querying are
+discarded before Flatpak starts, but a key typed in the moment between Flatpak's
+start and its question can still answer it, so do not type during this step
+until the question is on the screen.
 
 The results of a Flatpak step are `done` (at least one installed ref changed),
 `nothing`, `declined` (you answered no), `unchanged` (Flatpak exited with 0 but

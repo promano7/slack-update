@@ -195,4 +195,8 @@ judge "system scope" declined 1 "${AFTER_SAME}" \
 assert_equal "judge: missing log" failed \
 	"$(cycle_flatpak_judge user 1 "${work}/none" "${BEFORE}" "${AFTER_SAME}")"
 
+# Input that is not a terminal is never discarded: it may be a script's answers.
+assert_equal "flush: input that is no terminal stays" kept \
+	"$(printf 'kept\n' | { cycle_flush_input; cat; })"
+
 finish

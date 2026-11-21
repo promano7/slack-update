@@ -1079,6 +1079,19 @@ cycle_flatpak_judge() {
 	printf 'failed\n'
 }
 
+# cycle_flush_input - discard what was typed and not read yet, when standard
+# input is a terminal. A Flatpak step is silent during its query, and at
+# Flatpak's question Enter means yes, so a key typed then must not answer it.
+# The passes are bounded so that a held key cannot keep the run here.
+cycle_flush_input() {
+	local pass
+	[ -t 0 ] || return 0
+	for ((pass = 0; pass < 100; pass++)); do
+		IFS= read -r -s -n 64 -t 0.05 _ || break
+	done
+	return 0
+}
+
 # cycle_flatpak_step SCOPE LOG CANCELLED RUN JOURNAL END - the update of one
 # Flatpak installation, the same in the root phase and in the user's phase:
 # query the pending refs, save the list of active commits, run the update,
@@ -1119,6 +1132,7 @@ cycle_flatpak_step() {
 		return 0
 	fi
 	printf '%s ref(s) to update in the Flatpak %s installation.\n' "${FP_COUNT}" "${scope}"
+	cycle_flush_input
 	"${run}"
 	"${cancelled}" "${SP_EXIT}" "during flatpak update" && return 0
 	after=$(cycle_flatpak_commits "${scope}")
