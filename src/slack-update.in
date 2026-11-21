@@ -1039,8 +1039,12 @@ update_classify() {
 
 	# Standard output and error together, in the C locale: the messages are
 	# matched as English text. Descriptor 9 is the check lock; slackpkg must
-	# not inherit it.
-	out=$(LC_ALL=C timeout -k 10 "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates 2>&1 9>&-)
+	# not inherit it. Standard input is not the terminal: timeout runs in a
+	# process group of its own, and wget, seeing a terminal whose foreground
+	# group is another one, would leave a wget-log in the current directory
+	# (fact 116).
+	out=$(LC_ALL=C timeout -k 10 "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates \
+		</dev/null 2>&1 9>&-)
 	code=$?
 	if [ "${code}" -eq 124 ] || [ "${code}" -eq 137 ]; then
 		CK_REASON=timeout

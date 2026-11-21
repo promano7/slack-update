@@ -512,4 +512,18 @@ run_update check
 assert_equal "pending upgrade: a failed check stays failed" check-failed \
 	"$(status_get state)"
 
+# Under timeout, wget sees a terminal whose foreground group is not its own
+# and writes a wget-log in the current directory (fact 116). So slackpkg gets
+# no terminal on standard input, whatever the caller has there.
+update_fixture_new
+slackpkg_no_updates
+printf 'readlink /proc/self/fd/0 >"%s/stdin-seen"\n' "${FIXTURE}" \
+	>"${FAKE_SLACKPKG_DIR}/check-updates.run"
+: >"${FIXTURE}/caller-stdin"
+run_update check <"${FIXTURE}/caller-stdin"
+assert_equal "slackpkg runs with standard input from /dev/null" /dev/null \
+	"$(cat "${FIXTURE}/stdin-seen")"
+assert_equal "the check still reads the answer of slackpkg" no-new-updates \
+	"$(status_get state)"
+
 finish
