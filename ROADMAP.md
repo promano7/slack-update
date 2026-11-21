@@ -25,8 +25,10 @@ run 10. Milestone 4 (the tray icon; design in
 X11 and Wayland, and has its final icons (facts 98 to 108). Its real runs
 brought two fixes to the cycle (facts 109 to 111). The tray keeps its own make
 targets until its version is published.
-Milestones 5 to 8 are not started; a few measurements for them were made early
-and are already ticked.
+Milestone 5 (Flatpak) has D20 settled and its design in
+`docs/design/milestone-5-flatpak.md`; its code is not started. Milestones 6 to
+8 are not started; a few measurements for them were made early and are already
+ticked.
 
 ## How to read this file
 
@@ -441,11 +443,11 @@ in `make check`. The resident memory after an hour was 7696 KB (fact 106).
 Goal: update flatpak applications at the end of the cycle, and include flatpak
 in the update check.
 
-- [ ] Settle D20
+- [x] Settle D20 (2026-11-21; design in `docs/design/milestone-5-flatpak.md`)
 - [ ] Measure how flatpak reports pending updates without root, and add flatpak
       to the update check when it is installed
 - [ ] Update the system installation
-- [ ] Update each user installation as that user, not as root
+- [ ] Update the invoking user's installation as that user, not as root
 - [ ] Add the step to the cycle, after the slackpkg steps
 - [ ] Record the result in the run journal and the summary
 
@@ -552,7 +554,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D20 | M5 | Flatpak system updates as root or through polkit; whether runtime updates count |
 | D21 | M6 | Data source for SBo updates without root, or SBo checked only inside the cycle |
 | D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files |
 | D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot |
@@ -611,3 +612,4 @@ settled decision moves to the decision log.
 | 2026-11-18 | D17: "Update" opens the terminal configured in the current desktop (Cinnamon: GSettings `org.cinnamon.desktop.default-applications.terminal`; KDE: `TerminalApplication` in `kdeglobals`; Xfce: `TerminalEmulator` in `helpers.rc`), falling back to `xterm -e` when it is unknown or cannot be started. The terminal runs a wrapper that keeps the window open until Enter. Root is obtained with `su` inside the terminal, as in Milestone 3; `pkexec` is not used. The tray learns that a run ended from `run-state` and `status`, not from the terminal. |
 | 2026-11-21 | The final tray icons are a colored disc with one symbol per state (check mark, down arrow, two arrows in a circle, cross, question mark), drawn as vectors for this project and licensed under the GPL. The author first proposed the Slackware "S" on the same discs and chose these instead: the logo is a trademark of Slackware Linux, Inc., this project cannot license it under the GPL, and no public permission for such a use was found. Cinnamon SlackBuilds ships the logo with no license or permission recorded in its repository. |
 | 2026-11-21 | After real run 12 (fact 109): the ChangeLog pager leaves only with `q`, and "Continue with the upgrade?" has no default and asks again until the answer is y or n. `run-state` gets `upgrade_pending`, set when a run brings new ChangeLog entries and cleared when `upgrade-all` ends as done or with nothing to do; while it is set, a check that finds nothing new reports `updates-available`, because `slackpkg check-updates` compares only the ChangeLog. |
+| 2026-11-21 | D20: the Flatpak system installation is updated as root, as the last step of the root phase, and not through polkit: a session that is not active and local would need the root password again, and a run in a detached tmux session could wait for it. Applications, runtimes and extensions all count as updates. Flatpak keeps its own confirmation, so new permissions are never accepted unseen. Details in `docs/design/milestone-5-flatpak.md`. |
