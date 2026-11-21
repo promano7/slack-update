@@ -206,7 +206,8 @@ int su_status_read(const char *path, struct su_status *out)
 	} else if (strcmp(state, "check-failed") == 0) {
 		static const char *const reasons[] = { "slackpkg-running", "stale-lock",
 			"config-outdated", "no-mirror", "several-mirrors", "mirror-unreachable",
-			"timeout", "no-slackpkg", "unrecognised", NULL };
+			"timeout", "no-slackpkg", "unrecognised", "flatpak-failed", "flatpak-timeout",
+			NULL };
 		int found = 0;
 
 		for (i = 0; reasons[i] != NULL; i++)

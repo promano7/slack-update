@@ -84,6 +84,21 @@ static void status(const char *state, const char *reason, const char *checked,
 	putstr("status", buf);
 }
 
+/* A status file as Task 2 writes it, with the Flatpak keys and slackpkg_updates. */
+static void with_flatpak(const char *state, const char *reason, const char *failures,
+	const char *since, const char *notified, const char *flatpak, const char *refs,
+	const char *partial)
+{
+	char buf[1024];
+
+	snprintf(buf, sizeof(buf),
+		"format=1\nstate=%s\nreason=%s\ndetail=text\nchecked=1762950002\n"
+		"succeeded=1762950000\nfailures=%s\nfailing_since=%s\nnotified=%s\n"
+		"flatpak=%s\nflatpak_refs=%s\npartial=%s\nslackpkg_updates=1\n",
+		state, reason, failures, since, notified, flatpak, refs, partial);
+	putstr("status", buf);
+}
+
 static int unknown(const char *text)
 {
 	struct su_status st;
@@ -171,6 +186,25 @@ static void test_status(void)
 	unknown("check-failed with reason=bogus is unknown");
 	status("check-failed", "", "1", "0", "", "none", "1");
 	unknown("check-failed without a reason is unknown");
+
+	with_flatpak("check-failed", "flatpak-failed", "1", "1762951200", "check-failed",
+		"failed", "", "flatpak-failed");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_FAILED &&
+		st.failing_since == 1762951200, "check-failed with flatpak-failed is valid");
+	with_flatpak("check-failed", "flatpak-timeout", "1", "1762951200", "check-failed",
+		"timeout", "", "flatpak-timeout");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_FAILED &&
+		st.failing_since == 1762951200, "check-failed with flatpak-timeout is valid");
+	with_flatpak("updates-available", "", "0", "", "none", "available", "3",
+		"flatpak-failed");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_AVAILABLE &&
+		st.failing_since == 0, "updates-available with the Flatpak keys is valid");
+	with_flatpak("no-new-updates", "", "0", "", "none", "none", "0", "");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_NONE &&
+		st.checked == 1762950002, "no-new-updates with the Flatpak keys is valid");
+	with_flatpak("check-failed", "flatpak-other", "1", "1762951200", "check-failed",
+		"failed", "", "flatpak-other");
+	unknown("check-failed with reason=flatpak-other is unknown");
 }
 
 static void test_run(void)
