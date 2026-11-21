@@ -27,10 +27,10 @@ brought two fixes to the cycle (facts 109 to 111). The tray keeps its own make
 targets until its version is published.
 Milestone 5 (Flatpak) has D20 settled and its design in
 `docs/design/milestone-5-flatpak.md`. Its code is done and tested in
-`make check` with a fake Flatpak (2026-11-21); the real runs, including `sudo
-make check-root`, are still pending, so its exit criteria are open. Milestones
-6 to 8 are not started; a few measurements for them were made early and are already
-ticked.
+`make check` with a fake Flatpak (2026-11-21), and `sudo make check-root`
+passed (fact 114). The real runs are still pending, so its exit criteria are
+open. Milestones 6 to 8 are not started; a few measurements for them were made
+early and are already ticked.
 
 ## How to read this file
 
@@ -455,8 +455,8 @@ in the update check.
 - [x] Record the result in the run journal and the summary (2026-11-21)
 
 These boxes mean the code is done and tested with a fake Flatpak in
-`make check`. Not yet done: `sudo make check-root` with the Flatpak assertion,
-and the real runs below.
+`make check`, and that `sudo make check-root` passed with the Flatpak assertion
+(fact 114). Not yet done: the real runs below.
 
 Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.
