@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-21):** Milestones 0 to 3 are closed. Milestone 1 closed
+**Status (2026-11-21):** Milestones 0 to 4 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -20,12 +20,11 @@ terminal attached again, a plain console with `--sudo`, a killed run, a
 cancelled run, a failed step, the program replaced during a run, the
 `clean-system` guard, and a kernel upgrade with slackpkg's `.new` prompt in
 run 10. Milestone 4 (the tray icon; design in
-`docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) is tested in
-`make check`, and the finished tray ran on Cinnamon, KDE Plasma and Xfce, each
-under X11 and Wayland, on 2026-11-20 (facts 98 to 106). The final icons are in
-(2026-11-21); four of the five were seen on the six configurations (facts 107
-and 108), the running one on KDE Plasma under Wayland (fact 109). Real run 13
-installed the pending packages with the fixes of fact 109 (fact 110).
+`docs/design/milestone-4-tray-icon.md`, D11 and D17 settled) closed on
+2026-11-21: the finished tray ran on Cinnamon, KDE Plasma and Xfce, each under
+X11 and Wayland, and has its final icons (facts 98 to 108). Its real runs
+brought two fixes to the cycle (facts 109 to 111). The tray keeps its own make
+targets until its version is published.
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -425,16 +424,17 @@ least once, and "Update" started the cycle in the configured terminal; a
 configuration with no StatusNotifier host passes when the tray exits after its
 wait with a log line, and is recorded as "no tray".
 
-Met on 2026-11-20 with the stand-in icons, except one state (facts 98 to
-104). On each of the six, the autostart entry started the tray; "Check now"
-with the network off showed the failed state, a missing status file the
-unknown state, and "Update" started a run in the desktop's terminal, with the
-running state during it and "no new updates" after it. Real run 11 upgraded 30
-packages from the tray on Cinnamon under X11. The final icons were
-seen on the six in four of the five states (facts 107 and 108), and the
-running one on KDE Plasma under Wayland (fact 109). Every configuration tested had
-a host, so none is recorded as "no tray"; the exit without a host is tested in
-`make check`. The resident memory after an hour was 7696 KB (fact 106).
+All met on 2026-11-21. On each of the six, the autostart entry started the
+tray; "Check now" with the network off showed the failed state, a missing
+status file the unknown state, and "Update" started a run in the desktop's
+terminal, with the running state during it and "no new updates" after it
+(facts 98 to 104, with the stand-in icons). Of the final icons, the available,
+no-updates, failed and unknown ones were seen on all six (facts 107 and 108),
+and the running one on KDE Plasma under Wayland (fact 109). Real runs 11 and 13
+upgraded packages from the tray (facts 98 and 110). Every configuration tested
+had a host, so none is recorded as "no tray"; the exit without a host is tested
+in `make check`. The resident memory after an hour was 7696 KB (fact 106).
+`sudo make check-root` passed with the fixes of fact 109 (fact 111).
 
 ## Milestone 5 - Flatpak updates
 
@@ -533,12 +533,12 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-20) |
-| -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-20) |
-| -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-20) |
-| -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-20) |
-| -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-20) |
-| -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-20) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for Milestone 4. Planned rows, not started: Slackware 16.0;

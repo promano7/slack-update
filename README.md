@@ -7,7 +7,7 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project is at its fourth milestone. The installed command can run the
+The project has closed its fourth milestone. The installed command can run the
 stock Slackware update cycle in a terminal with checks, guards and a summary
 (`slack-update upgrade` and `attach`, below), report third-party packages
 that an upgrade has broken (`slack-update broken`) and tell when new
