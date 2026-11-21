@@ -77,6 +77,8 @@ only would have shown "no new updates" there.
 
 **Flatpak asks.** `-y` and `--noninteractive` are not used. The manual says
 `-y` answers yes to all questions, which would accept new permissions unseen.
+At Flatpak's `[Y/n]` question Enter accepts (fact 113), so a user who presses
+Enter accepts the update.
 
 ## What was measured (2026-11-21, Flatpak 1.16.0)
 
@@ -97,8 +99,8 @@ All without root, and without changing an installation.
 | `flatpak mask --system`, `flatpak pin --system` | | exit 0, nothing masked or pinned |
 
 So the exit code separates a failed query from an answered one, `--cached`
-must not be used, and `--all` is needed to see every installed ref. These go
-into `docs/verified-facts.md` with the first task.
+must not be used, and `--all` is needed to see every installed ref. These are
+fact 112 of `docs/verified-facts.md`.
 
 ## The update check
 
@@ -123,9 +125,10 @@ The two answers combine into one value for Flatpak: `failed` if either failed,
 else `available` if either has updates, else `none`. It is `absent` when the
 program is not there.
 
-A ref the user holds back with `flatpak mask` does not count. If the first task
-shows that `remote-ls --updates` still lists masked refs, the query removes the
-ones that match `flatpak mask --system` or `--user`.
+A ref the user holds back with `flatpak mask` does not count. `remote-ls
+--updates` lists masked refs (fact 113), so the query always removes the ones
+that match `flatpak mask --system` or `--user`; a failed `flatpak mask` makes
+the answer `failed`.
 
 ### One state for the machine
 
@@ -216,7 +219,7 @@ such an end, it is `skipped`.
 | --- | --- | --- |
 | `done` | exit 0 and at least one active commit changed | none |
 | `nothing` | no pending ref | none |
-| `declined` | the user answered no, as recognised by the first task's measurement, and no commit changed | none; the updates stay pending |
+| `declined` | a non-zero exit with no commit changed, where the log holds `Proceed with these changes to the SCOPE installation?` and the text after the last such question holds neither `Updating` nor `error` (any case) | none; the updates stay pending |
 | `unchanged` | exit 0, no commit changed, and not recognised as `declined` | none; the summary names the refs still pending |
 | `skipped` | a skip condition above | none |
 | `failed` | a non-zero exit that is not a recognised no, also when some refs changed before the failure | `completed-with-warnings` |
@@ -276,21 +279,15 @@ the root phase never takes a path a normal user can write.
 
 ## Measured before the code
 
-The first task measures these, with a private installation
-(`FLATPAK_USER_DIR` and a local fixture repository), and records them as facts:
-
-1. The exit code and output of `flatpak update` when answered `n`, Enter, and a
-   wrong key. This fixes how `declined` is recognised.
-2. Whether the update prompt is `[Y/n]`, and how new permissions are shown.
-3. `remote-ls --updates --user` with a user remote and no network.
-4. Whether `remote-ls --updates` lists a masked ref, and whether it lists a
-   pending `.Locale` extension with and without `--all`.
+What the update prompt looks like, how it is answered, and what `remote-ls`
+lists were measured with a private installation (`FLATPAK_USER_DIR` and a local
+fixture repository); see fact 113 of `docs/verified-facts.md`.
 
 Seen only on the real machine, in the first real run:
 
-5. `flatpak update --system` as root in the phase's clean environment, inside
+1. `flatpak update --system` as root in the phase's clean environment, inside
    `script` and tmux.
-6. That the pending list is empty after the update. The design does not depend
+2. That the pending list is empty after the update. The design does not depend
    on it: a ref that stays listed ends as `unchanged`.
 
 ## Exit criteria

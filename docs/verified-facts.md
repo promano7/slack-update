@@ -254,6 +254,13 @@ the VirtualBox snapshot `before-install-2026-11-14` taken.
 | 110 | Real run 13 (`run-2026-11-21T11-13-09`, 11:13:09 to 11:14:28, commit `efeb80b` installed at 11:12:03), on KDE Plasma under Wayland. Run 12 predates `upgrade_pending`, so the author added `upgrade_pending=1` to `run-state` by hand. "Check now" (11:12:26) then exited 1 with slackpkg finding nothing new: `check.log` says the packages of the new entries are not installed, and the notification was sent. "Update" (11:12:45) started the run, with no new ChangeLog entries to show. `update` done, `install-new` nothing, `upgrade-all` done with 5 packages changed (`btrfs-progs` 7.3 build 2, `cmark-gfm` 0.29.0.gfm.14, `ffmpeg` 9.1, `gpgme` 2.3.1, `harfbuzz` 15.2.0), `clean-system` nothing, kernel check none. `run-state` `completed-with-warnings` (49 `.new` files), exit 1, and `upgrade_pending` is gone. The check at the end (11:14:44) wrote `no-new-updates`. The breakage check found the same single known finding before and after. | run |
 | 111 | `sudo make check-root` with the fixes of fact 109 (commit `efeb80b`), 2026-11-21: the author reported that it passed with no failure. It runs the root phase with the real slackpkg on dummy packages in a separate root, and answers the new `[y/n]` question there. | run |
 
+## Flatpak on the test machine
+
+| # | Fact | How |
+| --- | --- | --- |
+| 112 | The real installations, read-only, as a normal user, Flatpak 1.16.0, 2026-11-21 (the package is `flatpak-1.16.0-x86_64-2_SBo`). `flatpak remote-ls --updates --system --columns=ref`, with the network and 3 pending updates: exit 0, one `runtime/...` ref per line and no header when piped. The same with `--user`, which has no remote and no ref: exit 0 and no output. With no network (`unshare -c -n`): `--system` exits 1 with `error: Unable to load summary from remote flathub`, while `--user` still exits 0 with no output. `--system --cached` with no network: exit 0 and the stale list. `flatpak update --user` with nothing installed: exit 0 and `Nothing to do.`. `flatpak list --system --columns=ref,active`: one ref and its active commit per line, 7 refs; with `--all` there are 8, which adds `org.kde.Platform.Locale`. `flatpak remote-ls --updates --system --all --columns=ref,commit`: the same 3 refs, and no `.Locale` update was pending. `flatpak info -c` and `flatpak remote-info -c` on the 3 refs: the installed and remote commits differ on all 3, so they are real updates. `flatpak mask --system` and `flatpak pin --system`: exit 0, nothing masked or pinned. | run |
+| 113 | A private installation (`FLATPAK_USER_DIR` and a local repository with an application, a runtime and the `.Locale` extension; version 2 of the application adds `shared=network`), Flatpak 1.16.0, 2026-11-21. The prompt of `flatpak update --user` is `Proceed with these changes to the user installation? [Y/n]:`, and the list of changes shows `New ... permissions: network`. Answering `n`, or end of input, exits 1 with no change and no `error` line. A wrong key asks again. **Enter accepts** the update and exits 0. `remote-ls --updates` hides a pending `.Locale` without `--all` and lists it with `--all`. It **lists masked refs**, while `flatpak update` skips them and prints `Nothing to do.` with exit 0 when every pending ref is masked. `flatpak mask` prints one pattern per line with two leading spaces, and accepts `id`, `id.*` and `app/id/arch/branch`. A user remote that cannot be reached makes `remote-ls --updates --user` exit 1. | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -276,6 +283,9 @@ outside source. Each names the milestone of the roadmap that will check it.
   real runs 1 and 10 the window was closed at a prompt of slackpkg `update`
   and at the tool's own question, not at a dialog (facts 80 and 88). (The next
   real run that shows the package list of `upgrade-all`)
+- `flatpak update --system` as root in the clean environment of the root phase,
+  inside `script` and tmux, and that the pending list is empty after a real
+  update. (The first real run of Milestone 5)
 - That a released Slackware 16.0 has `VERSION_CODENAME=stable` and
   `VERSION_ID=16.0` in `/etc/os-release`. -current has `current` (fact 72).
   (Publication, the 16.0 test)

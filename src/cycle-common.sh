@@ -49,6 +49,8 @@ cycle_config() {
 	CY_UNAME=/bin/uname
 	CY_SCRIPT=/usr/bin/script
 	CY_FLOCK=/usr/bin/flock
+	CY_FLATPAK=/usr/bin/flatpak
+	CY_FLATPAK_TIMEOUT=120
 	CY_LOCK_DIR=/var/lock
 	if [ -n "${CYCLE_ROOT_PHASE+x}" ]; then
 		CY_ROOT_PHASE=${CYCLE_ROOT_PHASE}
@@ -64,6 +66,8 @@ cycle_config() {
 		CY_DF=${SLACK_UPDATE_DF:-${CY_DF}}
 		CY_UNAME=${SLACK_UPDATE_UNAME:-${CY_UNAME}}
 		CY_SCRIPT=${SLACK_UPDATE_SCRIPT:-${CY_SCRIPT}}
+		CY_FLATPAK=${SLACK_UPDATE_FLATPAK:-${CY_FLATPAK}}
+		CY_FLATPAK_TIMEOUT=${SLACK_UPDATE_FLATPAK_TIMEOUT:-${CY_FLATPAK_TIMEOUT}}
 		CY_LOCK_DIR=${SLACK_UPDATE_LOCK_DIR:-${CY_LOCK_DIR}}
 		if [ -n "${CY_ROOT_PHASE+x}" ]; then
 			CY_ROOT_PHASE=${SLACK_UPDATE_ROOT_PHASE:-${CY_ROOT_PHASE}}
@@ -89,7 +93,7 @@ cycle_config() {
 cycle_print_config() {
 	local name
 	for name in CY_TEST CY_ROOT CY_SLACKPKG CY_SU CY_SUDO CY_TMUX CY_UPDATE_GRUB \
-		CY_DF CY_UNAME CY_SCRIPT CY_FLOCK CY_LOCK_DIR CY_ETC CY_PKG_DB \
+		CY_DF CY_UNAME CY_SCRIPT CY_FLOCK CY_FLATPAK CY_LOCK_DIR CY_ETC CY_PKG_DB \
 		CY_SLACKPKG_LIB CY_STATE_DIR CY_LOG_DIR CY_BOOT CY_MODULES \
 		CY_FUNCTIONS_D; do
 		printf '%s=%s\n' "${name}" "${!name}"
@@ -889,4 +893,188 @@ cycle_ask_yes_no() {
 		esac
 		printf 'Please answer y or n.\n'
 	done
+}
+
+# cycle_flatpak_present - succeed when there is a Flatpak program to call. A
+# separate root never reaches the real /usr/bin/flatpak, so a test of the
+# cycle in a separate root cannot touch the real installations; a fixture
+# program under another path is allowed.
+cycle_flatpak_present() {
+	if [ -n "${CY_ROOT}" ] && [ "${CY_FLATPAK}" = /usr/bin/flatpak ]; then
+		return 1
+	fi
+	[ -x "${CY_FLATPAK}" ]
+}
+
+# cycle_flatpak_glob_field VALUE PATTERN - succeed when PATTERN matches VALUE,
+# where "*" is the only wildcard and every other character is literal. An
+# empty PATTERN matches anything.
+cycle_flatpak_glob_field() {
+	local value=$1 pattern=$2 escaped="" char i
+	[ -n "${pattern}" ] || return 0
+	for ((i = 0; i < ${#pattern}; i++)); do
+		char=${pattern:i:1}
+		if [ "${char}" = "*" ]; then
+			escaped+="*"
+		else
+			escaped+="\\${char}"
+		fi
+	done
+	# shellcheck disable=SC2053 # the unquoted pattern is the point
+	[[ ${value} == ${escaped} ]]
+}
+
+# cycle_flatpak_mask_match REF PATTERN - succeed when the "flatpak mask"
+# PATTERN masks REF (kind/id/arch/branch). A first field "app" or "runtime"
+# must be the kind of REF; the other fields are id, arch and branch, and a
+# missing one matches anything.
+cycle_flatpak_mask_match() {
+	local ref=$1 pattern=$2 i
+	local -a rf pf
+	IFS=/ read -r -a rf <<<"${ref}"
+	IFS=/ read -r -a pf <<<"${pattern}"
+	if [ "${#pf[@]}" -gt 0 ] && { [ "${pf[0]}" = app ] || [ "${pf[0]}" = runtime ]; }; then
+		[ "${pf[0]}" = "${rf[0]:-}" ] || return 1
+		pf=("${pf[@]:1}")
+	fi
+	[ "${#pf[@]}" -le 3 ] || return 1
+	for ((i = 0; i < ${#pf[@]}; i++)); do
+		cycle_flatpak_glob_field "${rf[i + 1]:-}" "${pf[i]}" || return 1
+	done
+	return 0
+}
+
+# cycle_flatpak_run LIMIT KILL_DELAY ARGUMENT... - run flatpak in the C locale
+# under a time limit, with descriptors 6 to 9 closed so that it never keeps a
+# lock of the cycle.
+cycle_flatpak_run() {
+	local limit=$1 delay=$2
+	shift 2
+	LC_ALL=C timeout -k "${delay}" "${limit}" "${CY_FLATPAK}" "$@" 6>&- 7>&- 8>&- 9>&-
+}
+
+# cycle_flatpak_pending SCOPE - ask Flatpak which refs of the installation
+# (system or user) have an update, and leave the answer in FP_ANSWER (none,
+# available, failed or timeout), the refs that no mask holds back in FP_REFS
+# (one per line) and their number in FP_COUNT. Always returns 0.
+cycle_flatpak_pending() {
+	local scope=$1 out rc line masks ref pattern masked
+	FP_ANSWER=none
+	FP_REFS=""
+	FP_COUNT=0
+	out=$(cycle_flatpak_run "${CY_FLATPAK_TIMEOUT}" 10 remote-ls --updates \
+		"--${scope}" --all --columns=ref 2>/dev/null)
+	rc=$?
+	case "${rc}" in
+	0) ;;
+	124 | 137)
+		FP_ANSWER=timeout
+		return 0
+		;;
+	*)
+		FP_ANSWER=failed
+		return 0
+		;;
+	esac
+	[ -n "${out}" ] || return 0
+	while IFS= read -r line; do
+		if ! [[ ${line} =~ ^(app|runtime)/[^/]+/[^/]+/[^/]+$ ]]; then
+			FP_ANSWER=failed
+			return 0
+		fi
+	done <<<"${out}"
+
+	# remote-ls lists masked refs, and flatpak update skips them.
+	masks=$(cycle_flatpak_run 5 2 mask "--${scope}" 2>/dev/null) || {
+		FP_ANSWER=failed
+		return 0
+	}
+	while IFS= read -r ref; do
+		masked=0
+		while IFS= read -r pattern; do
+			case "${pattern}" in
+			"  "*) ;;
+			*) continue ;;
+			esac
+			pattern=${pattern#"${pattern%%[![:space:]]*}"}
+			pattern=${pattern%"${pattern##*[![:space:]]}"}
+			[ -n "${pattern}" ] || continue
+			if cycle_flatpak_mask_match "${ref}" "${pattern}"; then
+				masked=1
+				break
+			fi
+		done <<<"${masks}"
+		[ "${masked}" -eq 0 ] || continue
+		FP_REFS+="${FP_REFS:+$'\n'}${ref}"
+		FP_COUNT=$((FP_COUNT + 1))
+	done <<<"${out}"
+	if [ "${FP_COUNT}" -gt 0 ]; then
+		FP_ANSWER=available
+	fi
+	return 0
+}
+
+# cycle_flatpak_commits SCOPE - print every installed ref of the installation
+# with its active commit, one per line. Return the exit code of flatpak.
+cycle_flatpak_commits() {
+	cycle_flatpak_run "${CY_FLATPAK_TIMEOUT}" 10 list "--$1" --all \
+		--columns=ref,active 2>/dev/null
+}
+
+# cycle_flatpak_changed BEFORE AFTER - print how many refs differ between two
+# lists made by cycle_flatpak_commits, counting a ref that appeared or went.
+cycle_flatpak_changed() {
+	local -A before after seen
+	local ref rest count=0
+	while read -r ref rest; do
+		[ -z "${ref}" ] || before[${ref}]=${rest}
+	done <<<"$1"
+	while read -r ref rest; do
+		[ -z "${ref}" ] || after[${ref}]=${rest}
+	done <<<"$2"
+	for ref in "${!before[@]}" "${!after[@]}"; do
+		[ -z "${seen[${ref}]+x}" ] || continue
+		seen[${ref}]=1
+		if [ "${before[${ref}]-<none>}" != "${after[${ref}]-<none>}" ]; then
+			count=$((count + 1))
+		fi
+	done
+	printf '%d\n' "${count}"
+}
+
+# cycle_flatpak_judge SCOPE EXIT LOG BEFORE AFTER - judge a "flatpak update":
+# print done, declined, unchanged or failed. LOG is the file that holds what
+# the terminal showed; BEFORE and AFTER are lists from cycle_flatpak_commits.
+# Declined means a non-zero exit with no change, after Flatpak's question for
+# this installation and with no sign of work or error after the last one.
+cycle_flatpak_judge() {
+	local scope=$1 status=$2 log=$3 before=$4 after=$5
+	local changed text prompt tail
+	changed=$(cycle_flatpak_changed "${before}" "${after}")
+	if [ "${status}" -eq 0 ]; then
+		if [ "${changed}" -gt 0 ]; then
+			printf 'done\n'
+		else
+			printf 'unchanged\n'
+		fi
+		return 0
+	fi
+	if [ "${changed}" -eq 0 ] && [ -f "${log}" ]; then
+		text=$(tr -d '\r' <"${log}")
+		prompt="Proceed with these changes to the ${scope} installation?"
+		case "${text}" in
+		*"${prompt}"*)
+			tail=${text##*"${prompt}"}
+			tail=${tail,,}
+			case "${tail}" in
+			*updating* | *error*) ;;
+			*)
+				printf 'declined\n'
+				return 0
+				;;
+			esac
+			;;
+		esac
+	fi
+	printf 'failed\n'
 }
