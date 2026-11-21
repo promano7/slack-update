@@ -314,7 +314,9 @@ Seen only on the real machine, in the first real run:
 
 From the roadmap: five runs with real Flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home
-(`find ~ -user root` prints nothing).
+(`find ~ -xdev -user root -newermt START` prints nothing, where START is the
+start of the run: `-xdev` keeps `find` out of the pCloud mount, and the
+author's home already holds older root-owned files, fact 115).
 
 The test machine has no user installation today, so the author installs one
 application with `--user` before these runs. The real runs follow the procedure

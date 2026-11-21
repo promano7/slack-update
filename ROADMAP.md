@@ -28,9 +28,10 @@ targets until its version is published.
 Milestone 5 (Flatpak) has D20 settled and its design in
 `docs/design/milestone-5-flatpak.md`. Its code is done and tested in
 `make check` with a fake Flatpak (2026-11-21), and `sudo make check-root`
-passed (fact 114). The real runs are still pending, so its exit criteria are
-open. Milestones 6 to 8 are not started; a few measurements for them were made
-early and are already ticked.
+passed (fact 114). Real run 14 updated the system installation (fact 115); no
+run has updated a user installation yet, so its exit criteria are open.
+Milestones 6 to 8 are not started; a few measurements for them were made early
+and are already ticked.
 
 ## How to read this file
 
@@ -460,6 +461,10 @@ These boxes mean the code is done and tested with a fake Flatpak in
 
 Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.
+
+Progress: 1 of 5 runs (real run 14, fact 115). It updated the system
+installation and left no new root-owned file; the user installation had nothing
+pending.
 
 ## Milestone 6 - SBo upgrades
 
