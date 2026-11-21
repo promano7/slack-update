@@ -278,6 +278,7 @@ fp_program list.system.2 stdout "${REF}${TAB}c1"$'\n'
 run_with $'y\n'
 assert_equal "no change: unchanged, completed" "unchanged completed" "$(fp_result)"
 assert_equal "no change: exit 0" 0 "${STATUS}"
+assert_contains "no change: the reason names the pending ref" "${REF}" "$(state_get reason_flatpak_system)"
 
 # --- update failed ---
 new_run
@@ -398,6 +399,60 @@ STATUS=$?
 assert_equal "SIGINT in flatpak update: cancelled" "cancelled cancelled" "$(fp_result)"
 assert_equal "SIGINT in flatpak update: the step is flatpak-system" flatpak-system "$(state_get step)"
 assert_equal "SIGINT in flatpak update: exit 2" 2 "${STATUS}"
+
+# sig_at KEY N - run with the calls of the fake Flatpak key KEY slowed down, send SIGINT
+# to the root phase alone once the Nth call began (the call itself ends
+# normally, as a program that ignores the signal), and set STATUS.
+sig_at() {
+	local key=$1 n=$2 i
+	fp_program "${key}" sleep 2
+	run_background $'y\n'
+	for i in $(seq 1 100); do
+		[ "$(fp_calls | grep -c "^${key%%.*} ")" -ge "${n}" ] && break
+		sleep 0.1
+	done
+	sleep 0.3
+	kill -INT "${BG}"
+	wait "${BG}"
+	STATUS=$?
+}
+
+# sig_check LABEL - the step and the run are cancelled and the journal says so.
+sig_check() {
+	assert_equal "$1: cancelled, run cancelled" "cancelled cancelled" "$(fp_result)"
+	assert_equal "$1: the step is flatpak-system" flatpak-system "$(state_get step)"
+	assert_equal "$1: exit 2" 2 "${STATUS}"
+	assert_equal "$1: the journal says cancelled" cancelled \
+		"$(awk -F '\t' '$2 == "flatpak-system" { print $6 }' "$(run_dirs)/journal")"
+}
+
+# --- a signal in the query, the lists ---
+new_run
+fp_on
+fp_pending
+fp_program remote-ls.system status 1
+sig_at remote-ls.system 1
+sig_check "SIGINT in a failing query"
+assert_equal "SIGINT in a failing query: no update call" 0 "$(fp_updates)"
+
+new_run
+fp_on
+sig_at remote-ls.system 1
+sig_check "SIGINT in a query that finds nothing"
+
+new_run
+fp_on
+fp_pending
+fp_program list.system.1 status 1
+sig_at list.system 1
+sig_check "SIGINT in a failing first list"
+assert_equal "SIGINT in a failing first list: no update call" 0 "$(fp_updates)"
+
+new_run
+fp_on
+fp_pending
+sig_at list.system 2
+sig_check "SIGINT in the second list"
 
 # --- a second run clears the previous result ---
 new_run
