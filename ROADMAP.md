@@ -24,8 +24,8 @@ run 10. Milestone 4 (the tray icon; design in
 `make check`, and the finished tray ran on Cinnamon, KDE Plasma and Xfce, each
 under X11 and Wayland, on 2026-11-20 (facts 98 to 106). The final icons are in
 (2026-11-21); four of the five were seen on the six configurations (facts 107
-and 108), the running one on KDE Plasma under Wayland (fact 109). Left: a real
-run with the fixes of fact 109.
+and 108), the running one on KDE Plasma under Wayland (fact 109). Real run 13
+installed the pending packages with the fixes of fact 109 (fact 110).
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
