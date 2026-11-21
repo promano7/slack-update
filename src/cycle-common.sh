@@ -1042,6 +1042,31 @@ cycle_flatpak_changed() {
 	printf '%d\n' "${count}"
 }
 
+# cycle_flatpak_log_declined SCOPE LOG - succeed when LOG holds Flatpak's
+# question for this installation and the text after the last one holds neither
+# "updating" nor "error", in any case. The log of a long download has several
+# MB, often on one line once its carriage returns are gone, so it is streamed
+# through awk: expanding it in bash takes minutes, with the run lock held.
+cycle_flatpak_log_declined() {
+	tr -d '\r\000\001' <"$2" | LC_ALL=C awk -v scope="$1" '
+		BEGIN { question = "Proceed with these changes to the " scope " installation[?]" }
+		{
+			line = $0
+			if (gsub(question, "\001", line) > 0) {
+				seen = 1
+				busy = 0
+				count = split(line, parts, "\001")
+				line = parts[count]
+			}
+			if (seen && !busy) {
+				line = tolower(line)
+				if (index(line, "updating") || index(line, "error"))
+					busy = 1
+			}
+		}
+		END { exit !(seen && !busy) }'
+}
+
 # cycle_flatpak_judge SCOPE EXIT LOG BEFORE AFTER - judge a "flatpak update":
 # print done, declined, unchanged or failed. LOG is the file that holds what
 # the terminal showed; BEFORE and AFTER are lists from cycle_flatpak_commits.
@@ -1049,7 +1074,7 @@ cycle_flatpak_changed() {
 # this installation and with no sign of work or error after the last one.
 cycle_flatpak_judge() {
 	local scope=$1 status=$2 log=$3 before=$4 after=$5
-	local changed text prompt tail
+	local changed
 	changed=$(cycle_flatpak_changed "${before}" "${after}")
 	if [ "${status}" -eq 0 ]; then
 		if [ "${changed}" -gt 0 ]; then
@@ -1059,22 +1084,10 @@ cycle_flatpak_judge() {
 		fi
 		return 0
 	fi
-	if [ "${changed}" -eq 0 ] && [ -f "${log}" ]; then
-		text=$(tr -d '\r' <"${log}")
-		prompt="Proceed with these changes to the ${scope} installation?"
-		case "${text}" in
-		*"${prompt}"*)
-			tail=${text##*"${prompt}"}
-			tail=${tail,,}
-			case "${tail}" in
-			*updating* | *error*) ;;
-			*)
-				printf 'declined\n'
-				return 0
-				;;
-			esac
-			;;
-		esac
+	if [ "${changed}" -eq 0 ] && [ -f "${log}" ] &&
+		cycle_flatpak_log_declined "${scope}" "${log}"; then
+		printf 'declined\n'
+		return 0
 	fi
 	printf 'failed\n'
 }

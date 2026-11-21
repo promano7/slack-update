@@ -195,6 +195,36 @@ judge "system scope" declined 1 "${AFTER_SAME}" \
 assert_equal "judge: missing log" failed \
 	"$(cycle_flatpak_judge user 1 "${work}/none" "${BEFORE}" "${AFTER_SAME}")"
 
+judge "error before the prompt on its line" declined 1 "${AFTER_SAME}" "error: x ${PROMPT}"
+judge "work on a later line" failed 1 "${AFTER_SAME}" "${PROMPT}${NL}done${NL}Updating 1/3${NL}"
+judge "an error split by a line end is no error" declined 1 "${AFTER_SAME}" "${PROMPT}err${NL}or"
+printf 'Proceed with these changes to the user\0 installation? [Y/n]: ' >"${work}/nul.log"
+assert_equal "judge: a NUL byte inside the question" declined \
+	"$(cycle_flatpak_judge user 1 "${work}/nul.log" "${BEFORE}" "${AFTER_SAME}")"
+
+# A failed long download leaves a log of several MB, and the run waits for the
+# judgement with its lock held. Progress lines end in a carriage return, so
+# without them the whole log can be one line.
+# judge_big NAME WANT - judge big.log in another shell, within 5 seconds.
+judge_big() {
+	assert_equal "judge, a log of several MB: $1" "$2" \
+		"$(timeout 5 bash -c '. "$1"; shift; cycle_flatpak_judge "$@"' _ \
+			"${repo_dir}/src/cycle-common.sh" user 1 "${work}/big.log" "${BEFORE}" "${AFTER_SAME}")"
+}
+progress() {
+	yes $'Downloading org.a.App 12% 1.2 MB/s\r' | head -c 5000000
+}
+{ progress; printf '%s' "${PROMPT}"; } >"${work}/big.log"
+judge_big "the question last" declined
+{ printf '%s' "${PROMPT}"; progress; printf 'error: no space\n'; } >"${work}/big.log"
+judge_big "an error after the question, on one line" failed
+{ printf '%s' "${PROMPT}"; progress | tr '\r' '\n'; printf 'Updating 1/3\n'; } >"${work}/big.log"
+judge_big "work after the question, on many lines" failed
+{ printf '%s' "${PROMPT}"; progress; } >"${work}/big.log"
+judge_big "the question, then only progress" declined
+yes "${PROMPT}" | tr -d '\n' | head -c 5000000 >"${work}/big.log"
+judge_big "the question many times on one line" declined
+
 # Input that is not a terminal is never discarded: it may be a script's answers.
 assert_equal "flush: input that is no terminal stays" kept \
 	"$(printf 'kept\n' | { cycle_flush_input; cat; })"
