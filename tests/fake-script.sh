@@ -2,7 +2,8 @@
 #
 # Stand-in for script in the cycle tests, called as "-q -e -c CMD LOG": runs
 # CMD with bash without reading stdin itself, copies its output to LOG and to
-# the terminal, and exits with the code of CMD.
+# the terminal, and exits with the code of CMD. With FAKE_SCRIPT_USE_SHELL=1 it
+# runs CMD with $SHELL, as script does.
 #
 # Copyright (C) 2026 promano7
 #
@@ -23,6 +24,8 @@
 set -u
 
 command=""
+shell=bash
+[ "${FAKE_SCRIPT_USE_SHELL:-}" != 1 ] || shell=${SHELL:-bash}
 log=/dev/null
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -37,5 +40,5 @@ while [ "$#" -gt 0 ]; do
 		;;
 	esac
 done
-bash -c "${command}" 2>&1 | tee "${log}"
+"${shell}" -c "${command}" 2>&1 | tee "${log}"
 exit "${PIPESTATUS[0]}"

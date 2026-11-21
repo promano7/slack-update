@@ -1217,9 +1217,22 @@ root_flatpak_end() {
 # start and command of root_step_flatpak_system.
 root_flatpak_cancelled() {
 	root_signal_seen || return 1
-	root_journal "${iso}" flatpak-system "${command}" "$1" "${start}" cancelled -
+	root_flatpak_journal "$1" cancelled -
 	root_step_end flatpak-system cancelled "stopped by a signal $2"
 	return 0
+}
+
+# root_flatpak_run - run "flatpak update --system" through script; callback of
+# cycle_flatpak_step. Sets SP_EXIT.
+root_flatpak_run() {
+	root_script "${log}" LC_ALL=C "${CY_FLATPAK}" update --system
+}
+
+# root_flatpak_journal EXIT RESULT CHANGED - journal flatpak-system; callback
+# of cycle_flatpak_step. Uses the variables iso, start and command of
+# root_step_flatpak_system.
+root_flatpak_journal() {
+	root_journal "${iso}" flatpak-system "${command}" "$1" "${start}" "$2" "$3"
 }
 
 # root_step_flatpak_system - update the Flatpak system installation, the last
@@ -1229,7 +1242,7 @@ root_flatpak_cancelled() {
 # attached to the terminal, saves the list again and judges. A list that
 # cannot be read is a failure: an empty list would read as a change.
 root_step_flatpak_system() {
-	local why="" log=${RUN_DIR}/flatpak-system.log iso start before after changed result reason rc
+	local why="" log=${RUN_DIR}/flatpak-system.log iso start
 	local command="flatpak update --system"
 	case "${RUN_RESULT[kernel]:-}" in
 	failed | declined) why="the kernel and bootloader check did not pass" ;;
@@ -1243,52 +1256,8 @@ root_step_flatpak_system() {
 	root_step_begin flatpak-system || return 0
 	root_now_iso iso
 	start=${SECONDS}
-	cycle_flatpak_pending system
-	root_flatpak_cancelled - "while the pending updates were queried" && return 0
-	case "${FP_ANSWER}" in
-	none)
-		root_journal "${iso}" flatpak-system "${command}" - "${start}" nothing 0
-		root_flatpak_end nothing "no Flatpak update is pending"
-		return 0
-		;;
-	failed | timeout)
-		root_journal "${iso}" flatpak-system "${command}" - "${start}" failed -
-		root_flatpak_end failed "the query of the pending updates ${FP_ANSWER/timeout/timed out}"
-		return 0
-		;;
-	esac
-	before=$(cycle_flatpak_commits system)
-	rc=$?
-	root_flatpak_cancelled - "while the installed refs were listed" && return 0
-	if [ "${rc}" -ne 0 ]; then
-		root_journal "${iso}" flatpak-system "${command}" - "${start}" failed -
-		root_flatpak_end failed "the list of installed refs could not be read before the update"
-		return 0
-	fi
-	printf '%s ref(s) to update in the Flatpak system installation.\n' "${FP_COUNT}"
-	root_script "${log}" LC_ALL=C "${CY_FLATPAK}" update --system
-	root_flatpak_cancelled "${SP_EXIT}" "during flatpak update" && return 0
-	after=$(cycle_flatpak_commits system)
-	rc=$?
-	root_flatpak_cancelled "${SP_EXIT}" "while the installed refs were listed again" && return 0
-	if [ "${rc}" -ne 0 ]; then
-		root_journal "${iso}" flatpak-system "${command}" "${SP_EXIT}" "${start}" failed -
-		root_flatpak_end failed "the list of installed refs could not be read after the update"
-		return 0
-	fi
-	changed=$(cycle_flatpak_changed "${before}" "${after}")
-	result=$(cycle_flatpak_judge system "${SP_EXIT}" "${log}" "${before}" "${after}")
-	case "${result}" in
-	done) reason="${changed} ref(s) changed" ;;
-	declined) reason="nothing was changed: declined in flatpak" ;;
-	unchanged) reason="flatpak changed nothing; still pending: ${FP_REFS//$'\n'/, }" ;;
-	*)
-		result=failed
-		reason="flatpak exited with code ${SP_EXIT}"
-		;;
-	esac
-	root_journal "${iso}" flatpak-system "${command}" "${SP_EXIT}" "${start}" "${result}" "${changed}"
-	root_flatpak_end "${result}" "${reason}"
+	cycle_flatpak_step system "${log}" root_flatpak_cancelled root_flatpak_run \
+		root_flatpak_journal root_flatpak_end
 }
 
 # root_run_end_state - set END_STATE, END_STEP and END_REASON from the

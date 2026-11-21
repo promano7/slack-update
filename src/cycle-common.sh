@@ -1078,3 +1078,68 @@ cycle_flatpak_judge() {
 	fi
 	printf 'failed\n'
 }
+
+# cycle_flatpak_step SCOPE LOG CANCELLED RUN JOURNAL END - the update of one
+# Flatpak installation, the same in the root phase and in the user's phase:
+# query the pending refs, save the list of active commits, run the update,
+# save the list again and judge. A list that cannot be read is a failure: an
+# empty list would read as a change. The caller supplies five functions, which
+# it names here and which read its own local variables:
+#   CANCELLED EXIT WHERE  succeed after ending the step as cancelled when a
+#                         signal came (EXIT is the exit code of the update, or
+#                         - before it ran); it is asked at every point before
+#                         the result of that point is read
+#   RUN                   run the update, attached to the terminal, logged in
+#                         LOG; set SP_EXIT
+#   JOURNAL EXIT RESULT CHANGED  write the journal line
+#   END RESULT REASON     record the result of the step
+cycle_flatpak_step() {
+	local scope=$1 log=$2 cancelled=$3 run=$4 journal=$5 end=$6
+	local before after changed result reason rc
+	cycle_flatpak_pending "${scope}"
+	"${cancelled}" - "while the pending updates were queried" && return 0
+	case "${FP_ANSWER}" in
+	none)
+		"${journal}" - nothing 0
+		"${end}" nothing "no Flatpak update is pending"
+		return 0
+		;;
+	failed | timeout)
+		"${journal}" - failed -
+		"${end}" failed "the query of the pending updates ${FP_ANSWER/timeout/timed out}"
+		return 0
+		;;
+	esac
+	before=$(cycle_flatpak_commits "${scope}")
+	rc=$?
+	"${cancelled}" - "while the installed refs were listed" && return 0
+	if [ "${rc}" -ne 0 ]; then
+		"${journal}" - failed -
+		"${end}" failed "the list of installed refs could not be read before the update"
+		return 0
+	fi
+	printf '%s ref(s) to update in the Flatpak %s installation.\n' "${FP_COUNT}" "${scope}"
+	"${run}"
+	"${cancelled}" "${SP_EXIT}" "during flatpak update" && return 0
+	after=$(cycle_flatpak_commits "${scope}")
+	rc=$?
+	"${cancelled}" "${SP_EXIT}" "while the installed refs were listed again" && return 0
+	if [ "${rc}" -ne 0 ]; then
+		"${journal}" "${SP_EXIT}" failed -
+		"${end}" failed "the list of installed refs could not be read after the update"
+		return 0
+	fi
+	changed=$(cycle_flatpak_changed "${before}" "${after}")
+	result=$(cycle_flatpak_judge "${scope}" "${SP_EXIT}" "${log}" "${before}" "${after}")
+	case "${result}" in
+	done) reason="${changed} ref(s) changed" ;;
+	declined) reason="nothing was changed: declined in flatpak" ;;
+	unchanged) reason="flatpak changed nothing; still pending: ${FP_REFS//$'\n'/, }" ;;
+	*)
+		result=failed
+		reason="flatpak exited with code ${SP_EXIT}"
+		;;
+	esac
+	"${journal}" "${SP_EXIT}" "${result}" "${changed}"
+	"${end}" "${result}" "${reason}"
+}

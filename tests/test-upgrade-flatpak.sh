@@ -308,6 +308,36 @@ fp_program update.user status 143
 run_with "${ANSWERS_OK}" upgrade
 user_case "exit 143" cancelled 1
 
+# --- Ctrl+C inside script: the shell there gets SIGINT, flatpak exits 1 ---
+# script keeps a Ctrl+C in its own terminal, so the front end sees no signal,
+# and real Flatpak answers one with exit 1. The fake sends SIGINT to the shell
+# that runs it, at the question, and then exits 1 as the answer "no" would.
+new_upgrade
+fp_on
+fp_pending
+fp_program update.user stdout "${PROMPT} "$'\n'
+fp_program update.user status 1
+fp_program update.user run 'kill -INT "$(ps -o ppid= -p "${PPID}" | tr -d " ")"'
+run_with "${ANSWERS_OK}" upgrade
+user_case "Ctrl+C inside script, exit 1" cancelled 1
+assert_contains "Ctrl+C inside script: the reason" "during flatpak update" "$(user_row)"
+assert_equal "Ctrl+C inside script: the list after is not read" 1 "$(fp_count list)"
+assert_equal "Ctrl+C inside script: no marker is left" "" \
+	"$(ls "${USER_STATE}" | grep signal)"
+
+# --- the login shell of the user does not matter ---
+# script runs the command with $SHELL; the fake does so with
+# FAKE_SCRIPT_USE_SHELL=1. A shell that cannot run the update would fail the step.
+new_upgrade
+fp_on
+fp_pending
+# A shell that cannot run the update (as csh cannot run LC_ALL=C cmd) and
+# runs every other command, such as those of the root phase, as bash does.
+printf '#!/bin/bash\ncase "$2" in *"update --user"*) exit 99 ;; esac\nexec bash "$@"\n' >"${FIXTURE}/badshell"
+chmod 755 "${FIXTURE}/badshell"
+SHELL="${FIXTURE}/badshell" FAKE_SCRIPT_USE_SHELL=1 run_with "${ANSWERS_OK}" upgrade
+user_case "a login shell that cannot run the update" done 0
+
 # --- no Flatpak: nothing is printed about it ---
 new_upgrade
 export SLACK_UPDATE_FLATPAK="${FIXTURE}/no-such-flatpak"
