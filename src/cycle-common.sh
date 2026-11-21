@@ -1096,15 +1096,16 @@ cycle_flatpak_judge() {
 # cycle_flush_input - discard what was typed and not read yet, when standard
 # input is a terminal. A Flatpak step is silent during its query, and at
 # Flatpak's question Enter means yes, so a key typed then must not answer it.
-# A newline must not end a pass, or each pass would discard one Enter only, so
-# the delimiter is NUL. The passes are bounded so that a held key cannot keep
-# the run here: 100 passes of 4096 bytes are far more than the terminal queues
-# (4095 bytes) or a key repeats in a 120-second query (about 3600).
+# No key may end a pass early, or each pass would discard that one key only,
+# so read -N, which has no delimiter. The passes are bounded so that a held key
+# cannot keep the run here: 100 passes of 4096 bytes are far more than the
+# terminal queues (4095 bytes) or a key repeats in a 120-second query (about
+# 3600).
 cycle_flush_input() {
 	local pass
 	[ -t 0 ] || return 0
 	for ((pass = 0; pass < 100; pass++)); do
-		IFS= read -r -s -d '' -n 4096 -t 0.05 _ || break
+		IFS= read -r -s -N 4096 -t 0.05 _ || break
 	done
 	return 0
 }

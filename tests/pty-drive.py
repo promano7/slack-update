@@ -3,7 +3,8 @@
 # Runs a command on a real pseudo-terminal, as its controlling terminal, and
 # types into it: "pty-drive.py TRANSCRIPT LIMIT [EXPECT SEND]... -- COMMAND...".
 # Each SEND is typed once the text EXPECT has appeared after the previous
-# match. Everything the terminal showed is written to TRANSCRIPT. Exits with
+# match; "^@" in SEND types a NUL byte, which an argument cannot hold.
+# Everything the terminal showed is written to TRANSCRIPT. Exits with
 # the code of COMMAND, 124 when it is still running after LIMIT seconds, or 77
 # when this host has no usable pseudo-terminal.
 #
@@ -35,7 +36,8 @@ def main(argv):
     transcript, limit = argv[1], float(argv[2])
     words = argv[3:split]
     command = argv[split + 1:]
-    steps = [(words[i].encode(), words[i + 1].encode()) for i in range(0, len(words), 2)]
+    steps = [(words[i].encode(), words[i + 1].encode().replace(b"^@", b"\0"))
+             for i in range(0, len(words), 2)]
 
     try:
         pid, master = pty.fork()

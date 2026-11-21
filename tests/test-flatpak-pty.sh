@@ -156,6 +156,30 @@ assert_equal "1000 Enters: the system step was declined" declined \
 assert_equal "1000 Enters: the user step was declined" declined \
 	"$(awk -F '\t' '{ print $6 }' "${USER_STATE}/flatpak-journal" | tail -n 1)"
 
+# --- 150 NUL bytes (Ctrl+Space) and an Enter queued before each step ---
+new_upgrade
+export SLACK_UPDATE_FLATPAK="${tests_dir}/fake-flatpak.sh"
+export FAKE_FLATPAK_DIR="${FIXTURE}/fp"
+mkdir -p "${FAKE_FLATPAK_DIR}"
+fp_question system
+fp_question user
+printf -v NULS '%150s' ""
+NULS=${NULS// /^@}${ENTER}
+drive 60 \
+	"${QUESTION}" "y${ENTER}" \
+	"==> flatpak-system" "${NULS}" \
+	"to the system installation? [Y/n]: " "n${ENTER}" \
+	"==> flatpak-user" "${NULS}" \
+	"to the user installation? [Y/n]: " "n${ENTER}" \
+	"Press Enter to close." "${ENTER}"
+assert_equal "NUL bytes: the run ended by itself" 0 "${STATUS}"
+assert_equal "NUL bytes: none reached either question" \
+	"system=[n]"$'\n'"user=[n]" "$(cat "${FIXTURE}/answers-seen" 2>/dev/null)"
+assert_equal "NUL bytes: the system step was declined" declined \
+	"$(sed -n 's/^result_flatpak_system=//p' "${RUN_STATE}")"
+assert_equal "NUL bytes: the user step was declined" declined \
+	"$(awk -F '\t' '{ print $6 }' "${USER_STATE}/flatpak-journal" | tail -n 1)"
+
 # --- without Flatpak the same key stays queued, for the last question ---
 new_upgrade
 export SLACK_UPDATE_FLATPAK="${FIXTURE}/no-such-flatpak"
