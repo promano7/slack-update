@@ -54,7 +54,7 @@ The design has failed, even if it works, if any of these happens:
 | --- | --- |
 | `unknown` | No valid status file: no check has run yet, or the file is missing, damaged, or of a newer format. Never the result of a check. |
 | `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`. It does not mean that every package is up to date (see the concept brief: an `upgrade-all` cancelled after `update` leaves packages pending). |
-| `updates-available` | The mirror has changed since the last `slackpkg update`. |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet (`upgrade_pending` in `run-state`, fact 109). |
 | `check-failed` | The check did not get a recognised answer. A reason is stored with it. |
 
 ## `slack-update check`
@@ -210,7 +210,7 @@ After the check is classified:
 
 | New state | Condition | Notification | `notified` becomes |
 | --- | --- | --- | --- |
-| `updates-available` | `notified` is not `updates-available` | "Slackware updates available" / "There are new ChangeLog entries since the last slackpkg update." | `updates-available` |
+| `updates-available` | `notified` is not `updates-available` | "Slackware updates available" / "There are new ChangeLog entries since the last slackpkg update.", or "The last update run did not install the new packages." with `upgrade_pending` | `updates-available` |
 | `check-failed` | failing for 24 hours or more (`failing_since`), at least 3 failed checks in a row (`failures`, this check included), and `notified` is not `check-failed` | "Slackware update check failing" / "Failing since DATE: REASON." | `check-failed` |
 | `no-new-updates` | always | none | `none` |
 | any other case | | none | unchanged |

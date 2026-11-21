@@ -337,7 +337,8 @@ It is system-wide because every user of the machine has a `watch`.
   with a format number, written to a temporary file and renamed, never sourced,
   like `status`. It holds the state (in progress, completed, completed with
   warnings, failed, cancelled), the step, the start and end times, the installed
-  and mirror releases (D16) and the path of the run journal. Root writes it so
+  and mirror releases (D16), the path of the run journal, and whether new
+  ChangeLog entries are still to be installed. Root writes it so
   that no user can forge it. A state "in progress" while nobody holds the lock
   means the run stopped at that step: the "previous run did not finish" warning
   of D13.
@@ -392,10 +393,11 @@ Exit codes of `upgrade`, in line with the other commands:
    and `/etc/slackpkg/{blacklist,mirrors,slackpkg.conf}`.
 3. `update`, confirmed by `check-updates` (D18). Show the new ChangeLog
    entries: the lines above the old first line of the copy taken before (in
-   `less -e`, whose prompt names Space, `b` and `q`; a Space at the end goes
-   on, added after real run 11, fact 98). Ask
-   whether to continue; "no" ends the run as cancelled before any package
-   changed.
+   `less`, whose prompt names Space, `b` and `q`; only `q` leaves it, so that
+   a key too many cannot reach the question, fact 109). New entries set
+   `upgrade_pending` in `run-state`, until `upgrade-all` ends as done or with
+   nothing to do. Ask whether to continue, with no default: anything but y or
+   n asks again; "n" ends the run as cancelled before any package changed.
 4. `install-new`, then `upgrade-all` (with the exit 50 rule), each judged by
    D18. After `upgrade-all`, compare the slackpkg configuration files with the
    copies and report every blacklist line that is gone.

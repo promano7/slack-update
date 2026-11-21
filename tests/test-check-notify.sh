@@ -176,4 +176,16 @@ fi
 assert_equal "unstorable result: every stderr line is ours" 0 \
 	"$(printf '%s\n' "${ERR}" | grep -vc '^slack-update: ')"
 
+# Updates that a run left uninstalled notify once, and say what happened.
+update_fixture_new
+slackpkg_no_updates
+run_state_seed state=cancelled upgrade_pending=1
+run_update check
+assert_equal "pending upgrade: notifies" 1 "$(notes)"
+assert_equal "pending upgrade: text" \
+	"--app-name=slack-update|Slackware updates available|The last update run did not install the new packages." \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+run_update check
+assert_equal "pending upgrade: notifies once" 1 "$(notes)"
+
 finish

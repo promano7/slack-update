@@ -88,8 +88,8 @@ need not be in your `PATH`.
 | State | Meaning |
 | --- | --- |
 | `unknown` | No valid result is stored: no check has run yet, or the file is missing, damaged or of a newer format. A check never ends in this state. |
-| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`. |
-| `updates-available` | The mirror has changed since the last `slackpkg update`. |
+| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, and no run left the packages of earlier entries uninstalled. |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet. |
 | `check-failed` | The check did not get a recognised answer from `slackpkg`. The reason is stored with it. |
 
 "No new updates" does **not** mean that every package is up to date. It means
@@ -228,7 +228,8 @@ The steps of the root phase, in order:
 1. `update`: `slackpkg update`, then `slackpkg check-updates`. The step is done
    only when `check-updates` says that the local copy matches the mirror.
    Then the new ChangeLog entries are shown, and you are asked whether to
-   continue.
+   continue. Until a run finishes `upgrade-all`, `check` and the tray keep
+   saying that updates are available.
 2. `install-new`: `slackpkg install-new`.
 3. `upgrade-all`: `slackpkg upgrade-all`. When slackpkg upgrades itself (exit
    code 50), the pre-flight checks run again and `upgrade-all` runs once more.
@@ -251,7 +252,7 @@ keep a terminal while its output is recorded.
 | `su root -c ...` or `sudo -- ...` | Once, to start the root phase. |
 | `slackpkg update` | Step `update`. |
 | `slackpkg check-updates` | Right after `update`, to confirm it. |
-| `less` | Shows the new ChangeLog entries, when output goes to a terminal. It runs with `LESSSECURE=1`, so it has no shell escape. Its bottom line names the keys: Space for the next page, `b` to go back, `q` to go on to the question. At the end it shows `(END)`, and Space or `q` goes on. |
+| `less` | Shows the new ChangeLog entries, when output goes to a terminal. It runs with `LESSSECURE=1`, so it has no shell escape. Its bottom line names the keys: Space for the next page, `b` to go back, `q` to go on to the question. At the end it shows `(END)`. Only `q` goes on, so a key pressed once too often cannot answer the question. |
 | `slackpkg install-new` | Step `install-new`. |
 | `slackpkg upgrade-all` | Step `upgrade-all`; a second time after exit 50. |
 | `slackpkg -dialog=off -batch=on -default_answer=n clean-system` | The guard of `clean-system`. It only lists the candidates and removes nothing. |
@@ -286,7 +287,7 @@ missing.
 | `Continue without the comparison? [y/N]` | you | The breakage check before the upgrade did not finish | The run does not start (exit 3). |
 | The root password (`su`) or your password (`sudo`) | su, sudo | Once, when the root phase starts | |
 | `Continue anyway? [y/N]` | root phase | A warning that only the root phase found, or found after slackpkg upgraded itself | The run does not start; after a self-upgrade it ends as cancelled. |
-| `Continue with the upgrade? [y/N]` | root phase | After `update`, once the new ChangeLog entries were shown | The run ends as cancelled at step `update`. Nothing was installed yet. |
+| `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
 | Whether to take the Slackware key from the mirror (when slackpkg cannot reach www.slackware.com) | slackpkg | In `update`, only when root's keyring lacks the key | slackpkg does not import the key; see slackpkg's own message. |
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
@@ -533,6 +534,7 @@ other keys appear when they have a value:
 | `restart_needed` | 1 when a restart is needed to use an installed kernel: a kernel changed in the run, or a kernel checked again after an earlier run is not the running one. |
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
+| `upgrade_pending` | 1 from the moment a run brings new ChangeLog entries until a run ends `upgrade-all` as done or with nothing to do. It is kept from one run to the next. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |
 
 A state `in-progress` while no run holds the lock means that the run stopped at
@@ -666,8 +668,8 @@ it started at login, showed its states, and "Check now", "Show status" and
 to 104 in [docs/verified-facts.md](docs/verified-facts.md)). It used about
 7.5 MB of memory, the same after an hour (fact 106). Under Wayland, Cinnamon
 shows the menu from Muffin 6.8.0 on: older versions show the icon but no menu
-(fact 92). The final icons were seen on all six, except the one of a running
-update, which is still to be seen (facts 107 and 108).
+(fact 92). The final icons were seen on all six (facts 107 and 108), the one
+of a running update on KDE Plasma under Wayland (fact 109).
 
 ### The icon and the menu
 

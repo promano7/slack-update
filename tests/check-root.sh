@@ -218,8 +218,8 @@ cr_keep_log() {
 
 # cr_stop_runs - end every run still going. Ctrl+C makes slackpkg clean up
 # (it removes its lock in /var/lock) and exit, and marks the run cancelled in
-# the root phase; q leaves less, and Enter answers a question of the root
-# phase, whose read a signal does not end, with no.
+# the root phase; q leaves less, and n answers a question of the root phase,
+# whose read a signal does not end, with no.
 cr_stop_runs() {
 	local name i
 	for name in "${CR_SESSIONS[@]}"; do
@@ -228,6 +228,7 @@ cr_stop_runs() {
 			"${CR_TMUX[@]}" send-keys -t "${name}" C-c 2>/dev/null || break
 			sleep 1
 			"${CR_TMUX[@]}" send-keys -t "${name}" q Enter 2>/dev/null || break
+			"${CR_TMUX[@]}" send-keys -t "${name}" n Enter 2>/dev/null || break
 			cr_wait_exit "${name}" 10 >/dev/null && break
 		done
 	done
@@ -723,7 +724,7 @@ cr_run_first() {
 	fi
 	cr_answer "${n}" "${n}: the new ChangeLog entries are shown in less" "(END)" q &&
 		cr_answer "${n}" "${n}: the root phase asks to continue after the ChangeLog" \
-			"Continue with the upgrade? [y/N]" y &&
+			"Continue with the upgrade? [y/n]" y &&
 		cr_answer "${n}" "${n}: install-new asks about the new package" \
 			"Do you wish to install selected packages (Y/n)?" y &&
 		cr_answer "${n}" "${n}: upgrade-all asks (before slackpkg upgrades itself)" \
@@ -785,7 +786,7 @@ cr_run_second() {
 	cr_answer "${n}" "${n}: slackpkg update finds no change and asks; no" \
 		"Do you really want to download all other files (y/N)?" n &&
 		cr_answer "${n}" "${n}: the root phase asks to continue" \
-			"Continue with the upgrade? [y/N]" y &&
+			"Continue with the upgrade? [y/n]" y &&
 		cr_answer "${n}" "${n}: clean-system asks to remove the former stock package" \
 			"Do you wish to remove selected packages (Y/n)?" y ||
 		cr_stop_runs

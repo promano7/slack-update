@@ -744,7 +744,7 @@ root_run_begin() {
 	args+=("started=${now}")
 	for key in ${CY_RS_KEYS}; do
 		case "${key}" in
-		state | step | started | last_release_*) ;;
+		state | step | started | last_release_* | upgrade_pending) ;;
 		*) args+=("${key}=") ;;
 		esac
 	done
@@ -965,25 +965,27 @@ root_changelog_new() {
 # The prompt of less while it shows the ChangeLog: the keys, and at the end
 # the way on. In a less prompt "?e...:...." is "at end of file or not", and
 # a backslash makes ":" and "." literal.
-ROOT_LESS_PROMPT='?e(END) Space or q\: continue:Lines %lt-%lb of %L - Space\: next page, b\: back, q\: continue.'
+ROOT_LESS_PROMPT='?e(END) q\: continue:Lines %lt-%lb of %L - Space\: next page, b\: back, q\: continue.'
 
 # root_step_changelog - show the new ChangeLog entries, with less when
 # standard output is a terminal (LESSSECURE=1: no shell escape as root),
-# and ask whether to continue. Succeed when the user says yes. less -e
-# leaves at the second forward move at the end, so Space pages through to
-# the question once the last page has been shown.
+# and ask whether to continue. Succeed when the user says yes. Only q leaves
+# less: with -e a Space or Enter too many at the end went on to the question
+# and cancelled the run. New entries mark the upgrade as pending before they
+# are shown, so that a run stopped from here on leaves it marked.
 root_step_changelog() {
 	local file=${RUN_DIR}/changelog-new
 	[ -z "${RUN_STOP}" ] || return 1
 	root_changelog_new "${file}"
 	if [ -s "${file}" ]; then
+		root_state_save update upgrade_pending=1 || return 1
 		if [ -t 1 ]; then
-			LESSSECURE=1 /usr/bin/less -e "-Ps${ROOT_LESS_PROMPT}" -- "${file}" 7>&-
+			LESSSECURE=1 /usr/bin/less "-Ps${ROOT_LESS_PROMPT}" -- "${file}" 7>&-
 		else
 			cat -- "${file}"
 		fi
 	fi
-	if ! cycle_ask "Continue with the upgrade?"; then
+	if ! cycle_ask_yes_no "Continue with the upgrade?"; then
 		if [ -s "${file}" ]; then
 			root_stop cancelled update "the upgrade was not confirmed after the new ChangeLog entries"
 		else
@@ -1038,6 +1040,9 @@ root_step_upgrade_all() {
 		fi
 	fi
 	root_step_end upgrade-all "${CALL_RESULT}" "${CALL_REASON}"
+	case "${CALL_RESULT}" in
+	done | nothing) root_state_save upgrade-all upgrade_pending= ;;
+	esac
 }
 
 # root_step_blacklist - after the package steps, report every line of the

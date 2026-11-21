@@ -483,4 +483,33 @@ assert_equal "check holds the run lock during slackpkg" refused \
 assert_equal "check released the run lock" 0 \
 	"$(/usr/bin/flock -n -x 9 9<"${RUN_STATE_DIR}/run.lock"; echo $?)"
 
+# slackpkg sees no change once a run has updated the ChangeLog, but while
+# run-state says the packages of those entries are not installed, the check
+# still says that updates are available.
+update_fixture_new
+slackpkg_no_updates
+run_state_seed state=cancelled upgrade_pending=1
+run_update check
+assert_equal "pending upgrade: exit 1" 1 "${STATUS}"
+assert_equal "pending upgrade: says so" "Updates available." "${OUT}"
+assert_equal "pending upgrade: state" updates-available "$(status_get state)"
+assert_contains "pending upgrade: the log says why" "not installed" \
+	"$(tail -n 1 "${XDG_STATE_HOME}/slack-update/check.log")"
+
+run_state_seed state=completed
+run_update check
+assert_equal "pending upgrade gone: exit 0" 0 "${STATUS}"
+assert_equal "pending upgrade gone: state" no-new-updates "$(status_get state)"
+
+run_state_seed state=not-a-state upgrade_pending=1
+run_update check
+assert_equal "damaged run-state counts as nothing pending" no-new-updates \
+	"$(status_get state)"
+
+run_state_seed state=cancelled upgrade_pending=1
+slackpkg_unreachable
+run_update check
+assert_equal "pending upgrade: a failed check stays failed" check-failed \
+	"$(status_get state)"
+
 finish

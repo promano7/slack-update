@@ -867,7 +867,11 @@ status_main() {
 		;;
 	updates-available)
 		printf 'State: updates available\n'
-		printf '  There are new ChangeLog entries since the last `slackpkg update`.\n'
+		if update_upgrade_pending; then
+			printf '  A run brought new ChangeLog entries, and their packages are not installed yet.\n'
+		else
+			printf '  There are new ChangeLog entries since the last `slackpkg update`.\n'
+		fi
 		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
 		exit "${EXIT_UPDATES}"
 		;;
@@ -1016,6 +1020,30 @@ update_classify() {
 	return 0
 }
 
+# update_upgrade_pending - succeed when run-state says that a run brought new
+# ChangeLog entries and no run has finished upgrade-all since. In a subshell:
+# the CY_* and RS_* values of the caller stay as they are, and `status`, which
+# reads no other configuration, can call it too.
+update_upgrade_pending() {
+	(
+		cycle_config
+		cycle_state_read
+		[ "${RS_UPGRADE_PENDING}" = 1 ]
+	)
+}
+
+# update_pending_apply - after update_classify: slackpkg finds nothing new
+# once a run has updated the ChangeLog, so when the packages of those entries
+# are not installed yet, the updates are still available.
+update_pending_apply() {
+	CK_PENDING=0
+	[ "${CK_STATE}" = no-new-updates ] || return 0
+	update_upgrade_pending || return 0
+	CK_PENDING=1
+	CK_STATE=updates-available
+	CK_LINE="The ChangeLog is up to date, but the packages of its new entries are not installed."
+}
+
 # update_apply NOW - merge the classified check (CK_*) into the status
 # values (ST_*). ST_NOTIFIED is left alone.
 update_apply() {
@@ -1050,6 +1078,8 @@ update_notify_rule() {
 		if [ "${ST_NOTIFIED}" != updates-available ]; then
 			NOTE_SUMMARY="Slackware updates available"
 			NOTE_BODY="There are new ChangeLog entries since the last slackpkg update."
+			[ "${CK_PENDING}" -eq 0 ] ||
+				NOTE_BODY="The last update run did not install the new packages."
 			ST_NOTIFIED=updates-available
 		fi
 		;;
@@ -1178,6 +1208,7 @@ update_check_once() {
 
 	update_status_read "${dir}/status" || true
 	update_classify
+	update_pending_apply
 	now=$(update_now)
 	update_apply "${now}"
 	update_notify_rule "${now}"

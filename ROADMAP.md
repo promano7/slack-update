@@ -24,7 +24,8 @@ run 10. Milestone 4 (the tray icon; design in
 `make check`, and the finished tray ran on Cinnamon, KDE Plasma and Xfce, each
 under X11 and Wayland, on 2026-11-20 (facts 98 to 106). The final icons are in
 (2026-11-21); four of the five were seen on the six configurations (facts 107
-and 108). Left: the icon of a running update.
+and 108), the running one on KDE Plasma under Wayland (fact 109). Left: a real
+run with the fixes of fact 109.
 Milestones 5 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -430,8 +431,8 @@ with the network off showed the failed state, a missing status file the
 unknown state, and "Update" started a run in the desktop's terminal, with the
 running state during it and "no new updates" after it. Real run 11 upgraded 30
 packages from the tray on Cinnamon under X11. The final icons were
-seen on the six in four of the five states (facts 107 and 108); left: the
-icon of a running update. Every configuration tested had
+seen on the six in four of the five states (facts 107 and 108), and the
+running one on KDE Plasma under Wayland (fact 109). Every configuration tested had
 a host, so none is recorded as "no tray"; the exit without a host is tested in
 `make check`. The resident memory after an hour was 7696 KB (fact 106).
 
@@ -609,3 +610,4 @@ settled decision moves to the decision log.
 | 2026-11-18 | D11: `watch` stays the timer and the notifier; the tray only reads `status` and `run-state`, and "Check now" runs `slack-update check`. The tray implements StatusNotifierItem itself with GDBus and exports its menu with libdbusmenu-glib; no GTK, no libappindicator, no X11 tray fallback. It waits 120 seconds for a watcher with a registered host and otherwise logs it and exits, so a desktop without a tray keeps `watch`. One tray per user, by a well-known bus name. Its autostart entry is system-wide, next to the one of `watch`. Sources in `src/tray/`; the tray has make targets of its own, outside `all` and `install`, until its version is published. On Cinnamon the XApp status applet must be on the panel; it is not made a dependency. Details in `docs/design/milestone-4-tray-icon.md`. |
 | 2026-11-18 | D17: "Update" opens the terminal configured in the current desktop (Cinnamon: GSettings `org.cinnamon.desktop.default-applications.terminal`; KDE: `TerminalApplication` in `kdeglobals`; Xfce: `TerminalEmulator` in `helpers.rc`), falling back to `xterm -e` when it is unknown or cannot be started. The terminal runs a wrapper that keeps the window open until Enter. Root is obtained with `su` inside the terminal, as in Milestone 3; `pkexec` is not used. The tray learns that a run ended from `run-state` and `status`, not from the terminal. |
 | 2026-11-21 | The final tray icons are a colored disc with one symbol per state (check mark, down arrow, two arrows in a circle, cross, question mark), drawn as vectors for this project and licensed under the GPL. The author first proposed the Slackware "S" on the same discs and chose these instead: the logo is a trademark of Slackware Linux, Inc., this project cannot license it under the GPL, and no public permission for such a use was found. Cinnamon SlackBuilds ships the logo with no license or permission recorded in its repository. |
+| 2026-11-21 | After real run 12 (fact 109): the ChangeLog pager leaves only with `q`, and "Continue with the upgrade?" has no default and asks again until the answer is y or n. `run-state` gets `upgrade_pending`, set when a run brings new ChangeLog entries and cleared when `upgrade-all` ends as done or with nothing to do; while it is set, a check that finds nothing new reports `updates-available`, because `slackpkg check-updates` compares only the ChangeLog. |

@@ -438,12 +438,15 @@ cycle_lock_take() {
 # in result_STEP and reason_STEP are update, install_new, upgrade_all,
 # clean_system and kernel. blacklist_lost is the number of blacklist lines
 # lost during the run; the lines are in the file blacklist-lost of the run
-# directory. Each key KEY is read into RS_KEY in upper case.
+# directory. upgrade_pending is 1 from the moment a run brings new ChangeLog
+# entries until a run has finished upgrade-all: slackpkg check-updates cannot
+# tell, because update has already brought the local ChangeLog up to date.
+# Each key KEY is read into RS_KEY in upper case.
 CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
 reason_clean_system result_kernel reason_kernel restart_needed dotnew
-blacklist_lost"
+blacklist_lost upgrade_pending"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {
@@ -870,4 +873,20 @@ cycle_ask() {
 	y | Y) return 0 ;;
 	esac
 	return 1
+}
+
+# cycle_ask_yes_no QUESTION - print "QUESTION [y/n] " and read a line from the
+# standard input until it is y or n. There is no default: a key pressed by
+# mistake, or an empty line, asks again. End of input is "no".
+cycle_ask_yes_no() {
+	local answer
+	while :; do
+		printf '%s [y/n] ' "$1"
+		IFS= read -r answer || return 1
+		case "${answer}" in
+		y | Y) return 0 ;;
+		n | N) return 1 ;;
+		esac
+		printf 'Please answer y or n.\n'
+	done
 }

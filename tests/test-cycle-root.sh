@@ -216,7 +216,7 @@ assert_equal "the new ChangeLog entry is shown" yes \
 	"$(printf '%s\n' "${OUT}" | grep -qxF "${NEW_ENTRY}" && echo yes)"
 assert_equal "the old ChangeLog entries are not shown" "" \
 	"$(printf '%s\n' "${OUT}" | grep -F 'a/old-1.0-x86_64-1.txz')"
-assert_contains "the run asks to continue after the ChangeLog" "Continue with the upgrade? [y/N]" "${OUT}"
+assert_contains "the run asks to continue after the ChangeLog" "Continue with the upgrade? [y/n]" "${OUT}"
 dir=$(run_dirs)
 assert_equal "one run directory" 1 "$(run_dirs | wc -l)"
 assert_equal "run-state names the journal" "${dir}/journal" "$(state_get journal)"
@@ -356,7 +356,7 @@ assert_contains "the reason names the package" foo-1.0-x86_64-1_test "$(state_ge
 assert_contains "the blacklist line is shown" "[0-9]+_test" "${OUT}${ERR}"
 assert_equal "a tagged candidate: completed with warnings" completed-with-warnings "$(state_get state)"
 assert_equal "a tagged candidate: exit 1" 1 "${STATUS}"
-assert_equal "an accepted warning is not asked" 1 \
+assert_equal "an accepted warning is not asked" 0 \
 	"$(printf '%s\n' "${OUT}" | grep -o '\[y/N\]' | wc -l)"
 
 new_run
@@ -423,7 +423,7 @@ new_run
 export FAKE_DF_FREE=7340032
 run_with $'y\n' --accepted=space-warn
 assert_equal "an accepted warning: the run goes on" "0 completed" "${STATUS} $(state_get state)"
-assert_equal "an accepted warning: one question only" 1 \
+assert_equal "an accepted warning: only the ChangeLog question" 0 \
 	"$(printf '%s\n' "${OUT}" | grep -o '\[y/N\]' | wc -l)"
 
 new_run
@@ -687,27 +687,108 @@ assert_equal "SIGTERM to the root phase: the step ends, then cancelled" "cancell
 assert_equal "SIGTERM: no further slackpkg step" "update check-updates install-new upgrade-all" "$(calls)"
 assert_equal "SIGTERM: exit 2" 2 "${STATUS}"
 
-# The ChangeLog pager at a real terminal: its prompt names the keys, and a
-# Space at the end leaves it (less -e), so the run goes on to the question.
-# The feeder types a Space, then n (the ChangeLog question).
+# The ChangeLog question has no default: an answer that is not y or n, or an
+# empty line, asks again, so a stray key cannot cancel the run.
+new_run
+run_with $'maybe\n\nq\ny\n'
+assert_equal "question: stray answers, then y: the run goes on" \
+	"0 completed" "${STATUS} $(state_get state)"
+assert_equal "question: each stray answer asks again" 3 \
+	"$(printf '%s\n' "${OUT}" | grep -c 'Please answer y or n\.')"
+
+new_run
+run_with $'x\nn\n'
+assert_equal "question: a stray answer, then n: cancelled at update" \
+	"cancelled update" "$(state_get state) $(state_get step)"
+
+# upgrade_pending: the local ChangeLog has entries whose packages no run has
+# installed yet. slackpkg check-updates cannot tell, because update already
+# brought the ChangeLog up to date.
+new_run
+run_with $'n\n'
+assert_equal "pending: set when the new entries are not installed" 1 \
+	"$(state_get upgrade_pending)"
+next_run
+rm -f "${FAKE_SLACKPKG_DIR}/update.run"
+run_with $'n\n'
+assert_equal "pending: kept by a later run that also stops" 1 \
+	"$(state_get upgrade_pending)"
+next_run
+rm -f "${FAKE_SLACKPKG_DIR}/update.run"
+program upgrade-all status 20
+run_with $'y\n'
+assert_equal "pending: the later run completes" completed "$(state_get state)"
+assert_equal "pending: cleared when upgrade-all has nothing left" "" \
+	"$(state_get upgrade_pending)"
+
+new_run
+program upgrade-all run "touch '${PKGS}/foo-1.1-x86_64-1'"
+run_with $'y\n'
+assert_equal "pending: cleared when upgrade-all changed packages" "" \
+	"$(state_get upgrade_pending)"
+
+# Exit 0 with no package changed: declined in slackpkg's dialog.
+new_run
+run_with $'y\n'
+assert_equal "pending: kept when upgrade-all is declined" \
+	"declined 1" "$(state_get result_upgrade_all) $(state_get upgrade_pending)"
+
+new_run
+rm -f "${FAKE_SLACKPKG_DIR}/update.run"
+run_with $'n\n'
+assert_equal "pending: not set when there were no new entries" "" \
+	"$(state_get upgrade_pending)"
+
+new_run
+program install-new status 1
+program install-new stdout $'DIALOG ERROR\n'
+run_with $'y\n'
+assert_equal "pending: kept when a step before upgrade-all fails" 1 \
+	"$(state_get upgrade_pending)"
+
+new_run
+program upgrade-all status 1
+program upgrade-all stdout $'DIALOG ERROR\n'
+run_with $'y\n'
+assert_equal "pending: kept when upgrade-all fails" 1 \
+	"$(state_get upgrade_pending)"
+
+# The ChangeLog pager at a real terminal: its prompt names the keys, and only
+# q leaves it, so a Space or an Enter too many stays in less and cannot reach
+# the question. The feeder types those keys, q, two stray answers and y.
 feed_pager() {
+	local i
 	wait_for_call check-updates || return 0
 	sleep 0.5
 	printf ' '
+	sleep 0.3
+	printf ' '
+	sleep 0.3
+	printf '\n'
+	sleep 0.3
+	printf 'q'
 	sleep 0.5
-	printf 'n\n'
-	sleep 1
+	printf 'x\n'
+	sleep 0.3
+	printf '\n'
+	sleep 0.3
+	printf 'y\n'
+	for i in $(seq 1 100); do
+		[ "$(state_get state)" = in-progress ] || break
+		sleep 0.1
+	done
+	sleep 0.3
 }
 
 if [ -x /usr/bin/script ] && [ -x /usr/bin/less ]; then
 	new_run
-	feed_pager | SHELL=/bin/bash TERM=vt100 timeout 20 /usr/bin/script -q -e -c \
+	feed_pager | SHELL=/bin/bash TERM=vt100 timeout 30 /usr/bin/script -q -e -c \
 		"$(printf '%q ' "${SLACK_UPDATE_ROOT_PHASE_BUILT}" run)" "${FIXTURE}/terminal.log" \
 		>/dev/null 2>&1
-	assert_contains "pager: the prompt at the end names the keys" \
-		"(END) Space or q: continue" "$(cat "${FIXTURE}/terminal.log")"
-	assert_equal "pager: a Space at the end leaves it, and n cancels at update" \
-		"cancelled update" "$(state_get state) $(state_get step)"
+	assert_contains "pager: the prompt at the end names the key" \
+		"(END) q: continue" "$(cat "${FIXTURE}/terminal.log")"
+	assert_equal "pager: keys too many do not cancel the run" \
+		completed "$(state_get state)"
 else
 	fail "the ChangeLog pager at a terminal" "/usr/bin/script or /usr/bin/less is missing"
 fi

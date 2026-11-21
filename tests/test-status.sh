@@ -52,6 +52,14 @@ status_seed state=updates-available
 run_update status
 assert_equal "updates exits 1" 1 "${STATUS}"
 assert_contains "updates state" "State: updates available" "${OUT}"
+assert_contains "updates wording" "There are new ChangeLog entries" "${OUT}"
+
+run_state_seed state=cancelled upgrade_pending=1
+run_update status
+assert_equal "pending upgrade: exits 1" 1 "${STATUS}"
+assert_contains "pending upgrade: says what is left" \
+	"their packages are not installed yet" "${OUT}"
+rm -f "${RUN_STATE_DIR}/run-state"
 
 status_seed state=check-failed reason=mirror-unreachable failures=2 \
 	failing_since=1794481200 succeeded=0
