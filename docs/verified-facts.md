@@ -264,6 +264,7 @@ the VirtualBox snapshot `before-install-2026-11-14` taken.
 | 115 | Real run 14 (`run-2026-11-21T16-31-59`, 16:31:59 to 16:33:07, commit `6804d40` installed), started by the author from a system terminal, after a snapshot, with `org.kde.kcalc` and its runtime just installed with `--user`. No slackpkg package changed. `flatpak-system` ran as root inside `script` and tmux, showed one question, `Proceed with these changes to the system installation? [Y/n]: y`, and updated the 3 pending refs in 28 s (exit 0, `done`); their active commits are now those of the remote. `flatpak-user` found nothing pending (`nothing`), so a run has not yet updated the user installation. The run ended `completed-with-warnings` (exit 1) only because of the 49 `.new` files. Afterwards `remote-ls --updates --all` printed nothing for either installation, and `status` was `no-new-updates` with `flatpak=none`. The home holds 27 root-owned files, the newest from 2026-11-19, and none newer than the run. `find ~ -user root` does not end in reasonable time, because it walks the pCloud mount; `-xdev` avoids it. The update check at the end of the run left a `wget-log` in the directory the run was started from; the home holds 18 more from earlier runs (2026-11-14 to 2026-11-21). | run |
 | 116 | The cause of the `wget-log` of fact 115, 2026-11-21, on a real pty with wget 1.25.0 and a local HTTP server. `out=$(timeout -k 10 20 wget ... 2>&1)` leaves a `wget-log` in the current directory, because `timeout` runs in a process group of its own and wget sees a terminal whose foreground group is another one. The same call without `timeout`, with `</dev/null`, or with `timeout --foreground` leaves none. The real `slackpkg check-updates` gives the same exit code and the same output with its standard input on the terminal and on `/dev/null`, with the network (exit 0, the "No updated packages" line) and without it (exit 0, one empty line), because slackpkg sends the output of that download to `/dev/null`. So the check runs it with `</dev/null`. | run |
 | 117 | Real run 15 (`run-2026-11-22T09-26-44`, 09:26:44 to 10:26:43, commit `79fead0` installed), started with "Update" from the tray (09:26:21) on Cinnamon under X11 (login 09:21:04, tray registered 09:21:11). The author saw the blue icon of a running update, the first time outside KDE Plasma under Wayland (fact 109). `update` done, `install-new` done with 1 package, `upgrade-all` done with 517 packages in 3477 s, `clean-system` nothing, kernel check none. `flatpak-system` and `flatpak-user` found nothing pending, so this run does not count toward the five of Milestone 5. `run-state` `completed-with-warnings` (49 `.new` files), exit 1. The check at the end (10:26:58) wrote `no-new-updates`, and the breakage check found the same single known finding before and after. `find ~ -xdev -user root -newermt` with the start of the run prints nothing. The home holds 28 root-owned files: the 27 of fact 115 and a `.deb` in `Descargas` whose inode changed on 2026-11-21 at 19:04, outside any run. The home holds no `wget-log`, so the fix of fact 116 held in a real run. | run |
+| 118 | Real run 16 (`run-2026-11-23T17-28-24`, 17:28:24 to 17:30:23, code of commit `79fead0` installed), started with "Update" from the tray (17:28:02) on Xfce under X11 (login 17:25:17, tray registered 17:25:19). The author saw the blue icon of a running update. `update` done, `install-new` nothing, `upgrade-all` done with the 6 packages of the ChangeLog entry of Sun Nov 22 23:00:41 UTC, `clean-system` nothing, kernel check none. `flatpak-system` ran as root inside `script` and tmux, showed one question, `Proceed with these changes to the system installation? [Y/n]: Y`, and updated 3 refs in 22 s (`org.gnome.gedit`, its `.Locale` and `com.github.IsmaelMartinez.teams_for_linux`; exit 0, `done`). `flatpak-user` found nothing pending (`nothing`). The user installation holds 14 refs, among them Chromium and Discord, deployed on 2026-11-21 at 19:39 and 19:41, and none has been deployed since, so a run has not yet updated it. `run-state` `completed-with-warnings` (49 `.new` files), exit 1. Afterwards `remote-ls --updates --all` printed nothing for either installation, and the check at the end (17:30:38) wrote `no-new-updates` with `flatpak=none`. The breakage check found the same single known finding before and after. `find ~ -xdev -user root`, by modification and by inode change since the start of the run, prints nothing; the home still holds 28 root-owned files and no `wget-log`. This is run 2 of the 5 of Milestone 5. | run |
 
 ## Not yet verified
 
@@ -275,10 +276,12 @@ outside source. Each names the milestone of the roadmap that will check it.
   root (fact 75). The `.new` prompt, a kernel upgrade and `update-grub` run by
   the kernel package were seen in real run 10 (fact 88). (The first real run
   after a slackpkg upgrade is published)
-- The final icon of a running update on the desktops other than KDE Plasma
-  under Wayland (fact 109). The running state itself was shown on all six with
-  the stand-in icons (facts 99 to 104), and the other four final icons on all
-  six (facts 107 and 108). (The next real runs)
+- The final icon of a running update on Cinnamon under Wayland, KDE Plasma
+  under X11 and Xfce under Wayland. It was seen on KDE Plasma under Wayland,
+  Cinnamon under X11 and Xfce under X11 (facts 109, 117 and 118). The running
+  state itself was shown on all six with the stand-in icons (facts 99 to 104),
+  and the other four final icons on all six (facts 107 and 108). (The next
+  real runs)
 - The question with no default answered with a stray key in a real run. It is
   shown at a test terminal in `make check`; real run 13 kept and cleared
   `upgrade_pending` (fact 110). (The next real run with new ChangeLog entries)
@@ -288,8 +291,8 @@ outside source. Each names the milestone of the roadmap that will check it.
   and at the tool's own question, not at a dialog (facts 80 and 88). (The next
   real run that shows the package list of `upgrade-all`)
 - `flatpak update --user` with a real pending update, inside a real run. Real
-  run 14 updated the system installation and found nothing pending for the
-  user (fact 115). (The next real run with a user update pending)
+  runs 14 and 16 updated the system installation and found nothing pending for
+  the user (facts 115 and 118). (The next real run with a user update pending)
 - That a released Slackware 16.0 has `VERSION_CODENAME=stable` and
   `VERSION_ID=16.0` in `/etc/os-release`. -current has `current` (fact 72).
   (Publication, the 16.0 test)

@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-22):** Milestones 0 to 4 are closed. Milestone 1 closed
+**Status (2026-11-23):** Milestones 0 to 4 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -28,10 +28,11 @@ targets until its version is published.
 Milestone 5 (Flatpak) has D20 settled and its design in
 `docs/design/milestone-5-flatpak.md`. Its code is done and tested in
 `make check` with a fake Flatpak (2026-11-21), and `sudo make check-root`
-passed (fact 114). Real run 14 updated the system installation (fact 115); no
-run has updated a user installation yet, so its exit criteria are open. Real
-run 15 had no Flatpak update pending and showed the blue icon on Cinnamon under
-X11 (fact 117).
+passed (fact 114). Real runs 14 and 16 updated the system installation (facts
+115 and 118); no run has updated a user installation yet, so its exit criteria
+are open. Real run 15 had no Flatpak update pending (fact 117). The blue icon
+of a running update has been seen on KDE Plasma under Wayland, Cinnamon under
+X11 and Xfce under X11 (facts 109, 117 and 118).
 Milestones 6 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -464,10 +465,10 @@ These boxes mean the code is done and tested with a fake Flatpak in
 Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.
 
-Progress: 1 of 5 runs (real run 14, fact 115). It updated the system
-installation and left no new root-owned file; the user installation had nothing
-pending. Real run 15 (fact 117) had no Flatpak update pending, so it does not
-count.
+Progress: 2 of 5 runs (real runs 14 and 16, facts 115 and 118). Both updated
+the system installation and left no new root-owned file; the user installation
+had nothing pending in either. Real run 15 (fact 117) had no Flatpak update
+pending, so it does not count.
 
 ## Milestone 6 - SBo upgrades
 
