@@ -28,9 +28,9 @@ targets until its version is published.
 Milestone 5 (Flatpak) has D20 settled and its design in
 `docs/design/milestone-5-flatpak.md`. Its code is done and tested in
 `make check` with a fake Flatpak (2026-11-21), and `sudo make check-root`
-passed (fact 114). Real runs 14 and 16 updated the system installation (facts
-115 and 118); no run has updated a user installation yet, so its exit criteria
-are open. Real run 15 had no Flatpak update pending (fact 117). The blue icon
+passed (fact 114). Real runs 14, 16 and 17 updated the system installation
+(facts 115, 118 and 119); no run has updated a user installation yet, so its
+exit criteria are open. Real run 15 had no Flatpak update pending (fact 117). The blue icon
 of a running update has been seen on KDE Plasma under Wayland, Cinnamon under
 X11 and Xfce under X11 (facts 109, 117 and 118).
 Milestones 6 to 8 are not started; a few measurements for them were made early
@@ -465,10 +465,10 @@ These boxes mean the code is done and tested with a fake Flatpak in
 Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.
 
-Progress: 2 of 5 runs (real runs 14 and 16, facts 115 and 118). Both updated
-the system installation and left no new root-owned file; the user installation
-had nothing pending in either. Real run 15 (fact 117) had no Flatpak update
-pending, so it does not count.
+Progress: 3 of 5 runs (real runs 14, 16 and 17, facts 115, 118 and 119). All
+three updated the system installation and left no new root-owned file; the user
+installation had nothing pending in any of them. Real run 15 (fact 117) had no
+Flatpak update pending, so it does not count.
 
 ## Milestone 6 - SBo upgrades
 
