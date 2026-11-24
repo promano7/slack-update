@@ -2249,6 +2249,122 @@ upgrade_summary_breakage() {
 	esac
 }
 
+# upgrade_sbo_shown - succeed when the summary has an sbo line: sbopkg can be
+# used and an _SBo package is installed. A machine without either keeps the
+# summary it had before SBo (the root phase skips the step in both cases).
+upgrade_sbo_shown() {
+	sbo_present && [ -n "$(sbo_installed)" ]
+}
+
+# upgrade_sbo_results_read - read RUN_DIR/sbo-results (the directory of the
+# journal) into SBO_ROWS, one tab separated line per element, as the sbo
+# step wrote them: NAME OLD NEW WHY RESULT REASON LOG. Succeed when the file
+# was read; fail when it is missing or unreadable.
+upgrade_sbo_results_read() {
+	local file=${RS_JOURNAL%/*}/sbo-results line
+	SBO_ROWS=()
+	[ -n "${RS_JOURNAL}" ] && [ -f "${file}" ] && [ -r "${file}" ] || return 1
+	while IFS= read -r line || [ -n "${line}" ]; do
+		SBO_ROWS+=("${line}")
+	done <"${file}"
+	return 0
+}
+
+# upgrade_summary_sbo - under the sbo line: one line for each package of
+# sbo-results with its versions and result, then one for each note (a
+# dependency that was not touched, and why). A file that is missing or
+# unreadable gives one line saying so, where the step has results to show.
+upgrade_summary_sbo() {
+	local row name old new why res reason log expected=0
+	local -a notes=()
+	case "${RS_RESULT_SBO}" in
+	done | incomplete) expected=1 ;;
+	esac
+	[ -z "${RS_SBO_COUNTS}" ] || expected=1
+	if ! upgrade_sbo_results_read; then
+		[ "${expected}" -eq 0 ] ||
+			printf '    (sbo-results cannot be read: %s/sbo-results)\n' "${RS_JOURNAL%/*}"
+		return 0
+	fi
+	for row in "${SBO_ROWS[@]}"; do
+		IFS=$'\t' read -r name old new why res reason log <<<"${row}"
+		case "${res}" in
+		note) notes+=("    skipped ${name}: ${reason}") ;;
+		done | failed | source-missing | skipped)
+			printf '    %s' "${name}"
+			if [ "${old}" != - ] || [ "${new}" != - ]; then
+				printf ' %s -> %s' "${old}" "${new}"
+			fi
+			printf '  %s' "${res}"
+			# The reason of a missing source is long: Next gives it.
+			if [ -n "${reason}" ] && [ "${reason}" != - ] && [ "${res}" != source-missing ]; then
+				printf ' (%s)' "${reason}"
+			fi
+			printf '\n'
+			;;
+		esac
+	done
+	for row in "${notes[@]}"; do
+		printf '%s\n' "${row}"
+	done
+}
+
+# upgrade_sbo_next DIR - add the Next items for the sbo step to the array
+# "next" of upgrade_summary_next, which calls it. DIR is the run directory.
+# The skips are told apart by run-state: sbo_counts is set when the step
+# listed packages (every update blocked), and empty for the skips of the
+# configuration of sbopkg, which come after the file sbo-results is created.
+upgrade_sbo_next() {
+	local dir=$1 row name old new why res reason log
+	upgrade_sbo_shown || return 0
+	case "${RS_RESULT_SBO}" in
+	declined)
+		next+=("the SBo updates are still pending: run ${PROGRAM_NAME} upgrade again, or build them with sbopkg by hand")
+		;;
+	cancelled)
+		if cycle_flatpak_present; then
+			next+=("SBo and Flatpak updates may still be pending: run ${PROGRAM_NAME} upgrade again, or update them by hand")
+		else
+			next+=("SBo updates may still be pending: run ${PROGRAM_NAME} upgrade again, or build them with sbopkg by hand")
+		fi
+		;;
+	skipped)
+		if [ -n "${RS_SBO_COUNTS}" ]; then
+			next+=("SBo updates are still pending: ${RS_REASON_SBO%: see the lines above} (see the lines under sbo above)")
+		elif [ -f "${dir}/sbo-results" ]; then
+			next+=("SBo was not built: ${RS_REASON_SBO}; the SBo updates stay pending")
+		fi
+		;;
+	failed)
+		[ -n "${RS_SBO_COUNTS}" ] ||
+			next+=("read the logs in ${dir} to see why the SBo step failed, fix the cause, then run ${PROGRAM_NAME} upgrade again")
+		;;
+	esac
+	case "${RS_RESULT_SBO}" in
+	done | incomplete | failed | cancelled) ;;
+	*) return 0 ;;
+	esac
+	upgrade_sbo_results_read || return 0
+	for row in "${SBO_ROWS[@]}"; do
+		IFS=$'\t' read -r name old new why res reason log <<<"${row}"
+		case "${res}" in
+		failed)
+			if [ -n "${log}" ] && [ "${log}" != - ]; then
+				next+=("${name} did not build: see ${dir}/${log}, fix the cause, then build it by hand or run ${PROGRAM_NAME} upgrade again")
+			else
+				next+=("${name} did not build: see the logs in ${dir}, fix the cause, then build it by hand or run ${PROGRAM_NAME} upgrade again")
+			fi
+			;;
+		source-missing)
+			next+=("${name} has no source: ${reason}; then run ${PROGRAM_NAME} upgrade again")
+			;;
+		skipped)
+			next+=("${name} not built: ${reason}")
+			;;
+		esac
+	done
+}
+
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
 # of the run, BREAKAGE 1 when the breakage check gave a warning.
 upgrade_summary_next() {
@@ -2275,6 +2391,7 @@ upgrade_summary_next() {
 	esac
 	[ "$2" -eq 0 ] ||
 		next+=("run ${PROGRAM_NAME} broken to see the broken packages, and rebuild them")
+	upgrade_sbo_next "${dir}"
 	# The system step is the root phase's, with its log in the run
 	# directory; the user step's log is in the user's state directory.
 	[ "${RS_RESULT_FLATPAK_SYSTEM}" != failed ] || where="the logs in ${dir}"
@@ -2328,7 +2445,7 @@ upgrade_summary_next() {
 # phase's result only.
 upgrade_summary() {
 	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
-	local state=${RS_STATE} reason=${RS_REASON} breakage=0 step key result why warning width=13
+	local state=${RS_STATE} reason=${RS_REASON} breakage=0 sbo=0 step key result why warning width=13
 	local -a warnings=()
 	case "${UPGRADE_BREAKAGE}" in
 	compared | uncompared) [ -z "${UPGRADE_NEW}" ] || breakage=1 ;;
@@ -2363,8 +2480,10 @@ upgrade_summary() {
 		;;
 	*) printf 'The result of the run cannot be read from %s.\n' "${CY_STATE_DIR}/run-state" ;;
 	esac
-	for step in update install-new upgrade-all clean-system kernel flatpak-system; do
+	upgrade_sbo_shown && sbo=1
+	for step in update install-new upgrade-all clean-system kernel sbo flatpak-system; do
 		[ "${step}" != flatpak-system ] || [ "${width}" -eq 14 ] || continue
+		[ "${step}" != sbo ] || [ "${sbo}" -eq 1 ] || continue
 		key=${step//-/_}
 		result=RS_RESULT_${key^^}
 		why=RS_REASON_${key^^}
@@ -2373,6 +2492,7 @@ upgrade_summary() {
 		else
 			upgrade_result_line "${step}" "${!result}" "${!why}" "${width}"
 		fi
+		[ "${step}" != sbo ] || upgrade_summary_sbo
 	done
 	[ "${width}" -ne 14 ] || upgrade_result_line flatpak-user "${UPGRADE_FP_RESULT}" "${UPGRADE_FP_REASON}" "${width}"
 	upgrade_summary_kernel
@@ -2553,6 +2673,10 @@ upgrade_flatpak_user() {
 	esac
 	if [ "${RS_RESULT_FLATPAK_SYSTEM}" = cancelled ]; then
 		upgrade_flatpak_end skipped "flatpak-system was cancelled"
+		return 0
+	fi
+	if [ "${RS_RESULT_SBO}" = cancelled ]; then
+		upgrade_flatpak_end skipped "the SBo step was cancelled"
 		return 0
 	fi
 	UPGRADE_FP_SIGNAL=0
