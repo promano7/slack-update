@@ -604,13 +604,31 @@ chmod 755 "${FIXTURE}/bin/tmux"
 export SLACK_UPDATE_TMUX="${FIXTURE}/bin/tmux"
 mkdir -p "${USER_STATE}"
 printf 'format=1\nexit=0\n' >"${USER_STATE}/upgrade-exit"
+# A process of an earlier run that still holds its upgrade.lock: with no
+# session, the lock is stale and must not keep the tray on "in progress".
+: >"${USER_STATE}/upgrade.lock"
+(
+	exec 8>>"${USER_STATE}/upgrade.lock"
+	/usr/bin/flock -x 8
+	exec sleep 30
+) &
+stale_holder=$!
+sleep 0.3
 run_with "" upgrade
+kill "${stale_holder}" 2>/dev/null
+wait "${stale_holder}" 2>/dev/null
 assert_equal "tmux fails: a result of an earlier run is not used, exit 2" 2 "${STATUS}"
+assert_equal "tmux fails: a stale upgrade.lock is removed" no \
+	"$(if [ -e "${USER_STATE}/upgrade.lock" ]; then echo yes; else echo no; fi)"
 
 # --- attach ---
 new_upgrade
+mkdir -p "${USER_STATE}"
+: >"${USER_STATE}/upgrade.lock"
 run_cycle attach
 assert_equal "attach with no session: exit 3" 3 "${STATUS}"
+assert_equal "attach with no session: a stale upgrade.lock is removed" no \
+	"$(if [ -e "${USER_STATE}/upgrade.lock" ]; then echo yes; else echo no; fi)"
 assert_contains "attach with no session: the message" "No run is in progress." "${OUT}${ERR}"
 assert_equal "attach with no session: no attach call" 0 "$(count " attach" "$(logged "${FAKE_TMUX_LOG}")")"
 

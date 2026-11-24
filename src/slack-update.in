@@ -1740,6 +1740,17 @@ upgrade_user_lock() {
 	return 1
 }
 
+# upgrade_stale_lock_remove - remove upgrade.lock from the state directory,
+# called only when there is no tmux session: the session exists from before
+# the lock is taken until after it is released, so the lock is then stale. A
+# process that a killed run left with the lock open would otherwise keep the
+# tray on "Update in progress" while upgrade-exit is missing.
+upgrade_stale_lock_remove() {
+	local dir
+	dir=$(update_state_dir) || return 0
+	rm -f -- "${dir}/upgrade.lock" 2>/dev/null || true
+}
+
 # upgrade_user_unlock - release the lock of upgrade_user_lock, if held.
 upgrade_user_unlock() {
 	[ -z "${UPGRADE_LOCK_FD}" ] || exec {UPGRADE_LOCK_FD}>&-
@@ -2437,6 +2448,7 @@ upgrade_main() {
 
 	upgrade_preflight
 	[ -z "${UPGRADE_ACCEPTED}" ] || args+=("--accepted=${UPGRADE_ACCEPTED}")
+	upgrade_stale_lock_remove
 	rm -f -- "${dir}/upgrade-exit" 2>/dev/null
 	[ ! -e "${dir}/upgrade-exit" ] ||
 		upgrade_refuse "cannot remove the result of the last run, ${dir}/upgrade-exit"
@@ -2454,6 +2466,7 @@ attach_main() {
 	fi
 	cycle_config
 	if ! upgrade_has_session; then
+		upgrade_stale_lock_remove
 		printf 'No run is in progress.\n'
 		exit "${EXIT_REFUSED}"
 	fi

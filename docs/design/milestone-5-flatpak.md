@@ -301,6 +301,11 @@ is printed, so that it never looks as if the run were over while
   timed read of the tray then corrects the icon.
 - In this state "Update" attaches to the open session, as during the root
   phase.
+- `attach` with no session, and `upgrade` before it starts a new session,
+  remove `upgrade.lock`. The session exists from before the lock is taken
+  until after it is released, so a lock with no session is stale: a process
+  that a killed run left with the lock open would otherwise keep the icon
+  blue, and "Show the running update" would lead nowhere.
 - Only the user who started the run sees the user phase as "Update in
   progress"; another user's tray sees the root phase only, as before.
 
