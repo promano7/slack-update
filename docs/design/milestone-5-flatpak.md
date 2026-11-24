@@ -364,6 +364,8 @@ installations both updated and no file owned by root left in the user's home
 start of the run: `-xdev` keeps `find` out of the pCloud mount, and the
 author's home already holds older root-owned files, fact 115).
 
+Met on 2026-11-24 by real runs 14 and 16 to 19 (facts 115 and 118 to 121).
+
 The test machine has no user installation today, so the author installs one
 application with `--user` before these runs. The real runs follow the procedure
 in `BUILD.md`, "Tests that need root", with a snapshot and a fresh bundle.

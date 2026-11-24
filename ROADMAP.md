@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-24):** Milestones 0 to 4 are closed. Milestone 1 closed
+**Status (2026-11-24):** Milestones 0 to 5 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -25,15 +25,14 @@ run 10. Milestone 4 (the tray icon; design in
 X11 and Wayland, and has its final icons (facts 98 to 108). Its real runs
 brought two fixes to the cycle (facts 109 to 111). The tray keeps its own make
 targets until its version is published.
-Milestone 5 (Flatpak) has D20 settled and its design in
-`docs/design/milestone-5-flatpak.md`. Its code is done and tested in
-`make check` with a fake Flatpak (2026-11-21), and `sudo make check-root`
-passed (fact 114). Real runs 14, 16 and 17 updated the system installation
-(facts 115, 118 and 119), and real run 18 the user installation (fact 120): 4
-of the 5 runs of its exit criteria. Real run 15 had no Flatpak update pending
-(fact 117). The blue icon of a running update has been seen on KDE Plasma under
-Wayland, Cinnamon under X11 and Wayland, and Xfce under X11 (facts 109, 117,
-118 and 120).
+Milestone 5 (Flatpak; D20 settled, design in
+`docs/design/milestone-5-flatpak.md`) closed on 2026-11-24: `sudo make
+check-root` passed (fact 114), and five real runs updated Flatpak, the system
+installation in runs 14, 16, 17 and 19 and the user installation in runs 18
+and 19, with no root-owned file left in the home (facts 115 and 118 to 121).
+Run 18 brought a change to the tray, which now shows the whole run as in
+progress (facts 120 and 121). The blue icon of a running update has been seen
+on every desktop but KDE Plasma under X11.
 Milestones 6 to 8 are not started; a few measurements for them were made early
 and are already ticked.
 
@@ -461,20 +460,20 @@ in the update check.
 - [x] Show the whole run in its tmux session as "Update in progress" in the
       tray, not only the root phase (2026-11-24; `upgrade.lock` in the user's
       state directory, design "The user phase in the tray"; after real run 18,
-      fact 120). Not yet installed or seen in a real run.
-
-These boxes mean the code is done and tested with a fake Flatpak in
-`make check`, and that `sudo make check-root` passed with the Flatpak assertion
-(fact 114). Not yet done: the real runs below.
+      fact 120). Seen in real run 19 on Xfce under Wayland (fact 121).
 
 Exit criteria: five runs with real flatpak updates, with system and user
 installations both updated and no file owned by root left in the user's home.
 
-Progress: 4 of 5 runs (real runs 14, 16, 17 and 18, facts 115, 118, 119 and
-120). Runs 14, 16 and 17 updated the system installation; run 18 updated the
-user installation, with nothing pending for the system. None left a new
-root-owned file. Real run 15 (fact 117) had no Flatpak update pending, so it
-does not count.
+All met on 2026-11-24. The code was tested with a fake Flatpak in `make check`,
+and `sudo make check-root` passed with the Flatpak assertion (fact 114); the
+root phase has not changed since. Five real runs updated Flatpak: the system
+installation in runs 14, 16, 17 and 19, the user installation in runs 18 and
+19 (facts 115 and 118 to 121). Each asked one question for each installation
+it updated, and none left a new root-owned file in the home. Run 17 was the
+first with Flatpak updates and none from slackpkg, shown as "updates
+available" (fact 119). Real run 15 had no Flatpak update pending and does not
+count (fact 117).
 
 ## Milestone 6 - SBo upgrades
 
@@ -558,15 +557,16 @@ to run commands as root on it.
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
 | -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21) |
-| -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21) |
 | -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
-| -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-21) |
-| -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-21), 5 (2026-11-24) |
+| -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21), 5 (2026-11-24) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
-matters only for Milestone 4. Planned rows, not started: Slackware 16.0;
-slackpkg+.
+matters only for the tray; Milestone 5 is listed on the desktops of its real
+runs that have the desktop recorded (runs 16 to 19). Planned rows, not
+started: Slackware 16.0; slackpkg+.
 
 ## Open decisions
 
@@ -635,3 +635,4 @@ settled decision moves to the decision log.
 | 2026-11-21 | The final tray icons are a colored disc with one symbol per state (check mark, down arrow, two arrows in a circle, cross, question mark), drawn as vectors for this project and licensed under the GPL. The author first proposed the Slackware "S" on the same discs and chose these instead: the logo is a trademark of Slackware Linux, Inc., this project cannot license it under the GPL, and no public permission for such a use was found. Cinnamon SlackBuilds ships the logo with no license or permission recorded in its repository. |
 | 2026-11-21 | After real run 12 (fact 109): the ChangeLog pager leaves only with `q`, and "Continue with the upgrade?" has no default and asks again until the answer is y or n. `run-state` gets `upgrade_pending`, set when a run brings new ChangeLog entries and cleared when `upgrade-all` ends as done or with nothing to do; while it is set, a check that finds nothing new reports `updates-available`, because `slackpkg check-updates` compares only the ChangeLog. |
 | 2026-11-21 | D20: the Flatpak system installation is updated as root, as the last step of the root phase, and not through polkit: a session that is not active and local would need the root password again, and a run in a detached tmux session could wait for it. Applications, runtimes and extensions all count as updates. Flatpak keeps its own confirmation, so new permissions are never accepted unseen. Details in `docs/design/milestone-5-flatpak.md`. |
+| 2026-11-24 | After real run 18 (fact 120): the tray shows the whole run in its tmux session as "Update in progress", not only the root phase. `upgrade --in-session` holds `upgrade.lock` in the user's state directory until `upgrade-exit` is written; a lock with no session is stale and is removed. Details in `docs/design/milestone-5-flatpak.md`, "The user phase in the tray". |
