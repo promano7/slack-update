@@ -33,8 +33,10 @@ and 19, with no root-owned file left in the home (facts 115 and 118 to 121).
 Run 18 brought a change to the tray, which now shows the whole run as in
 progress (facts 120 and 121). The blue icon of a running update has been seen
 on every desktop but KDE Plasma under X11.
-Milestones 6 to 8 are not started; a few measurements for them were made early
-and are already ticked.
+Milestone 6 (SBo) has D21 and D22 settled and its design in
+`docs/design/milestone-6-sbo.md`; its code is not started. Milestones 7 and 8
+are not started; a few measurements for them were made early and are already
+ticked.
 
 ## How to read this file
 
@@ -480,7 +482,7 @@ count (fact 117).
 Goal: upgrade installed SlackBuilds.org packages through sbopkg, and include SBo
 in the update check.
 
-- [ ] Settle D21 and D22
+- [x] Settle D21 and D22 (2026-11-24; design in `docs/design/milestone-6-sbo.md`)
 - [ ] Check that the sbopkg repository branch matches the system
 - [ ] Obtain the list of installed packages with the `_SBo` tag that have a
       newer version available. Packages with any other tag are left alone.
@@ -576,8 +578,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D21 | M6 | Data source for SBo updates without root, or SBo checked only inside the cycle |
-| D22 | M6 | Which sbopkg invocation; who handles dependency order and queue files |
 | D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot |
 | D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild |
 
@@ -636,3 +636,5 @@ settled decision moves to the decision log.
 | 2026-11-21 | After real run 12 (fact 109): the ChangeLog pager leaves only with `q`, and "Continue with the upgrade?" has no default and asks again until the answer is y or n. `run-state` gets `upgrade_pending`, set when a run brings new ChangeLog entries and cleared when `upgrade-all` ends as done or with nothing to do; while it is set, a check that finds nothing new reports `updates-available`, because `slackpkg check-updates` compares only the ChangeLog. |
 | 2026-11-21 | D20: the Flatpak system installation is updated as root, as the last step of the root phase, and not through polkit: a session that is not active and local would need the root password again, and a run in a detached tmux session could wait for it. Applications, runtimes and extensions all count as updates. Flatpak keeps its own confirmation, so new permissions are never accepted unseen. Details in `docs/design/milestone-5-flatpak.md`. |
 | 2026-11-24 | After real run 18 (fact 120): the tray shows the whole run in its tmux session as "Update in progress", not only the root phase. `upgrade --in-session` holds `upgrade.lock` in the user's state directory until `upgrade-exit` is written; a lock with no session is stale and is removed. Details in `docs/design/milestone-5-flatpak.md`, "The user phase in the tray". |
+| 2026-11-24 | D21: the update check reads SBo without root from a small copy in the user's cache (`~/.cache/slack-update/sbo/`), fetched the way sbopkg fetches: `git ls-remote` and a depth-1 partial clone for a git repository, rsync of single files for an rsync one. The repository is the one `REPO_NAME` and `REPO_BRANCH` of `/etc/sbopkg/sbopkg.conf` name, and must be `SBo-git current` (Ponce's) on -current or `SBo <release>` on a stable release. Only a newer version or build counts; a package installed newer than the repository is never an update. Any other repository leaves the state unchanged, `status` says why, and a notification of its own is sent each time the matching repository has new changes (every 7 days when sbopkg has no line for it). Details in `docs/design/milestone-6-sbo.md`. |
+| 2026-11-24 | D22: the run syncs with `sbopkg -r` as root, after the kernel check and before `flatpak-system`, then shows every package it will build and asks once. The tool orders the packages itself from `REQUIRES` and runs `sbopkg -B -e stop -d` then `-i` once per package, with an empty queue directory and with the terminal, so sbopkg's own questions are seen. The `_SBo` packages an upgraded package needs are rebuilt with it and missing ones are installed; a dependency from any other source, csb among them, is never touched and is named in the question and the summary; sqg is not used. A failed build skips only the packages that need it. Details in `docs/design/milestone-6-sbo.md`. |
