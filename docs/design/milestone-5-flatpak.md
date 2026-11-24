@@ -270,10 +270,51 @@ since it is a third-party package linked against system libraries. That ends as
   system step), so that it never says "nothing" while they remain. A failed
   user step makes the result at least `completed-with-warnings` (exit 1), as a
   breakage warning does.
-- The tray leaves "Update in progress" when the root phase ends, as it does
-  today during the breakage check after. So during `flatpak-user` it shows the
-  last check's state. This is accepted. "Update" then attaches to the open tmux
-  session.
+- The tray shows "Update in progress" for the whole run in the tmux session,
+  not only during the root phase. This replaces the first design, where the
+  tray left that state when the root phase ended and showed the last check's
+  state during `flatpak-user`; real run 18 showed the amber icon for a minute
+  while the user installation was updated (fact 120). See "The user phase in
+  the tray" below.
+
+## The user phase in the tray
+
+Settled with the author on 2026-11-24.
+
+**Intent.** The icon stays blue from the click on "Update" until the summary
+is printed, so that it never looks as if the run were over while
+`flatpak-user`, the breakage checks or the last update check still run.
+
+**Design.**
+
+- `upgrade --in-session` holds an exclusive `flock` on `upgrade.lock` in the
+  user's state directory for the whole run, from before the breakage check
+  before the upgrade until `upgrade-exit` is written.
+- The tray shows "Update in progress" when the root phase is in progress (the
+  rule of Milestone 4), or when `upgrade.lock` in the user's state directory
+  is held and `upgrade-exit` does not exist there. `upgrade` already removes
+  `upgrade-exit` before it starts the session and writes it at the end of the
+  run, so the state ends with that write, before "Press Enter to close", and
+  a process that keeps the lock open after the run cannot keep the icon blue.
+- The tray watches `upgrade-exit` in the state directory, as it watches
+  `status`. A run that is killed releases the lock without an event; the
+  timed read of the tray then corrects the icon.
+- In this state "Update" attaches to the open session, as during the root
+  phase.
+- Only the user who started the run sees the user phase as "Update in
+  progress"; another user's tray sees the root phase only, as before.
+
+**Approaches.** The lock with `upgrade-exit` was chosen. A user copy of
+`run-state` with its own format would say the same with more code. Asking tmux
+whether the session exists gives the tray no event, and the session stays
+open while it waits for Enter after the summary.
+
+**Non-goals.** `watch` still runs its timed check during the user phase; the
+icon stays blue whatever that check writes.
+
+**Tests.** `make check`: the tray's state reader with the lock held or free and
+`upgrade-exit` present or missing; `upgrade` holds the lock from the breakage
+check before the upgrade until `upgrade-exit` is written.
 
 ## Overrides for tests
 
