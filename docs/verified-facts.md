@@ -284,6 +284,10 @@ outside source. Each names the milestone of the roadmap that will check it.
   running state itself was shown on all six with the stand-in icons (facts 99
   to 104), and the other four final icons on all six (facts 107 and 108). (The
   next real runs)
+- The blue icon through `flatpak-user`, the breakage check after and the last
+  check of a real run, until the summary, with `upgrade.lock` (commits
+  `739b362` to `cfa7436`). Shown in `make check` with a fake tray host.
+  (The next real run after `sudo make install install-tray`)
 - The question with no default answered with a stray key in a real run. It is
   shown at a test terminal in `make check`; real run 13 kept and cleared
   `upgrade_pending` (fact 110). (The next real run with new ChangeLog entries)

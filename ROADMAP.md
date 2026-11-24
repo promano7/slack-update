@@ -458,6 +458,10 @@ in the update check.
       (2026-11-21)
 - [x] Add the step to the cycle, after the slackpkg steps (2026-11-21)
 - [x] Record the result in the run journal and the summary (2026-11-21)
+- [x] Show the whole run in its tmux session as "Update in progress" in the
+      tray, not only the root phase (2026-11-24; `upgrade.lock` in the user's
+      state directory, design "The user phase in the tray"; after real run 18,
+      fact 120). Not yet installed or seen in a real run.
 
 These boxes mean the code is done and tested with a fake Flatpak in
 `make check`, and that `sudo make check-root` passed with the Flatpak assertion
