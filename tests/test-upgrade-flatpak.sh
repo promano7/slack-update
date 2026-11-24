@@ -232,6 +232,83 @@ assert_equal "updated: no call passes an answer flag" 0 \
 assert_contains "updated: the log is in the user's state directory" "Updating org.a.App" \
 	"$(cat "${USER_STATE}/flatpak-user.log")"
 
+# --- the user lock: held for the tray from the breakage check before ---
+
+# lock_probe_script FILE - print a bash command that appends to FILE whether
+# upgrade.lock in the user's state directory is held, free or missing.
+lock_probe_script() {
+	printf 'f=%q; if [ ! -e "$f" ]; then w=missing; elif /usr/bin/flock -n -s "$f" true; then w=free; else w=held; fi; printf "%%s\\n" "$w" >>%q\n' \
+		"${USER_STATE}/upgrade.lock" "$1"
+}
+
+# exists PATH - "yes" when PATH exists, else "no".
+exists() {
+	if [ -e "$1" ]; then echo yes; else echo no; fi
+}
+
+# lock_probes_on - record the user lock during flatpak-user (user-lock) and
+# at each call of the breakage check's python3 (user-lock-before).
+lock_probes_on() {
+	fp_program update.user run "$(lock_probe_script "${FIXTURE}/user-lock")"
+	{
+		printf '#!/bin/bash\n'
+		lock_probe_script "${FIXTURE}/user-lock-before"
+		printf 'echo 3.12\n'
+	} >"${FIXTURE}/bin/python3"
+}
+
+new_upgrade
+fp_on
+fp_pending
+lock_probes_on
+run_with "${ANSWERS_OK}" upgrade
+lock_status=${STATUS}
+assert_equal "the user lock is held during flatpak-user" held "$(cat "${FIXTURE}/user-lock")"
+assert_equal "the user lock is held during the breakage check before" held \
+	"$(head -1 "${FIXTURE}/user-lock-before")"
+assert_equal "the user lock: upgrade-exit exists after the run" yes "$(exists "${USER_STATE}/upgrade-exit")"
+assert_equal "the user lock: upgrade.lock exists after the run" yes "$(exists "${USER_STATE}/upgrade.lock")"
+assert_equal "the user lock: no upgrade.lock.new is left" no "$(exists "${USER_STATE}/upgrade.lock.new")"
+assert_equal "the user lock: no warning" 0 "$(grep -c "cannot show this run" <<<"${ERR}")"
+
+# A process of an earlier run that still holds the old lock.
+new_upgrade
+fp_on
+fp_pending
+lock_probes_on
+fp_program update.user run "$(lock_probe_script "${FIXTURE}/user-lock")
+stat -c %i $(printf '%q' "${USER_STATE}/upgrade.lock") >$(printf '%q' "${FIXTURE}/user-lock-inode")"
+mkdir -p "${USER_STATE}"
+: >"${USER_STATE}/upgrade.lock"
+old_inode=$(stat -c %i "${USER_STATE}/upgrade.lock")
+(
+	exec 8>>"${USER_STATE}/upgrade.lock"
+	/usr/bin/flock -x 8
+	exec sleep 30
+) &
+old_holder=$!
+sleep 0.3
+run_with "${ANSWERS_OK}" upgrade
+kill "${old_holder}" 2>/dev/null
+wait "${old_holder}" 2>/dev/null
+assert_equal "a lock left held by an old holder: the lock is held" held \
+	"$(cat "${FIXTURE}/user-lock")"
+assert_equal "a lock left held by an old holder: the run locks a new file" yes \
+	"$(if [ "$(cat "${FIXTURE}/user-lock-inode" 2>/dev/null)" != "${old_inode}" ]; then echo yes; else echo no; fi)"
+assert_equal "a lock left held by an old holder: no warning" 0 \
+	"$(grep -c "cannot show this run" <<<"${ERR}")"
+
+# The lock cannot be taken: the run goes on with a warning.
+new_upgrade
+fp_on
+fp_pending
+mkdir -p "${USER_STATE}/upgrade.lock.new"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "the user lock cannot be taken: the usual exit code" "${lock_status}" "${STATUS}"
+assert_contains "the user lock cannot be taken: the warning" \
+	"warning: the tray cannot show this run as in progress" "${ERR}"
+user_case "the user lock cannot be taken" done 0
+
 # --- answered no ---
 new_upgrade
 fp_on

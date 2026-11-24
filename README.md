@@ -205,7 +205,7 @@ directory as the files of `broken`.
 | `check.log` | One line per check: time, state, reason, slackpkg exit code, first output line, and the notification result (`sent`, `failed` or `-`). It is cut to its last 1000 lines when it passes 1100. |
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
-| `upgrade-exit`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
+| `upgrade-exit`, `upgrade.lock`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
@@ -606,6 +606,7 @@ journal.
 | `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
 | `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
 | `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, read by the command that started the session. |
+| `~/.local/state/slack-update/upgrade.lock` | you | Held by your run in its tmux session from the breakage check before the upgrade until the summary is printed; the tray reads it. |
 | `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
 | `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |
 | `~/.local/state/slack-update/upgrade-broken-before` and `-after` | you | The breakage check before and after the last run, tab-separated, as `broken --tsv` prints it. They are rewritten by each run. |
@@ -781,7 +782,7 @@ of a running update on KDE Plasma under Wayland (fact 109).
 
 | Shown | When | Icon name | First line of the menu and the tooltip |
 | --- | --- | --- | --- |
-| Run in progress | An `upgrade` run is going on (any user's) | `slack-update-running` | Update in progress |
+| Run in progress | The root phase of any user's `upgrade` run, or the whole of your own run in its tmux session until its summary | `slack-update-running` | Update in progress |
 | Updates available | State `updates-available` | `slack-update-available` | Updates available - checked 14:05 |
 | Check failed | State `check-failed` | `slack-update-failed` | Update check failing since 2026-11-18 14:05 |
 | No new updates | State `no-new-updates` | `slack-update-none` | No new updates - checked 14:05 |
@@ -803,8 +804,8 @@ A left click and a right click open the same menu:
 
 "Check now" and "Update" are switched off while a check started from the menu
 runs, because `upgrade` would refuse at the run lock. A run of another user of
-the machine also shows "Update in progress"; "Show the running update" then
-says that you have no such session. Clicking "Check now" while a terminal
+the machine also shows "Update in progress" during its root phase; "Show the
+running update" then says that you have no such session. Clicking "Check now" while a terminal
 opened by "Update" waits for the password can make that run refuse at the run
 lock, as with a check started by `watch`; this is accepted.
 

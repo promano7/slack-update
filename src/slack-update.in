@@ -1711,6 +1711,41 @@ upgrade_exit_write() {
 	return 1
 }
 
+# The descriptor of upgrade.lock while upgrade_user_lock holds it.
+UPGRADE_LOCK_FD=""
+
+# upgrade_user_lock DIR - hold an exclusive lock on DIR/upgrade.lock until
+# upgrade_user_unlock, so that the tray shows the whole run in the tmux
+# session as in progress (docs/design/milestone-5-flatpak.md, "The user phase
+# in the tray"). The file is locked under the name upgrade.lock.new and then
+# renamed: the tray never finds it free, and a process of an earlier run that
+# still has the old file open holds another inode. Return 1, with a warning,
+# when the lock cannot be taken; the run goes on without it.
+upgrade_user_lock() {
+	local new=$1/upgrade.lock.new reason=""
+	rm -f -- "${new}" 2>/dev/null
+	if ! { exec {UPGRADE_LOCK_FD}>>"${new}"; } 2>/dev/null; then
+		UPGRADE_LOCK_FD=""
+		reason="cannot open ${new}"
+	elif ! flock -x -n "${UPGRADE_LOCK_FD}" 2>/dev/null; then
+		reason="cannot lock ${new}"
+	elif ! mv -fT -- "${new}" "$1/upgrade.lock" 2>/dev/null; then
+		reason="cannot rename ${new} to $1/upgrade.lock"
+	else
+		return 0
+	fi
+	upgrade_user_unlock
+	printf '%s: warning: the tray cannot show this run as in progress: %s\n' \
+		"${PROGRAM_NAME}" "${reason}" >&2
+	return 1
+}
+
+# upgrade_user_unlock - release the lock of upgrade_user_lock, if held.
+upgrade_user_unlock() {
+	[ -z "${UPGRADE_LOCK_FD}" ] || exec {UPGRADE_LOCK_FD}>&-
+	UPGRADE_LOCK_FD=""
+}
+
 # upgrade_exit_read FILE - print the exit code recorded in FILE. Return 1
 # when the file is missing or is not a record of this format. It is read
 # line by line, never sourced.
@@ -2340,11 +2375,13 @@ upgrade_in_session() {
 		printf '%s: no state directory can be used; the run was not started\n' "${PROGRAM_NAME}" >&2
 		code=${EXIT_FAILED}
 	else
+		upgrade_user_lock "${dir}" || true
 		upgrade_session "${sudo}" "${dir}" "${root_args[@]}"
 		code=$?
 		upgrade_exit_write "${dir}/upgrade-exit" "${code}" ||
 			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
 				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2
+		upgrade_user_unlock
 	fi
 	trap - INT
 	printf '\nPress Enter to close.'
