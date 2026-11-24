@@ -42,7 +42,8 @@ sbo15=${fx}/sbo15
 calls=${fx}/calls.log
 wrap=${fx}/wrap
 slow=${fx}/slow
-mkdir -p "${wrap}" "${slow}"
+slow_show=${fx}/slow-show
+mkdir -p "${wrap}" "${slow}" "${slow_show}"
 
 for tool in git rsync; do
 	real=${real_git}
@@ -109,6 +110,26 @@ result() {
 
 tab=$(printf '\t')
 
+bad=${fx}/bad
+mkdir -p "${bad}"
+
+# bad_tool TOOL PATTERN OUTPUT - a TOOL wrapper in ${bad} that prints OUTPUT
+# instead of running when its arguments match PATTERN, else runs the real one.
+bad_tool() {
+	local real=${real_git}
+	[ "$1" = git ] || real=${real_rsync}
+	printf '#!/bin/bash\ncase "$*" in %s) printf "%%s\\n" "%s"; exit 0 ;; esac\nexec "%s" "$@"\n' \
+		"$2" "$3" "${real}" >"${bad}/$1"
+	chmod +x "${bad}/$1"
+}
+
+# with_path DIR - run q with DIR first in PATH.
+with_path() {
+	PATH=$1:${wrap}:${real_path}
+	q
+	PATH=${wrap}:${real_path}
+}
+
 # git path
 q
 assert_equal "git: available" "available:1" "${SB_ANSWER}:${SB_COUNT}"
@@ -166,6 +187,62 @@ q
 assert_equal "packages changed: none" "none:0" "${SB_ANSWER}:${SB_COUNT}"
 assert_equal "packages changed: no fetch" "0" "$(grep -c ' fetch ' "${calls}")"
 install_all 2.66.0
+
+# a timeout while reading files after the marker is a timeout
+install_all 2.66.5
+chmod +x "${slow_show}/git" 2>/dev/null
+printf '#!/bin/bash\ncase "$*" in *" show "*) exec sleep 30 ;; esac\nexec "%s" "$@"\n' \
+	"${real_git}" >"${slow_show}/git"
+chmod +x "${slow_show}/git"
+CY_SBO_TIMEOUT=1
+with_path "${slow_show}"
+CY_SBO_TIMEOUT=120
+assert_equal "timeout in show: timeout" "timeout:0" "${SB_ANSWER}:${SB_COUNT}"
+install_all 2.66.0
+
+# malformed answers of ls-remote
+for out in "0123456789012345678901234567890123456789	refs/heads/other" \
+	"zz23456789012345678901234567890123456789	refs/heads/current" \
+	"0123456789	refs/heads/current" ""; do
+	bad_tool git '*ls-remote*' "${out}"
+	with_path "${bad}"
+	assert_equal "ls-remote answer '${out}': failed" "failed:0" "${SB_ANSWER}:${SB_COUNT}"
+done
+
+# damaged copy that is a mere empty .git inside the work tree of the user
+outer=${fx}/outer
+"${real_git}" init -q "${outer}"
+"${real_git}" -C "${outer}" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m outer
+saved_xdg=${XDG_CACHE_HOME}
+saved_cache=${cache}
+XDG_CACHE_HOME=${outer}/cache
+cache=${XDG_CACHE_HOME}/slack-update/sbo/SBo-git-current
+q
+assert_equal "enclosing repository: first query" "available:1" "${SB_ANSWER}:${SB_COUNT}"
+outer_state=$("${real_git}" -C "${outer}" for-each-ref; "${real_git}" -C "${outer}" rev-parse HEAD)
+rm -rf "${cache}/repo/.git"
+mkdir "${cache}/repo/.git"
+q
+assert_equal "enclosing repository: answer" "available:1" "${SB_ANSWER}:${SB_COUNT}"
+assert_equal "enclosing repository: outer untouched" "${outer_state}" \
+	"$("${real_git}" -C "${outer}" for-each-ref; "${real_git}" -C "${outer}" rev-parse HEAD)"
+assert_equal "enclosing repository: copy at the head" "$("${real_git}" -C "${ponce}" rev-parse HEAD)" \
+	"$("${real_git}" --git-dir="${cache}/repo/.git" rev-parse HEAD)"
+assert_equal "enclosing repository: no change tracked" "" "$("${real_git}" -C "${outer}" status --porcelain --untracked-files=no)"
+XDG_CACHE_HOME=${saved_xdg}
+cache=${saved_cache}
+
+# a copy whose tree cannot be read answers failed and is fetched again
+q
+rm -f "${cache}/repo/.git/objects/pack"/pack-*
+install_all 2.66.6
+GIT_NO_LAZY_FETCH=1 q
+assert_equal "unreadable tree: failed" "failed:0" "${SB_ANSWER}:${SB_COUNT}"
+assert_equal "unreadable tree: copy removed" "no" "$(test -e "${cache}/repo" && echo yes || echo no)"
+install_all 2.66.0
+q
+assert_equal "unreadable tree: fetched again" "available:1" "${SB_ANSWER}:${SB_COUNT}"
+assert_contains "unreadable tree: fetch call" " fetch " "$(cat "${calls}")"
 
 # unreachable URL with a cached result: failed, never the cached answer
 q
@@ -279,5 +356,24 @@ sbo_repos_line "SBo 15.0 \"SBo\" _SBo rsync ${sbo15}/ \"\""
 q
 assert_equal "rsync damaged: same answer" "available:1" "${SB_ANSWER}:${SB_COUNT}"
 assert_equal "rsync damaged: fetched again" "1" "$(grep -c 'SLACKBUILDS.TXT.gz' "${calls}")"
+
+# malformed answers of rsync --list-only
+bad_tool rsync '*list-only*' "this is not a listing"
+with_path "${bad}"
+assert_equal "list-only answer: failed" "failed:0" "${SB_ANSWER}:${SB_COUNT}"
+
+# a truncated or unrecognised SLACKBUILDS.TXT.gz is failed, and the old copy stays
+good_gz=${fx}/good.gz
+cp "${sbo15}/SLACKBUILDS.TXT.gz" "${good_gz}"
+sbo_rsync_tree "${sbo15}"
+head -c 60 "${good_gz}" >"${sbo15}/SLACKBUILDS.TXT.gz"
+q
+assert_equal "truncated list: failed" "failed:0" "${SB_ANSWER}:${SB_COUNT}"
+printf 'no names in here\n' | gzip -n >"${sbo15}/SLACKBUILDS.TXT.gz"
+q
+assert_equal "unrecognised list: failed" "failed:0" "${SB_ANSWER}:${SB_COUNT}"
+sbo_rsync_tree "${sbo15}"
+q
+assert_equal "repaired list: available" "available:1" "${SB_ANSWER}:${SB_COUNT}"
 
 finish

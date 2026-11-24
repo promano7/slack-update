@@ -412,19 +412,20 @@ sbo_source_set() {
 }
 
 # sbo_path NAME - print CATEGORY/NAME for the first, in sorted order, of
-# */NAME/NAME.info in the source, or return 1. NAME is a fixed string.
+# */NAME/NAME.info in the source, or return 1; return 2 when the source cannot
+# be read. NAME is a fixed string.
 sbo_path() {
-	local name=$1 line category
+	local name=$1 line category listing
 	case "${SB_SRC_KIND:-}" in
 	git)
+		listing=$(git --git-dir="${SB_SRC_ARG}" ls-tree -r --name-only HEAD 2>/dev/null) || return 2
 		while IFS= read -r line; do
 			category=${line%%/*}
 			if [ "${line}" = "${category}/${name}/${name}.info" ]; then
 				printf '%s/%s\n' "${category}" "${name}"
 				return 0
 			fi
-		done < <(git --git-dir="${SB_SRC_ARG}" ls-tree -r --name-only HEAD 2>/dev/null |
-			grep -F -e "/${name}/${name}.info" | LC_ALL=C sort)
+		done < <(grep -F -e "/${name}/${name}.info" <<<"${listing}" | LC_ALL=C sort)
 		;;
 	dir)
 		for line in "${SB_SRC_ARG}"/*/; do
@@ -471,15 +472,15 @@ sbo_git_sync() {
 		rm -rf "${repo}"
 		git init -q "${repo}" >/dev/null 2>>"${SB_ERR_LOG:-/dev/null}" || { SB_NET=failed; return 1; }
 	fi
-	sbo_net "${CY_SBO_TIMEOUT}" git -C "${repo}" fetch -q --depth=1 --filter=blob:none \
+	sbo_net "${CY_SBO_TIMEOUT}" git --git-dir="${repo}/.git" fetch -q --depth=1 --filter=blob:none \
 		"$2" "+refs/heads/$3:${ref}" >/dev/null || rc=$?
 	if [ "${rc}" -ne 0 ]; then
 		sbo_net_fail "${rc}"
 		return 1
 	fi
-	git -C "${repo}" reset -q --soft "${ref}" >/dev/null 2>>"${SB_ERR_LOG:-/dev/null}" ||
+	git --git-dir="${repo}/.git" --work-tree="${repo}" reset -q --soft "${ref}" >/dev/null 2>>"${SB_ERR_LOG:-/dev/null}" ||
 		{ SB_NET=failed; return 1; }
-	head=$(git -C "${repo}" rev-parse --verify -q HEAD 2>/dev/null) || { SB_NET=failed; return 1; }
+	head=$(git --git-dir="${repo}/.git" rev-parse --verify -q HEAD 2>/dev/null) || { SB_NET=failed; return 1; }
 	SB_MARKER=${head}
 }
 
@@ -492,7 +493,7 @@ sbo_rsync_sync() {
 	local -A where=()
 	local re_name='^SLACKBUILD NAME:[[:space:]]*(.*[^[:space:]])[[:space:]]*$'
 	local re_loc='^SLACKBUILD LOCATION:[[:space:]]*\./([^/]+)/([^/]+)[[:space:]]*$'
-	local want="" current=""
+	local want="" current="" listing
 	rm -rf "${new}"
 	mkdir -p "${new}" || { SB_NET=failed; return 1; }
 	sbo_net "${CY_SBO_TIMEOUT}" rsync -q "${url}/SLACKBUILDS.TXT.gz" "${new}/" >/dev/null || rc=$?
@@ -500,6 +501,19 @@ sbo_rsync_sync() {
 		sbo_net_fail "${rc}"
 		return 1
 	fi
+	if ! listing=$(gzip -dc "${new}/SLACKBUILDS.TXT.gz" 2>/dev/null); then
+		rm -rf "${new}"
+		SB_NET=failed
+		return 1
+	fi
+	case "${listing}" in
+	*"SLACKBUILD NAME:"*) ;;
+	*)
+		rm -rf "${new}"
+		SB_NET=failed
+		return 1
+		;;
+	esac
 	while IFS=$'\t' read -r name _; do
 		want="${want}
 ${name}
@@ -519,7 +533,7 @@ ${current}
 				;;
 			esac
 		fi
-	done < <(gzip -dc "${new}/SLACKBUILDS.TXT.gz" 2>/dev/null | grep -E '^SLACKBUILD (NAME|LOCATION):')
+	done < <(grep -E '^SLACKBUILD (NAME|LOCATION):' <<<"${listing}")
 	for name in "${!where[@]}"; do
 		category=${where[${name}]}
 		location=${category}/${name}
@@ -541,24 +555,32 @@ ${current}
 # NAME<TAB>INSTALLED<TAB>NEW<TAB>CLASS line each. Set SB_COUNT to the number
 # of updates. On a network failure set SB_NET and return 1.
 sbo_compare_all() {
-	local out=$1/result.new class_file=$1/class name version build rel info slackbuild
-	local new class
+	local out=$1/result.new class_file=$1/class text=$1/text name version build rel info slackbuild
+	local new class rc
 	SB_COUNT=0
 	: >"${out}" || { SB_NET=failed; return 1; }
 	while IFS=$'\t' read -r name version build; do
 		[ -n "${name}" ] || continue
-		if ! rel=$(sbo_path "${name}"); then
+		rel=$(sbo_path "${name}") && rc=0 || rc=$?
+		if [ "${rc}" -eq 2 ]; then
+			SB_NET=failed
+			SB_DAMAGED=1
+			return 1
+		elif [ "${rc}" -ne 0 ]; then
 			printf '%s\t%s-%s\t\tnot-in-repository\n' "${name}" "${version}" "${build}" >>"${out}"
 			continue
 		fi
-		if ! info=$(sbo_cat "${rel}/${name}.info"); then
-			[ -n "${SB_NET}" ] || SB_NET=failed
+		# Not read inside $(...): a failure sets SB_NET, which must survive.
+		if ! sbo_cat "${rel}/${name}.info" >"${text}"; then
+			[ -n "${SB_NET}" ] || { SB_NET=failed; SB_DAMAGED=1; }
 			return 1
 		fi
-		if ! slackbuild=$(sbo_cat "${rel}/${name}.SlackBuild"); then
-			[ -n "${SB_NET}" ] || SB_NET=failed
+		info=$(<"${text}")
+		if ! sbo_cat "${rel}/${name}.SlackBuild" >"${text}"; then
+			[ -n "${SB_NET}" ] || { SB_NET=failed; SB_DAMAGED=1; }
 			return 1
 		fi
+		slackbuild=$(<"${text}")
 		sbo_compare "${version}" "${build}" "${info}" "${slackbuild}" >"${class_file}"
 		read -r class <"${class_file}"
 		new=""
@@ -568,7 +590,7 @@ sbo_compare_all() {
 		[ "${class}" != update ] || SB_COUNT=$((SB_COUNT + 1))
 		printf '%s\t%s-%s\t%s\t%s\n' "${name}" "${version}" "${build}" "${new}" "${class}" >>"${out}"
 	done <<<"$2"
-	rm -f "${class_file}"
+	rm -f "${class_file}" "${text}"
 }
 
 # sbo_query - check the installed _SBo packages against the repository of
@@ -618,7 +640,7 @@ sbo_query() {
 	# A damaged copy is removed, then fetched again.
 	if [ "${SB_TOOL}" = git ] && { [ -e "${cache}/repo" ] || [ -e "${cache}/synced" ]; } &&
 		! { [ -d "${cache}/repo/.git" ] &&
-			git -C "${cache}/repo" rev-parse --verify -q HEAD >/dev/null 2>&1; }; then
+			git --git-dir="${cache}/repo/.git" rev-parse --verify -q HEAD >/dev/null 2>&1; }; then
 		rm -rf "${cache}/repo" "${cache}/synced" "${cache}/key" "${cache}/result"
 	fi
 	if [ "${SB_TOOL}" = rsync ] && [ -e "${cache}/synced" ] && [ ! -d "${cache}/tree" ]; then
@@ -666,7 +688,11 @@ ${installed}"
 	else
 		sbo_source_set dir "${cache}/tree"
 	fi
+	SB_DAMAGED=""
 	if ! sbo_compare_all "${cache}" "${installed}"; then
+		# A copy that cannot be read is removed, to be fetched again.
+		[ -z "${SB_DAMAGED}" ] || rm -rf "${cache}/repo" "${cache}/tree" "${cache}/synced" \
+			"${cache}/key" "${cache}/result"
 		SB_COUNT=0
 		SB_ANSWER=${SB_NET:-failed}
 		return 0
