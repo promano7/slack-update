@@ -133,7 +133,7 @@ sbo_case() {
 	esac
 }
 
-# row NAME SLACKPKG FLATPAK SBO STATE REASON PARTIAL SBO_KEY EXIT
+# row NAME SLACKPKG FLATPAK SBO STATE REASON PARTIAL SBO_KEY PACKAGES EXIT
 row() {
 	env_new
 	slackpkg_case "$2"
@@ -144,20 +144,21 @@ row() {
 	assert_equal "$1: reason" "$6" "$(status_get reason)"
 	assert_equal "$1: partial" "$7" "$(status_get partial)"
 	assert_equal "$1: sbo" "$8" "$(status_get sbo)"
-	assert_equal "$1: exit" "$9" "${STATUS}"
+	assert_equal "$1: sbo_packages" "$9" "$(status_get sbo_packages)"
+	assert_equal "$1: exit" "${10}" "${STATUS}"
 }
 
-row "all clean" none none none no-new-updates "" "" none 0
-row "no sbopkg" none none absent no-new-updates "" "" absent 0
-row "sbo only" none absent update updates-available "" "" available 1
-row "sbo failed" none none failed check-failed sbo-failed "" failed 2
-row "sbo timeout" none none timeout check-failed sbo-timeout "" failed 2
-row "slackpkg, sbo failed" updates none failed updates-available "" sbo-failed failed 1
-row "both partial" updates failed failed updates-available "" flatpak-failed,sbo-failed failed 1
-row "flatpak, sbo failed" none 2-refs failed updates-available "" sbo-failed failed 1
-row "slackpkg failed" down none update check-failed mirror-unreachable "" available 2
-row "unsupported" none none unsupported no-new-updates "" "" unsupported 0
-row "flatpak failed, sbo update" none failed update updates-available "" flatpak-failed available 1
+row "all clean" none none none no-new-updates "" "" none 0 0
+row "no sbopkg" none none absent no-new-updates "" "" absent 0 0
+row "sbo only" none absent update updates-available "" "" available 1 1
+row "sbo failed" none none failed check-failed sbo-failed "" failed 0 2
+row "sbo timeout" none none timeout check-failed sbo-timeout "" failed 0 2
+row "slackpkg, sbo failed" updates none failed updates-available "" sbo-failed failed 0 1
+row "both partial" updates failed failed updates-available "" flatpak-failed,sbo-failed failed 0 1
+row "flatpak, sbo failed" none 2-refs failed updates-available "" sbo-failed failed 0 1
+row "slackpkg failed" down none update check-failed mirror-unreachable "" available 1 2
+row "unsupported" none none unsupported no-new-updates "" "" unsupported 0 0
+row "flatpak failed, sbo update" none failed update updates-available "" flatpak-failed available 1 1
 
 # The keys of the SBo answer.
 env_new
@@ -207,7 +208,8 @@ assert_equal "no cache: exit" 2 "${STATUS}"
 assert_equal "no cache: state" check-failed "$(status_get state)"
 assert_equal "no cache: reason" sbo-failed "$(status_get reason)"
 assert_equal "no cache: sbo" failed "$(status_get sbo)"
-assert_equal "no cache: nothing written under it" "" "$(find "${FIXTURE}/cache" -mindepth 1 2>/dev/null)"
+assert_equal "no cache: the file is untouched" 0 "$(wc -c <"${FIXTURE}/cache" | tr -d ' ')"
+assert_equal "no cache: the home is empty" "" "$(find "${HOME}" -mindepth 1 2>/dev/null)"
 
 # The summary names every source that has updates.
 notes() {
@@ -353,6 +355,33 @@ run_update check
 assert_equal "after a failure: sent" 1 "$(wc -l <"${FAKE_NOTIFY_LOG}" | tr -d ' ')"
 head1=$(git -C "${PONCE}" rev-parse current)
 assert_equal "after a failure: sbo_notified" "other-repository ${head1} $(clock_now)" "$(status_get sbo_notified)"
+
+# The body names the reason, and gives the sbopkg.conf advice only when it fits.
+env_new
+slackpkg_no_updates
+sbo_pkg_add fastfetch 2.66.1 1 _SBo
+sbo_repos_line 'SBo master "SBo master" _SBo rsync rsync://example.invalid/slackbuilds/ ""'
+run_update check
+assert_equal "no line: status says why" no-line "$(status_get sbo_unsupported)"
+assert_equal "no line: body" \
+	"--app-name=slack-update|SBo updates not checked|SBo is not checked for Slackware -current: no line for SBo-git current in /etc/sbopkg/repos.d/." \
+	"$(notes)"
+env_new
+slackpkg_no_updates
+sbo_pkg_add fastfetch 2.66.1 1 _SBo
+sbo_repos_line "SBo-git current \"SBo git repository\" _csb git file://${PONCE}@current \"\""
+run_update check
+assert_equal "other tag: status says why" other-tag "$(status_get sbo_unsupported)"
+assert_equal "other tag: body" \
+	"--app-name=slack-update|SBo updates not checked|SBo has new changes for Slackware -current, but the line of SBo-git current in /etc/sbopkg/repos.d/ does not use the tag _SBo." \
+	"$(notes)"
+env_new
+slackpkg_no_updates
+sbo_case unsupported
+run_update check
+assert_equal "other repository: body" \
+	"--app-name=slack-update|SBo updates not checked|SBo has new changes for Slackware -current, but sbopkg uses SBo master. Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf." \
+	"$(notes)"
 
 # The unsupported notification does not touch notified, and an
 # updates-available notification still goes out in the same check.

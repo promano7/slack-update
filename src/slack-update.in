@@ -1478,7 +1478,7 @@ update_notify_rule() {
 # cleared when SBo is not unsupported.
 update_sbo_notify_rule() {
 	local now=$1 old_marker="" old_epoch=0 marker=${CK_SBO_MATCH_MARKER} due=0
-	local repo release text
+	local release text
 	NOTE_SBO_SUMMARY=""
 	NOTE_SBO_BODY=""
 	NOTE_SBO_OLD=${ST_SBO_NOTIFIED}
@@ -1501,17 +1501,27 @@ update_sbo_notify_rule() {
 	fi
 	[ "${due}" -eq 1 ] || return 0
 
-	repo=${ST_SBO_REPO}
+	# The advice on sbopkg.conf fits only a pair that is wrong or not
+	# understood; the other reasons are about repos.d or os-release.
+	local advice=""
 	release=$(update_sbo_release_text "$(cycle_installed_release)")
-	if [ -z "${repo}" ]; then
-		text="sbopkg's repository setting is not understood"
-	else
-		text="sbopkg uses ${repo}"
-	fi
+	case "${ST_SBO_UNSUPPORTED}" in
+	other-repository)
+		text="sbopkg uses ${ST_SBO_REPO}"
+		advice=" Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf."
+		;;
+	conf-unrecognised)
+		text=$(update_sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" "$(cycle_installed_release)")
+		advice=" Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf."
+		;;
+	*)
+		text=$(update_sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" "$(cycle_installed_release)")
+		;;
+	esac
 	if [ "${marker}" = - ]; then
-		NOTE_SBO_BODY="SBo is not checked for ${release}: ${text}. Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf."
+		NOTE_SBO_BODY="SBo is not checked for ${release}: ${text}.${advice}"
 	else
-		NOTE_SBO_BODY="SBo has new changes for ${release}, but ${text}. Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf."
+		NOTE_SBO_BODY="SBo has new changes for ${release}, but ${text}.${advice}"
 	fi
 	NOTE_SBO_SUMMARY="SBo updates not checked"
 	ST_SBO_NOTIFIED="${ST_SBO_UNSUPPORTED} ${marker} ${now}"
