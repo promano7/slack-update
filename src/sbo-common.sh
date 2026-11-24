@@ -200,22 +200,33 @@ sbo_repo_select() {
 	return 0
 }
 
-# sbo_installed - print NAME<TAB>VERSION<TAB>BUILD for each installed package
-# whose build field is a number followed by exactly _SBo (BUILD is the
-# number), sorted by name, without the names in the blacklist of sbopkg (one
-# per line; # starts a comment; blanks around a name are dropped).
-sbo_installed() {
-	local record line name listed="" blacklist=${CY_SBO_ETC}/blacklist
+# sbo_blacklist_read - set SB_BLACKLIST to the names in the blacklist of
+# sbopkg, each on a line of its own between two newlines (one name per line in
+# the file; # starts a comment; blanks around a name are dropped), so that a
+# name is looked up as a fixed string by *"<newline>NAME<newline>"*.
+sbo_blacklist_read() {
+	local line blacklist=${CY_SBO_ETC}/blacklist
+	SB_BLACKLIST=""
 	if [ -r "${blacklist}" ]; then
 		while IFS= read -r line || [ -n "${line}" ]; do
 			line=${line%%#*}
 			line=${line#"${line%%[![:space:]]*}"}
 			line=${line%"${line##*[![:space:]]}"}
-			[ -n "${line}" ] && listed="${listed}
+			[ -n "${line}" ] && SB_BLACKLIST="${SB_BLACKLIST}
 ${line}
 "
 		done <"${blacklist}"
 	fi
+	return 0
+}
+
+# sbo_installed - print NAME<TAB>VERSION<TAB>BUILD for each installed package
+# whose build field is a number followed by exactly _SBo (BUILD is the
+# number), sorted by name, without the names in the blacklist of sbopkg.
+sbo_installed() {
+	local record name listed
+	sbo_blacklist_read
+	listed=${SB_BLACKLIST}
 	for record in "${CY_PKG_DB}"/*; do
 		[ -f "${record}" ] || continue
 		cycle_pkg_split "${record##*/}"
@@ -720,4 +731,189 @@ sbo_result_read() {
 	else
 		SB_ANSWER=none
 	fi
+}
+
+# sbo_set_load NAME - read the .info and .SlackBuild of NAME from the source
+# into SBS_INFO[NAME] and SBS_SB[NAME] (backslash-newline joined, once per
+# name). Return 1 when NAME is not in the source, 2 (SB_ERROR set) when the
+# source cannot be read.
+sbo_set_load() {
+	local name=$1 rel rc=0 info sb
+	[ -z "${SBS_INFO[${name}]+x}" ] || return 0
+	rel=$(sbo_path "${name}") || rc=$?
+	if [ "${rc}" -eq 1 ]; then
+		return 1
+	elif [ "${rc}" -ne 0 ]; then
+		SB_ERROR="cannot read the repository"
+		return 2
+	fi
+	if ! info=$(sbo_cat "${rel}/${name}.info") || ! sb=$(sbo_cat "${rel}/${name}.SlackBuild"); then
+		SB_ERROR="cannot read ${name}"
+		return 2
+	fi
+	SBS_INFO[${name}]=${info//$'\\\n'/ }
+	SBS_SB[${name}]=${sb}
+}
+
+# sbo_set_unsupported NAME - succeed when the download of NAME for this
+# architecture (DOWNLOAD_ARCH when it is set, else DOWNLOAD) is UNSUPPORTED or
+# UNTESTED. NAME is loaded.
+sbo_set_unsupported() {
+	local download
+	download=$(sbo_info_get "${SBS_INFO[$1]}" "DOWNLOAD_${SBS_ARCH}")
+	[ -n "${download}" ] || download=$(sbo_info_get "${SBS_INFO[$1]}" DOWNLOAD)
+	[ "${download}" = UNSUPPORTED ] || [ "${download}" = UNTESTED ]
+}
+
+# sbo_set_visit NAME WHY - enter NAME, which is loaded, for the build set:
+# block it when it is not for this architecture, else walk its REQUIRES, then
+# append it to SB_SET unless it is blocked. Return 1 for a loop (SB_LOOP set),
+# 2 for a read error (SB_ERROR set).
+sbo_set_visit() {
+	local name=$1 requires dep version build
+	[ "${SBS_STATE[${name}]:-}" != done ] || return 0
+	version=$(sbo_info_get "${SBS_INFO[${name}]}" VERSION)
+	build=$(sbo_slackbuild_build "${SBS_SB[${name}]}") || build=""
+	if [ -z "${version}" ] || [ -z "${build}" ]; then
+		SB_ERROR="cannot read the version of ${name}"
+		return 2
+	fi
+	SB_WHY[${name}]=$2
+	SB_OLD[${name}]=""
+	if [ -n "${SBS_INST_VER[${name}]+x}" ]; then
+		SB_OLD[${name}]=${SBS_INST_VER[${name}]}-${SBS_INST_BUILD[${name}]}
+	fi
+	SB_NEW[${name}]=${version}-${build}
+	SBS_STATE[${name}]=visiting
+	SBS_STACK+=("${name}")
+	if sbo_set_unsupported "${name}"; then
+		SB_BLOCKED[${name}]=arch
+	else
+		requires=$(sbo_info_get "${SBS_INFO[${name}]}" REQUIRES)
+		for dep in ${requires}; do
+			if [ "${dep}" = '%README%' ]; then
+				SB_NOTES+=("readme ${name}")
+				continue
+			fi
+			sbo_set_dep "${dep}" "${name}" || return $?
+			if [ -z "${SB_BLOCKED[${name}]+x}" ] && [ -n "${SB_BLOCKED[${dep}]+x}" ]; then
+				SB_BLOCKED[${name}]="needs ${dep}"
+			fi
+		done
+	fi
+	unset 'SBS_STACK[-1]'
+	SBS_STATE[${name}]=done
+	[ -n "${SB_BLOCKED[${name}]+x}" ] || SB_SET+=("${name}")
+	return 0
+}
+
+# sbo_set_dep DEP PARENT - class the dependency DEP of PARENT as the table of
+# the spec says, and visit it when it is rebuilt or new. A dependency that is
+# neither installed nor in the repository blocks PARENT with "missing DEP".
+# Return as sbo_set_visit.
+sbo_set_dep() {
+	local dep=$1 parent=$2 i rc=0 class tag why
+	case "${SBS_STATE[${dep}]:-}" in
+	done) return 0 ;;
+	visiting)
+		SB_LOOP=""
+		for i in "${!SBS_STACK[@]}"; do
+			if [ -n "${SB_LOOP}" ] || [ "${SBS_STACK[${i}]}" = "${dep}" ]; then
+				SB_LOOP="${SB_LOOP:+${SB_LOOP} }${SBS_STACK[${i}]}"
+			fi
+		done
+		return 1
+		;;
+	esac
+	case "${SB_BLACKLIST}" in
+	*"
+${dep}
+"*)
+		SB_NOTES+=("blacklisted ${dep} ${parent}")
+		return 0
+		;;
+	esac
+	if [ -n "${SBS_INST_TAG[${dep}]+x}" ]; then
+		tag=${SBS_INST_TAG[${dep}]}
+		if [ "${tag}" != _SBo ]; then
+			SB_NOTES+=("skipped ${dep} ${tag:--} ${parent}")
+			return 0
+		fi
+		sbo_set_load "${dep}" || rc=$?
+		if [ "${rc}" -eq 1 ]; then
+			SB_NOTES+=("held ${dep} ${parent}")
+			return 0
+		elif [ "${rc}" -ne 0 ]; then
+			return 2
+		fi
+		class=$(sbo_compare "${SBS_INST_VER[${dep}]}" "${SBS_INST_BUILD[${dep}]}" \
+			"${SBS_INFO[${dep}]}" "${SBS_SB[${dep}]}")
+		case "${class}" in
+		update | current)
+			why="dependency ${parent}"
+			[ -z "${SBS_ROOT[${dep}]+x}" ] || why=update
+			sbo_set_visit "${dep}" "${why}"
+			return $?
+			;;
+		*) SB_NOTES+=("held ${dep} ${parent}") ;;
+		esac
+		return 0
+	fi
+	sbo_set_load "${dep}" || rc=$?
+	if [ "${rc}" -eq 1 ]; then
+		[ -n "${SB_BLOCKED[${parent}]+x}" ] || SB_BLOCKED[${parent}]="missing ${dep}"
+		return 0
+	elif [ "${rc}" -ne 0 ]; then
+		return 2
+	fi
+	sbo_set_visit "${dep}" "new ${parent}"
+}
+
+# sbo_build_set NAME... - work out what to build to upgrade the installed _SBo
+# packages NAME..., which have an update, read from the source selected by
+# sbo_source_set: the dependencies, by the table of the spec ("The build set").
+# Set SB_SET (names in build order, each once), SB_WHY ("update", "dependency
+# PARENT" or "new PARENT"), SB_OLD and SB_NEW (VERSION-BUILD; SB_OLD is empty
+# for a new package), SB_BLOCKED ("missing DEP", "arch" or "needs NAME" for a
+# name that will not be built, which is not in SB_SET), SB_NOTES (lines "held
+# NAME PARENT", "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted
+# NAME PARENT" and "readme PARENT"). Return 1 for a dependency loop, with the
+# names in SB_LOOP; return 2 when the source cannot be read, with a short
+# reason in SB_ERROR and SB_SET empty.
+sbo_build_set() {
+	local record name rc
+	local -A SBS_INFO=() SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()
+	local -a SBS_STACK=()
+	local SBS_ARCH
+	declare -gA SB_WHY=() SB_OLD=() SB_NEW=() SB_BLOCKED=()
+	declare -ga SB_SET=() SB_NOTES=()
+	SB_LOOP="" SB_ERROR=""
+	SBS_ARCH=$("${CY_UNAME}" -m 2>/dev/null)
+	sbo_blacklist_read
+	for record in "${CY_PKG_DB}"/*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		# A second package of the same name does not displace an _SBo one.
+		[ "${SBS_INST_TAG[${PK_NAME}]:-}" != _SBo ] || continue
+		SBS_INST_TAG[${PK_NAME}]=${PK_TAG}
+		SBS_INST_VER[${PK_NAME}]=${PK_VERSION}
+		SBS_INST_BUILD[${PK_NAME}]=${PK_BUILD%"${PK_TAG}"}
+	done
+	for name in "$@"; do
+		SBS_ROOT[${name}]=1
+	done
+	for name in "$@"; do
+		rc=0
+		sbo_set_load "${name}" || rc=$?
+		if [ "${rc}" -eq 1 ]; then
+			SB_ERROR="${name} is not in the repository"
+			rc=2
+		fi
+		[ "${rc}" -ne 0 ] || sbo_set_visit "${name}" update || rc=$?
+		if [ "${rc}" -ne 0 ]; then
+			[ "${rc}" -eq 1 ] || SB_SET=()
+			return "${rc}"
+		fi
+	done
+	return 0
 }

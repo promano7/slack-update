@@ -1,0 +1,181 @@
+#!/bin/bash
+#
+#
+# Tests of the SBo build set of src/sbo-common.sh: the classes of the
+# dependencies, the order, the blocked packages and the loops.
+#
+# Copyright (C) 2026 promano7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+set -u
+
+tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(dirname "${tests_dir}")
+# shellcheck source=tests/lib.sh
+. "${tests_dir}/lib.sh"
+# shellcheck source=src/cycle-common.sh
+. "${repo_dir}/src/cycle-common.sh"
+# shellcheck source=src/sbo-common.sh
+. "${repo_dir}/src/sbo-common.sh"
+# shellcheck source=tests/sbo-fixture.sh
+. "${tests_dir}/sbo-fixture.sh"
+
+sbo_fixture_new
+fx=${SBO_FIXTURE}
+repo=${fx}/repo
+fake_uname=${fx}/uname
+printf '#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo 6.12.0 ;; esac\n' >"${fake_uname}"
+chmod +x "${fake_uname}"
+CY_UNAME=${fake_uname}
+
+# fresh - an empty repository, no installed package, an empty blacklist.
+fresh() {
+	rm -rf "${repo}" "${CY_PKG_DB:?}"/*
+	mkdir -p "${repo}/misc"
+	: >"${CY_SBO_ETC}/blacklist"
+	sbo_source_set dir "${repo}"
+}
+
+# rp NAME VERSION BUILD [REQUIRES] [DOWNLOAD] [DOWNLOAD_x86_64] - repository.
+rp() {
+	sbo_repo_pkg "${repo}" misc "$@"
+}
+
+# inst NAME VERSION BUILD TAG - installed.
+inst() {
+	sbo_pkg_add "$1" "$2" "$3" "$4"
+}
+
+# upd NAME REQUIRES - NAME installed at 1.0 and in the repository at 1.1.
+upd() {
+	inst "$1" 1.0 1 _SBo
+	rp "$1" 1.1 1 "$2"
+}
+
+# cur NAME REQUIRES - NAME installed and in the repository at 1.0.
+cur() {
+	inst "$1" 1.0 1 _SBo
+	rp "$1" 1.0 1 "$2"
+}
+
+# check NAME SET EXPECTED... - run sbo_build_set on the names of NAME and
+# compare SB_SET with SET; NAME is the title and the roots are in ROOTS.
+roots=A
+check() {
+	local title=$1 expected=$2
+	sbo_build_set ${roots}
+	assert_equal "${title}: set" "${expected}" "${SB_SET[*]}"
+}
+
+notes() {
+	local IFS='|'
+	printf '%s' "${SB_NOTES[*]}"
+}
+
+fresh; upd A "B"; cur B ""
+check "rebuilt dependency" "B A"
+assert_equal "rebuilt dependency: why" "dependency A" "${SB_WHY[B]}"
+assert_equal "rebuilt dependency: update why" "update" "${SB_WHY[A]}"
+assert_equal "rebuilt dependency: versions" "1.0-1 1.0-1 1.0-1 1.1-1" \
+	"${SB_OLD[B]} ${SB_NEW[B]} ${SB_OLD[A]} ${SB_NEW[A]}"
+
+fresh; upd A "C"; rp C 2.0 3
+check "new dependency" "C A"
+assert_equal "new dependency: why" "new A" "${SB_WHY[C]}"
+assert_equal "new dependency: old and new" "|2.0-3" "${SB_OLD[C]}|${SB_NEW[C]}"
+
+fresh; upd A "N"; inst N 1.0 1 _csb; rp N 1.0 1 "X"
+check "csb dependency" "A"
+assert_equal "csb dependency: note, X never read" "skipped N _csb A" "$(notes)"
+assert_equal "csb dependency: not blocked" "0" "${#SB_BLOCKED[@]}"
+
+fresh; upd A "S"; inst S 1.0 1 ""
+check "stock dependency" "A"
+assert_equal "stock dependency: note" "skipped S - A" "$(notes)"
+
+fresh; upd A "H"; inst H 2.0 1 _SBo; rp H 1.0 1
+check "held dependency" "A"
+assert_equal "held dependency: note" "held H A" "$(notes)"
+
+fresh; upd A "K"; cur K ""; printf 'K\n' >"${CY_SBO_ETC}/blacklist"
+check "blacklisted dependency" "A"
+assert_equal "blacklisted dependency: note" "blacklisted K A" "$(notes)"
+
+fresh; upd A "M"
+check "missing dependency" ""
+assert_equal "missing dependency: blocked" "missing M" "${SB_BLOCKED[A]}"
+
+fresh; upd A '%README% B'; cur B ""
+check "readme" "B A"
+assert_equal "readme: note" "readme A" "$(notes)"
+
+fresh; inst A 1.0 1 _SBo; rp A 1.1 1 "" "" UNSUPPORTED
+check "arch" ""
+assert_equal "arch: blocked" "arch" "${SB_BLOCKED[A]}"
+
+fresh; upd A "D"; rp D 1.0 1 "" UNTESTED
+check "arch dependency" ""
+assert_equal "arch dependency: blocked" "arch|needs D" "${SB_BLOCKED[D]}|${SB_BLOCKED[A]}"
+
+fresh; inst A 1.0 1 _SBo; rp A 1.1 1 "" UNSUPPORTED https://example.invalid/a
+check "x86_64 download only" "A"
+assert_equal "x86_64 download only: not blocked" "0" "${#SB_BLOCKED[@]}"
+
+fresh; upd A "B C"; upd Z "B"; cur B ""; cur C ""
+roots="A Z"
+check "shared dependency once" "B C A Z"
+assert_equal "shared dependency: why" "dependency A" "${SB_WHY[B]}"
+
+fresh; upd A "B"; cur B "C"; cur C ""
+roots=A
+check "deep chain" "C B A"
+
+fresh; upd A "B"; upd B ""
+roots="A B"
+check "dependency that is also updated" "B A"
+assert_equal "dependency that is also updated: why" "update" "${SB_WHY[B]}"
+
+fresh; upd A "B"; cur B "D"; rp D 1.0 1 "" UNSUPPORTED
+roots=A
+check "needs a blocked dependency" ""
+assert_equal "needs: transitive" "arch|needs D|needs B" "${SB_BLOCKED[D]}|${SB_BLOCKED[B]}|${SB_BLOCKED[A]}"
+
+fresh; upd A "B"; cur B "A"
+roots=A
+sbo_build_set A
+rc=$?
+assert_equal "loop: status" "1" "${rc}"
+assert_equal "loop: names" "A B" "${SB_LOOP}"
+
+fresh; upd A "B"; cur B "C"; cur C "B"
+sbo_build_set A
+rc=$?
+assert_equal "loop below the root: status and names" "1 B C" "${rc} ${SB_LOOP}"
+
+fresh; upd libsigc++ "voro++"; cur voro++ ""; inst voro 1.0 1 _SBo; rp voro 9.9 1
+roots=libsigc++
+check "plus names" "voro++ libsigc++"
+
+fresh; upd A "B"; inst B 1.0 1 _SBo
+rm -f "${repo}/misc/B/B.SlackBuild"; mkdir -p "${repo}/misc/B"; : >"${repo}/misc/B/B.info"
+roots=A
+sbo_build_set A
+rc=$?
+assert_equal "read error: status" "2" "${rc}"
+assert_equal "read error: reason set, nothing else" "1|0|" \
+	"$([ -n "${SB_ERROR}" ] && echo 1)|${#SB_SET[@]}|${SB_LOOP}"
+
+finish
