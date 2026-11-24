@@ -305,3 +305,393 @@ sbo_compare() {
 		printf 'not-compared\n'
 	fi
 }
+
+# sbo_net LIMIT CMD... - run CMD as a network command: LC_ALL=C, no prompt for
+# git, descriptors 6 to 9 closed, under timeout -k 10 with the smaller of
+# LIMIT (at most 120) and the seconds left before SB_DEADLINE, an epoch
+# second. Return 124 without running CMD when no second is left. Standard
+# output goes to the caller, standard error to SB_ERR_LOG (default
+# /dev/null).
+sbo_net() {
+	local limit=$1 left
+	shift
+	[ "${limit}" -le 120 ] || limit=120
+	left=$((SB_DEADLINE - $(date +%s)))
+	[ "${left}" -gt 0 ] || return 124
+	[ "${limit}" -le "${left}" ] || limit=${left}
+	LC_ALL=C GIT_TERMINAL_PROMPT=0 timeout -k 10 "${limit}" "$@" \
+		6>&- 7>&- 8>&- 9>&- 2>>"${SB_ERR_LOG:-/dev/null}"
+}
+
+# sbo_net_fail RC - set SB_NET from the status RC of sbo_net: timeout for a
+# command stopped by its limit or the deadline, failed for any other.
+sbo_net_fail() {
+	case "$1" in
+	124 | 137) SB_NET=timeout ;;
+	*) SB_NET=failed ;;
+	esac
+}
+
+# sbo_cache_dir - print the cache directory of SB_REPO_NAME and SB_REPO_BRANCH
+# below $XDG_CACHE_HOME (absolute) or $HOME/.cache. Return 1 when
+# XDG_CACHE_HOME is set and not absolute, when neither is usable, or when the
+# name or branch could not be one directory.
+sbo_cache_dir() {
+	local base
+	if [ -n "${XDG_CACHE_HOME:-}" ]; then
+		case "${XDG_CACHE_HOME}" in
+		/*) base=${XDG_CACHE_HOME%/} ;;
+		*) return 1 ;;
+		esac
+	else
+		case "${HOME:-}" in
+		/*) base=${HOME%/}/.cache ;;
+		*) return 1 ;;
+		esac
+	fi
+	case "${SB_REPO_NAME}:${SB_REPO_BRANCH}" in
+	"" | : | :* | *: | */* | .:* | ..:* | *:. | *:..) return 1 ;;
+	esac
+	printf '%s/slack-update/sbo/%s-%s\n' "${base}" "${SB_REPO_NAME}" "${SB_REPO_BRANCH}"
+}
+
+# sbo_marker TOOL URL GIT_BRANCH - read what marks the version of the
+# repository: for git, the head of GIT_BRANCH at URL; for rsync, the size and
+# time of ChangeLog.txt. Set SB_MARKER and succeed, or set SB_NET to failed or
+# timeout and return 1.
+sbo_marker() {
+	local out rc=0 line size date time
+	local re_head='^([0-9a-f]{40})[[:space:]]'
+	local re_list='^[-a-z]+[[:space:]]+([0-9,]+)[[:space:]]+([0-9/-]+)[[:space:]]+([0-9:]+)[[:space:]]+ChangeLog.txt$'
+	SB_MARKER=""
+	case "$1" in
+	git)
+		[ -n "$3" ] || { SB_NET=failed; return 1; }
+		out=$(sbo_net "${CY_SBO_TIMEOUT}" git ls-remote "$2" "refs/heads/$3") || rc=$?
+		if [ "${rc}" -ne 0 ]; then
+			sbo_net_fail "${rc}"
+			return 1
+		fi
+		while IFS= read -r line; do
+			if [[ ${line} =~ ${re_head} ]] && [ "${line#*[[:space:]]}" = "refs/heads/$3" ]; then
+				SB_MARKER=${BASH_REMATCH[1]}
+				return 0
+			fi
+		done <<<"${out}"
+		;;
+	rsync)
+		out=$(sbo_net "${CY_SBO_TIMEOUT}" rsync --list-only "${2%/}/ChangeLog.txt") || rc=$?
+		if [ "${rc}" -ne 0 ]; then
+			sbo_net_fail "${rc}"
+			return 1
+		fi
+		while IFS= read -r line; do
+			if [[ ${line} =~ ${re_list} ]]; then
+				size=${BASH_REMATCH[1]//,/}
+				date=${BASH_REMATCH[2]}
+				time=${BASH_REMATCH[3]}
+				SB_MARKER="${size} ${date} ${time}"
+				return 0
+			fi
+		done <<<"${out}"
+		;;
+	esac
+	SB_NET=failed
+	return 1
+}
+
+# sbo_source_set KIND ARG - select the source of sbo_path and sbo_cat: git
+# (ARG is a git directory, or a work tree with a .git; files are read at HEAD)
+# or dir (ARG holds CATEGORY/NAME/ trees).
+sbo_source_set() {
+	SB_SRC_KIND=$1
+	SB_SRC_ARG=$2
+	if [ "$1" = git ] && [ -d "$2/.git" ]; then
+		SB_SRC_ARG=$2/.git
+	fi
+}
+
+# sbo_path NAME - print CATEGORY/NAME for the first, in sorted order, of
+# */NAME/NAME.info in the source, or return 1. NAME is a fixed string.
+sbo_path() {
+	local name=$1 line category
+	case "${SB_SRC_KIND:-}" in
+	git)
+		while IFS= read -r line; do
+			category=${line%%/*}
+			if [ "${line}" = "${category}/${name}/${name}.info" ]; then
+				printf '%s/%s\n' "${category}" "${name}"
+				return 0
+			fi
+		done < <(git --git-dir="${SB_SRC_ARG}" ls-tree -r --name-only HEAD 2>/dev/null |
+			grep -F -e "/${name}/${name}.info" | LC_ALL=C sort)
+		;;
+	dir)
+		for line in "${SB_SRC_ARG}"/*/; do
+			category=${line%/}
+			category=${category##*/}
+			if [ -f "${SB_SRC_ARG}/${category}/${name}/${name}.info" ]; then
+				printf '%s/%s\n' "${category}" "${name}"
+				return 0
+			fi
+		done
+		;;
+	esac
+	return 1
+}
+
+# sbo_cat RELPATH - print a file of the source, or return 1. A git source may
+# fetch the blob from the remote, so that runs as a network command: on its
+# failure SB_NET is set.
+sbo_cat() {
+	local rc=0
+	case "${SB_SRC_KIND:-}" in
+	git)
+		sbo_net "${CY_SBO_TIMEOUT}" git --git-dir="${SB_SRC_ARG}" show "HEAD:$1" || rc=$?
+		if [ "${rc}" -ne 0 ]; then
+			sbo_net_fail "${rc}"
+			return 1
+		fi
+		;;
+	dir)
+		[ -f "${SB_SRC_ARG}/$1" ] || return 1
+		cat "${SB_SRC_ARG}/$1" || return 1
+		;;
+	*) return 1 ;;
+	esac
+}
+
+# sbo_git_sync CACHE URL BRANCH - bring CACHE/repo to the head of BRANCH at
+# URL, without a checkout; the + of the refspec lets a forced update replace
+# the old head. Set SB_MARKER to the head reached. On failure set SB_NET and
+# return 1, the copy as it was.
+sbo_git_sync() {
+	local repo=$1/repo rc=0 ref=refs/remotes/sbo/$3 head
+	if [ ! -d "${repo}/.git" ]; then
+		rm -rf "${repo}"
+		git init -q "${repo}" >/dev/null 2>>"${SB_ERR_LOG:-/dev/null}" || { SB_NET=failed; return 1; }
+	fi
+	sbo_net "${CY_SBO_TIMEOUT}" git -C "${repo}" fetch -q --depth=1 --filter=blob:none \
+		"$2" "+refs/heads/$3:${ref}" >/dev/null || rc=$?
+	if [ "${rc}" -ne 0 ]; then
+		sbo_net_fail "${rc}"
+		return 1
+	fi
+	git -C "${repo}" reset -q --soft "${ref}" >/dev/null 2>>"${SB_ERR_LOG:-/dev/null}" ||
+		{ SB_NET=failed; return 1; }
+	head=$(git -C "${repo}" rev-parse --verify -q HEAD 2>/dev/null) || { SB_NET=failed; return 1; }
+	SB_MARKER=${head}
+}
+
+# sbo_rsync_sync CACHE URL INSTALLED - build CACHE/tree from SLACKBUILDS.TXT.gz
+# and the .info and .SlackBuild of each installed package it lists (INSTALLED
+# is the output of sbo_installed), in a new directory that replaces the old
+# one only when all went well. On failure set SB_NET, return 1.
+sbo_rsync_sync() {
+	local new=$1/tree.new url=${2%/} rc=0 line name location category
+	local -A where=()
+	local re_name='^SLACKBUILD NAME:[[:space:]]*(.*[^[:space:]])[[:space:]]*$'
+	local re_loc='^SLACKBUILD LOCATION:[[:space:]]*\./([^/]+)/([^/]+)[[:space:]]*$'
+	local want="" current=""
+	rm -rf "${new}"
+	mkdir -p "${new}" || { SB_NET=failed; return 1; }
+	sbo_net "${CY_SBO_TIMEOUT}" rsync -q "${url}/SLACKBUILDS.TXT.gz" "${new}/" >/dev/null || rc=$?
+	if [ "${rc}" -ne 0 ]; then
+		sbo_net_fail "${rc}"
+		return 1
+	fi
+	while IFS=$'\t' read -r name _; do
+		want="${want}
+${name}
+"
+	done <<<"$3"
+	while IFS= read -r line; do
+		if [[ ${line} =~ ${re_name} ]]; then
+			current=${BASH_REMATCH[1]}
+		elif [[ ${line} =~ ${re_loc} ]]; then
+			case "${want}" in
+			*"
+${current}
+"*)
+				if [ "${BASH_REMATCH[2]}" = "${current}" ] && [ -z "${where[${current}]+x}" ]; then
+					where[${current}]=${BASH_REMATCH[1]}
+				fi
+				;;
+			esac
+		fi
+	done < <(gzip -dc "${new}/SLACKBUILDS.TXT.gz" 2>/dev/null | grep -E '^SLACKBUILD (NAME|LOCATION):')
+	for name in "${!where[@]}"; do
+		category=${where[${name}]}
+		location=${category}/${name}
+		mkdir -p "${new}/${location}" || { SB_NET=failed; return 1; }
+		rc=0
+		sbo_net "${CY_SBO_TIMEOUT}" rsync -q "${url}/${location}/${name}.info" \
+			"${url}/${location}/${name}.SlackBuild" "${new}/${location}/" >/dev/null || rc=$?
+		if [ "${rc}" -ne 0 ]; then
+			sbo_net_fail "${rc}"
+			return 1
+		fi
+	done
+	rm -rf "$1/tree"
+	mv "${new}" "$1/tree" || { SB_NET=failed; return 1; }
+}
+
+# sbo_compare_all CACHE INSTALLED - compare each installed package with the
+# source selected by sbo_source_set and write CACHE/result.new, one
+# NAME<TAB>INSTALLED<TAB>NEW<TAB>CLASS line each. Set SB_COUNT to the number
+# of updates. On a network failure set SB_NET and return 1.
+sbo_compare_all() {
+	local out=$1/result.new class_file=$1/class name version build rel info slackbuild
+	local new class
+	SB_COUNT=0
+	: >"${out}" || { SB_NET=failed; return 1; }
+	while IFS=$'\t' read -r name version build; do
+		[ -n "${name}" ] || continue
+		if ! rel=$(sbo_path "${name}"); then
+			printf '%s\t%s-%s\t\tnot-in-repository\n' "${name}" "${version}" "${build}" >>"${out}"
+			continue
+		fi
+		if ! info=$(sbo_cat "${rel}/${name}.info"); then
+			[ -n "${SB_NET}" ] || SB_NET=failed
+			return 1
+		fi
+		if ! slackbuild=$(sbo_cat "${rel}/${name}.SlackBuild"); then
+			[ -n "${SB_NET}" ] || SB_NET=failed
+			return 1
+		fi
+		sbo_compare "${version}" "${build}" "${info}" "${slackbuild}" >"${class_file}"
+		read -r class <"${class_file}"
+		new=""
+		if [ -n "${SB_NEW_VERSION}" ] && [ -n "${SB_NEW_BUILD}" ]; then
+			new=${SB_NEW_VERSION}-${SB_NEW_BUILD}
+		fi
+		[ "${class}" != update ] || SB_COUNT=$((SB_COUNT + 1))
+		printf '%s\t%s-%s\t%s\t%s\n' "${name}" "${version}" "${build}" "${new}" "${class}" >>"${out}"
+	done <<<"$2"
+	rm -f "${class_file}"
+}
+
+# sbo_query - check the installed _SBo packages against the repository of
+# sbopkg. Always succeed. Set SB_ANSWER (absent, unsupported, none, available,
+# failed, timeout) and SB_COUNT; for unsupported set SB_MATCH_MARKER, the
+# marker of the matching repository, empty when there is none or it could not
+# be read. The comparison is kept in the cache, CACHE/result, for the next
+# query that finds the same marker and packages.
+sbo_query() {
+	local installed release cache key stored
+	SB_ANSWER="" SB_COUNT=0 SB_NET="" SB_MARKER="" SB_MATCH_MARKER=""
+	SB_DEADLINE=$(($(date +%s) + CY_SBO_DEADLINE))
+
+	installed=""
+	if sbo_present; then
+		installed=$(sbo_installed)
+	fi
+	if [ -z "${installed}" ]; then
+		SB_ANSWER=absent
+		return 0
+	fi
+
+	release=$(cycle_installed_release)
+	sbo_repo_select "${release}"
+	if [ -n "${SB_UNSUPPORTED}" ]; then
+		SB_ANSWER=unsupported
+		if [ -n "${SB_MATCH_TOOL}" ] && [ -n "${SB_MATCH_URL}" ] &&
+			sbo_marker "${SB_MATCH_TOOL}" "${SB_MATCH_URL}" "${SB_MATCH_GIT_BRANCH}"; then
+			SB_MATCH_MARKER=${SB_MARKER}
+		fi
+		return 0
+	fi
+
+	if ! cache=$(sbo_cache_dir) ||
+		! (umask 077 && mkdir -p "${cache}") 2>/dev/null || [ ! -w "${cache}" ]; then
+		SB_ANSWER=failed
+		return 0
+	fi
+	case "${SB_TOOL}" in
+	git | rsync) ;;
+	*)
+		SB_ANSWER=failed
+		return 0
+		;;
+	esac
+
+	# A damaged copy is removed, then fetched again.
+	if [ "${SB_TOOL}" = git ] && { [ -e "${cache}/repo" ] || [ -e "${cache}/synced" ]; } &&
+		! { [ -d "${cache}/repo/.git" ] &&
+			git -C "${cache}/repo" rev-parse --verify -q HEAD >/dev/null 2>&1; }; then
+		rm -rf "${cache}/repo" "${cache}/synced" "${cache}/key" "${cache}/result"
+	fi
+	if [ "${SB_TOOL}" = rsync ] && [ -e "${cache}/synced" ] && [ ! -d "${cache}/tree" ]; then
+		rm -rf "${cache}/tree" "${cache}/synced" "${cache}/key" "${cache}/result"
+	fi
+
+	if ! sbo_marker "${SB_TOOL}" "${SB_URL}" "${SB_GIT_BRANCH}"; then
+		SB_ANSWER=${SB_NET}
+		return 0
+	fi
+
+	key="${SB_MARKER}
+${installed}"
+	if [ -r "${cache}/key" ] && [ -r "${cache}/result" ] &&
+		stored=$(<"${cache}/key") && [ "${stored}" = "${key}" ]; then
+		sbo_result_read "${cache}/result"
+		return 0
+	fi
+
+	# synced is what the copy was brought to: the head for git, the marker
+	# and the packages for rsync, whose copy holds only their files.
+	stored=""
+	[ ! -r "${cache}/synced" ] || stored=$(<"${cache}/synced")
+	if { [ "${SB_TOOL}" = git ] && [ "${stored}" != "${SB_MARKER}" ]; } ||
+		{ [ "${SB_TOOL}" = rsync ] && [ "${stored}" != "${key}" ]; }; then
+		if [ "${SB_TOOL}" = git ]; then
+			sbo_git_sync "${cache}" "${SB_URL}" "${SB_GIT_BRANCH}"
+		else
+			sbo_rsync_sync "${cache}" "${SB_URL}" "${installed}"
+		fi || {
+			SB_ANSWER=${SB_NET}
+			return 0
+		}
+		key="${SB_MARKER}
+${installed}"
+		if [ "${SB_TOOL}" = git ]; then
+			printf '%s\n' "${SB_MARKER}" >"${cache}/synced" || { SB_ANSWER=failed; return 0; }
+		else
+			printf '%s\n' "${key}" >"${cache}/synced" || { SB_ANSWER=failed; return 0; }
+		fi
+	fi
+
+	if [ "${SB_TOOL}" = git ]; then
+		sbo_source_set git "${cache}/repo"
+	else
+		sbo_source_set dir "${cache}/tree"
+	fi
+	if ! sbo_compare_all "${cache}" "${installed}"; then
+		SB_COUNT=0
+		SB_ANSWER=${SB_NET:-failed}
+		return 0
+	fi
+	if ! mv "${cache}/result.new" "${cache}/result" || ! printf '%s\n' "${key}" >"${cache}/key"; then
+		SB_COUNT=0
+		SB_ANSWER=failed
+		return 0
+	fi
+	sbo_result_read "${cache}/result"
+	return 0
+}
+
+# sbo_result_read FILE - set SB_COUNT and SB_ANSWER from a result file.
+sbo_result_read() {
+	local line
+	SB_COUNT=0
+	while IFS= read -r line; do
+		case "${line}" in
+		*"	update") SB_COUNT=$((SB_COUNT + 1)) ;;
+		esac
+	done <"$1"
+	if [ "${SB_COUNT}" -gt 0 ]; then
+		SB_ANSWER=available
+	else
+		SB_ANSWER=none
+	fi
+}

@@ -104,3 +104,46 @@ sbo_repo_pkg() {
 	} >"${dir}/${name}.SlackBuild"
 	chmod 0755 "${dir}/${name}.SlackBuild"
 }
+
+# sbo_git_repo DIR BRANCH - make DIR a git repository on BRANCH, if it is not
+# one, and commit everything in it. The repository serves partial clones, as
+# the ones of SBo do.
+sbo_git_repo() {
+	local dir=$1
+	mkdir -p "${dir}"
+	[ -d "${dir}/.git" ] || git init -q -b "$2" "${dir}" >/dev/null
+	git -C "${dir}" config uploadpack.allowFilter true
+	git -C "${dir}" add -A
+	git -C "${dir}" -c user.name=test -c user.email=test@example.invalid \
+		commit -q --allow-empty -m "sbo fixture" >/dev/null
+}
+
+# sbo_rsync_tree DIR - write ChangeLog.txt and SLACKBUILDS.TXT.gz in DIR, in
+# the format of SBo, from the CATEGORY/NAME trees in it. Every call changes
+# the size or the time of ChangeLog.txt.
+sbo_rsync_tree() {
+	local dir=$1 info name category n=0
+	[ ! -f "${dir}/.changes" ] || n=$(<"${dir}/.changes")
+	n=$((n + 1))
+	printf '%s\n' "${n}" >"${dir}/.changes"
+	printf 'Fixture change %s\n' "${n}" >"${dir}/ChangeLog.txt"
+	touch -d "@$((1700000000 + n * 60))" "${dir}/ChangeLog.txt"
+	{
+		for info in "${dir}"/*/*/*.info; do
+			[ -f "${info}" ] || continue
+			name=${info##*/}
+			name=${name%.info}
+			category=${info#"${dir}/"}
+			category=${category%%/*}
+			printf 'SLACKBUILD NAME: %s\n' "${name}"
+			printf 'SLACKBUILD LOCATION: ./%s/%s\n' "${category}" "${name}"
+			printf 'SLACKBUILD FILES: \n'
+			printf 'SLACKBUILD VERSION: %s\n' \
+				"$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "${info}")"
+			printf 'SLACKBUILD DOWNLOAD: \n'
+			printf 'SLACKBUILD REQUIRES: %s\n' \
+				"$(sed -n 's/^REQUIRES="\(.*\)"$/\1/p' "${info}")"
+			printf 'SLACKBUILD SHORT DESCRIPTION: %s (fixture)\n\n' "${name}"
+		done
+	} | gzip -n >"${dir}/SLACKBUILDS.TXT.gz"
+}
