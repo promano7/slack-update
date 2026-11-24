@@ -232,6 +232,23 @@ static void test_run(void)
 		"in-progress with the lock free is stopped");
 }
 
+static void test_user_run(void)
+{
+	unlink(path_of("upgrade-exit"));
+	probe_calls = 0;
+	probe_answer = 1;
+	ok(su_user_run_going(dir, fake_probe) == 1 && probe_calls == 1,
+		"the lock held and no upgrade-exit is going");
+	probe_answer = 0;
+	ok(su_user_run_going(dir, fake_probe) == 0 && probe_calls == 2,
+		"the lock free is not going");
+	putstr("upgrade-exit", "format=1\nexit=0\n");
+	probe_answer = 1;
+	ok(su_user_run_going(dir, fake_probe) == 0 && probe_calls == 2,
+		"an existing upgrade-exit is not going");
+	unlink(path_of("upgrade-exit"));
+}
+
 static int count_entries(void)
 {
 	DIR *d = opendir(dir);
@@ -359,6 +376,7 @@ int main(void)
 	snprintf(dir, sizeof(dir), "%s", tmpl);
 	test_status();
 	test_run();
+	test_user_run();
 	test_probe();
 	test_display();
 	test_line();

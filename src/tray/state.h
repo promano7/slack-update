@@ -44,6 +44,11 @@ int su_lock_probe(const char *lock_path);
  * state is in-progress. */
 enum su_run su_run_read(const char *run_dir, su_lock_probe_fn probe);
 
+/* 1 when the user's own run is going on in its tmux session: STATE_DIR/
+ * upgrade-exit does not exist and STATE_DIR/upgrade.lock is held. The lock
+ * is not probed when upgrade-exit exists. */
+int su_user_run_going(const char *state_dir, su_lock_probe_fn probe);
+
 enum su_display { SU_SHOW_RUNNING, SU_SHOW_AVAILABLE, SU_SHOW_FAILED, SU_SHOW_NONE, SU_SHOW_UNKNOWN };
 enum su_display su_display_pick(const struct su_status *st, enum su_run run);
 const char *su_display_icon(enum su_display d);

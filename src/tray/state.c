@@ -286,6 +286,26 @@ enum su_run su_run_read(const char *run_dir, su_lock_probe_fn probe)
 	return r;
 }
 
+int su_user_run_going(const char *state_dir, su_lock_probe_fn probe)
+{
+	struct stat sb;
+	char *path;
+	size_t n;
+	int going = 0;
+
+	n = strlen(state_dir) + sizeof("/upgrade-exit");
+	path = malloc(n);
+	if (path == NULL)
+		return 0;
+	snprintf(path, n, "%s/upgrade-exit", state_dir);
+	if (lstat(path, &sb) != 0 && errno == ENOENT) {
+		snprintf(path, n, "%s/upgrade.lock", state_dir);
+		going = probe(path);
+	}
+	free(path);
+	return going;
+}
+
 enum su_display su_display_pick(const struct su_status *st, enum su_run run)
 {
 	if (run == SU_RUN_GOING)

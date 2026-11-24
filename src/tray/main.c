@@ -56,6 +56,7 @@ struct tray {
 	char *state_dir;
 	char *run_dir;
 	GFileMonitor *state_monitor, *run_monitor;
+	GFileMonitor *user_exit_monitor, *user_lock_monitor;
 	guint read_every;
 	enum su_run run;       /* of the last read, for the menu */
 	int checking;          /* "slack-update check" is running */
@@ -110,6 +111,9 @@ static void read_state(struct tray *t)
 	if (t->status_path != NULL)
 		su_status_read(t->status_path, &st);
 	t->run = su_run_read(t->run_dir, su_lock_probe);
+	if (t->run != SU_RUN_GOING && t->state_dir != NULL &&
+		su_user_run_going(t->state_dir, su_lock_probe))
+		t->run = SU_RUN_GOING;
 	d = su_display_pick(&st, t->run);
 	su_status_line(d, &st, time(NULL), line, sizeof(line));
 	su_sni_set(t->sni, su_display_icon(d), line);
@@ -485,8 +489,11 @@ static void on_name_acquired(GDBusConnection *bus, const char *name,
 	t->run_dir = g_strdup(run_dir != NULL && run_dir[0] != '\0'
 		? run_dir : RUN_DIR);
 	read_state(t);
-	if (t->state_dir != NULL)
+	if (t->state_dir != NULL) {
 		t->state_monitor = watch_dir(t, t->state_dir, "status");
+		t->user_exit_monitor = watch_dir(t, t->state_dir, "upgrade-exit");
+		t->user_lock_monitor = watch_dir(t, t->state_dir, "upgrade.lock");
+	}
 	t->run_monitor = watch_dir(t, t->run_dir, "run-state");
 	g_timeout_add(t->read_every * 1000, on_read_timer, t);
 
@@ -569,6 +576,10 @@ static int run(void)
 		g_object_unref(t.state_monitor);
 	if (t.run_monitor != NULL)
 		g_object_unref(t.run_monitor);
+	if (t.user_exit_monitor != NULL)
+		g_object_unref(t.user_exit_monitor);
+	if (t.user_lock_monitor != NULL)
+		g_object_unref(t.user_lock_monitor);
 	g_free(t.status_path);
 	g_free(t.state_dir);
 	g_free(t.run_dir);

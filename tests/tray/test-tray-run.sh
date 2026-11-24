@@ -392,6 +392,32 @@ case_state() {
 		wait_for 2 icon_is slack-update-none
 	check_true "state: the Update entry is Update again" menu_has Update
 
+	# The user phase of a run: upgrade.lock held in the state directory and
+	# no upgrade-exit, as upgrade --in-session leaves them.
+	rm -f "${state_dir}/upgrade-exit"
+	(
+		flock -x 9 || exit 1
+		mv -f "${state_dir}/upgrade.lock.new" "${state_dir}/upgrade.lock" || exit 1
+		: >"${CASE_DIR}/locked2"
+		while [ ! -e "${CASE_DIR}/release2" ]; do
+			sleep 0.1
+		done
+	) 9>>"${state_dir}/upgrade.lock.new" &
+	holder=$!
+	pids+=("${holder}")
+	wait_for 5 test -e locked2
+	check_true "state: the user phase of a run within 2 seconds" \
+		wait_for 2 icon_is slack-update-running
+	check_true "state: the user phase shows the running update" \
+		menu_has "Show the running update"
+	printf 'format=1\nexit=0\n' >"${state_dir}/upgrade-exit.tmp"
+	mv "${state_dir}/upgrade-exit.tmp" "${state_dir}/upgrade-exit"
+	check_true "state: upgrade-exit ends the user phase within 2 seconds" \
+		wait_for 2 icon_is slack-update-none
+	: >release2
+	wait "${holder}"
+	rm -f "${state_dir}/upgrade-exit"
+
 	# Local files only: GIO must not start the GVfs daemon for the
 	# file monitors.
 	check "state: the GVfs daemon was not started" "(false,)" \
