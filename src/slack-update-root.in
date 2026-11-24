@@ -1608,7 +1608,10 @@ root_step_sbo() {
 	fi
 
 	sbo_source_set dir "${RB_REPO_DIR}"
-	if ! root_sbo_updates; then
+	rc=0
+	root_sbo_updates || rc=$?
+	root_sbo_cancelled "while the build set was worked out" && return 0
+	if [ "${rc}" -ne 0 ]; then
 		root_sbo_end failed "the local copy ${RB_REPO_DIR} could not be read"
 		return 0
 	fi
@@ -1618,6 +1621,7 @@ root_step_sbo() {
 	fi
 	rc=0
 	sbo_build_set "${ROOT_SBO_UPDATES[@]}" || rc=$?
+	root_sbo_cancelled "while the build set was worked out" && return 0
 	case "${rc}" in
 	0) ;;
 	1)
@@ -1631,8 +1635,10 @@ root_step_sbo() {
 	esac
 	count=$((${#SB_SET[@]} + ${#SB_BLOCKED[@]}))
 	root_sbo_table
+	# Every update blocked is no failure of the run: the lines above say why,
+	# and it would come back on every run until the repository changes.
 	if [ "${#SB_SET[@]}" -eq 0 ]; then
-		root_sbo_end failed "none of the SBo updates can be built" "0,0,0,${count}"
+		root_sbo_end skipped "no SBo update can be built: see the lines above" "0,0,0,${count}"
 		return 0
 	fi
 	root_sbo_cancelled "before the question" && return 0

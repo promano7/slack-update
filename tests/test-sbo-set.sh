@@ -189,6 +189,27 @@ roots=A
 check "needs a blocked dependency" ""
 assert_equal "needs: transitive" "arch|needs D|needs B" "${SB_BLOCKED[D]}|${SB_BLOCKED[B]}|${SB_BLOCKED[A]}"
 
+# What only a blocked parent needs is not built, however deep.
+fresh; upd A "N M"; rp N 1.0 1 "P"; rp P 1.0 1
+roots=A
+check "new dependencies of a blocked parent" ""
+assert_equal "new dependencies of a blocked parent: the parent is blocked" "missing M" "${SB_BLOCKED[A]}"
+assert_equal "new dependencies of a blocked parent: no versions kept" "||" \
+	"${SB_WHY[N]:-}|${SB_NEW[N]:-}|${SB_WHY[P]:-}"
+
+fresh; upd A "B M"; cur B ""
+check "rebuilt dependency of a blocked parent" ""
+
+fresh; upd A "B M"; upd Z "B"; cur B ""
+roots="A Z"
+check "dependency shared with a parent that is built" "B Z"
+assert_equal "shared with a parent that is built: why names that parent" "dependency Z" "${SB_WHY[B]}"
+
+fresh; upd A "B M"; upd B ""
+roots="A B"
+check "update needed by a blocked parent" "B"
+assert_equal "update needed by a blocked parent: why" "update" "${SB_WHY[B]}"
+
 fresh; upd A "B"; cur B "A"
 roots=A
 sbo_build_set A

@@ -822,6 +822,7 @@ sbo_set_visit() {
 		SB_BLOCKED[${name}]=arch
 	else
 		requires=$(sbo_info_get "${SBS_INFO[${name}]}" REQUIRES)
+		SBS_REQ[${name}]=${requires}
 		read -ra deps <<<"${requires}"
 		for dep in "${deps[@]}"; do
 			if [ "${dep}" = '%README%' ]; then
@@ -907,10 +908,64 @@ ${dep}
 	sbo_set_visit "${dep}" "new ${parent}"
 }
 
+# sbo_set_prune - after the walk of sbo_build_set, keep in SB_SET only what is
+# built for an update: each root (an update) that is not blocked, and what a
+# kept name requires, down the REQUIRES of the walk (SBS_REQ). A dependency
+# that only a blocked parent needs is dropped, with its SB_WHY, SB_OLD and
+# SB_NEW; the blocked line of its parent says why. The order of SB_SET stays.
+# A kept dependency whose SB_WHY names a parent that was dropped or blocked
+# gets the first kept parent that requires it.
+sbo_set_prune() {
+	local name dep kind parent
+	local -a work=() deps=() kept=()
+	local -A inset=() keep=()
+	for name in "${SB_SET[@]}"; do
+		inset[${name}]=1
+		if [ -n "${SBS_ROOT[${name}]+x}" ]; then
+			keep[${name}]=1
+			work+=("${name}")
+		fi
+	done
+	while [ "${#work[@]}" -gt 0 ]; do
+		name=${work[-1]}
+		unset 'work[-1]'
+		read -ra deps <<<"${SBS_REQ[${name}]:-}"
+		for dep in "${deps[@]}"; do
+			if [ -n "${inset[${dep}]+x}" ] && [ -z "${keep[${dep}]+x}" ]; then
+				keep[${dep}]=1
+				work+=("${dep}")
+			fi
+		done
+	done
+	for name in "${SB_SET[@]}"; do
+		if [ -n "${keep[${name}]+x}" ]; then
+			kept+=("${name}")
+		else
+			unset "SB_WHY[${name}]" "SB_OLD[${name}]" "SB_NEW[${name}]"
+		fi
+	done
+	SB_SET=("${kept[@]}")
+	for name in "${SB_SET[@]}"; do
+		[ "${SB_WHY[${name}]}" != update ] || continue
+		kind=${SB_WHY[${name}]%% *}
+		[ -z "${keep[${SB_WHY[${name}]#* }]+x}" ] || continue
+		for parent in "${SB_SET[@]}"; do
+			read -ra deps <<<"${SBS_REQ[${parent}]:-}"
+			for dep in "${deps[@]}"; do
+				if [ "${dep}" = "${name}" ]; then
+					SB_WHY[${name}]="${kind} ${parent}"
+					continue 3
+				fi
+			done
+		done
+	done
+}
+
 # sbo_build_set NAME... - work out what to build to upgrade the installed _SBo
 # packages NAME..., which have an update, read from the source selected by
 # sbo_source_set: the dependencies, by the table of the spec ("The build set").
-# Set SB_SET (names in build order, each once), SB_WHY ("update", "dependency
+# Set SB_SET (names in build order, each once; only what an update that is
+# not blocked needs, see sbo_set_prune), SB_WHY ("update", "dependency
 # PARENT" or "new PARENT"), SB_OLD and SB_NEW (VERSION-BUILD; SB_OLD is empty
 # for a new package), SB_BLOCKED ("missing DEP", "arch" or "needs NAME" for a
 # name that will not be built, which is not in SB_SET), SB_NOTES (lines "held
@@ -922,6 +977,7 @@ ${dep}
 sbo_build_set() {
 	local record name rc
 	local -A SBS_INFO=() SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()
+	local -A SBS_REQ=()
 	local -a SBS_STACK=()
 	local SBS_ARCH
 	declare -gA SB_WHY=() SB_OLD=() SB_NEW=() SB_BLOCKED=()
@@ -954,5 +1010,6 @@ sbo_build_set() {
 			return "${rc}"
 		fi
 	done
+	sbo_set_prune
 	return 0
 }

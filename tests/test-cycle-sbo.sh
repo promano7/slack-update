@@ -173,6 +173,20 @@ sb_result() {
 	printf '%s %s' "$(state_get result_sbo)" "$(state_get state)"
 }
 
+# uname_x86_64 [signal] - point the root phase at a uname whose -m is x86_64;
+# with "signal", -m also leaves the mark of a signal in the run directory.
+uname_x86_64() {
+	local mark=""
+	# shellcheck disable=SC2016 # the text is the fake's
+	[ "${1:-}" != signal ] || mark=': >"$(ls -d '"'${LOGS}'"'/run-* | tail -n 1)/signal"; '
+	printf '#!/bin/bash
+case "${1:-}" in -m) %secho x86_64 ;; *) echo "${FAKE_UNAME_R:-}" ;; esac
+' \
+		"${mark}" >"${FIXTURE}/uname"
+	chmod +x "${FIXTURE}/uname"
+	export SLACK_UPDATE_UNAME="${FIXTURE}/uname"
+}
+
 # both - the standard output and standard error of the last run.
 both() {
 	printf '%s\n%s\n' "${OUT}" "${ERR}"
@@ -288,6 +302,16 @@ assert_equal "root conf: read with HOME at root's home, the environment cleared"
 assert_equal "root conf: a file that only reads leaves the step going" declined \
 	"$(state_get result_sbo)"
 
+sbo_new
+ponce_commit
+mkdir -p "${R}/root/.sbopkg.conf"
+run_with $'y\n'
+assert_equal "unreadable root conf: failed, completed-with-warnings" "failed completed-with-warnings" \
+	"$(sb_result)"
+assert_contains "unreadable root conf: the reason names the file" "${R}/root/.sbopkg.conf" \
+	"$(state_get reason_sbo)"
+assert_equal "unreadable root conf: no sbopkg call" "" "$(sb_calls)"
+
 # --- the sync ---
 sbo_new
 ponce_commit
@@ -394,6 +418,8 @@ assert_contains "notes: blacklisted" "blacklisted libblack (needed by app)" "${t
 assert_contains "notes: README" "see the README of app" "${table}"
 assert_contains "notes: missing dependency" "not built: app: missing dependency libgone" "${table}"
 assert_contains "notes: not for this architecture" "not built: solo: not for this architecture" "${table}"
+assert_equal "notes: libnew is not built, as app is not" 0 \
+	"$(printf '%s\n' "${table}" | grep -cE '^  libnew ')"
 assert_equal "notes: still declined" declined "$(state_get result_sbo)"
 
 # --- the answers ---
@@ -426,6 +452,21 @@ assert_equal "second run: declined, not the old result" declined "$(state_get re
 assert_equal "second run: sbo_counts cleared" "" "$(state_get sbo_counts)"
 assert_equal "second run: the old reason is gone" 0 "$(grep -c 'not implemented' "${STATE}")"
 
+# --- every update blocked ---
+sbo_new
+ponce_commit
+uname_x86_64
+sbo_repo_pkg "${PONCE}" desktop fastfetch 2.66.1 1 "" "" UNSUPPORTED
+rm -f "${PKGS}"/nemo-fileroller-*
+ponce_commit
+run_with $'y\ny\n'
+assert_equal "every update blocked: skipped, completed" "skipped completed" "$(sb_result)"
+assert_equal "every update blocked: exit 0" 0 "${STATUS}"
+assert_contains "every update blocked: the reason" "no SBo update can be built" "$(state_get reason_sbo)"
+assert_contains "every update blocked: the line is shown" "not built: fastfetch: not for this architecture" "${OUT}"
+assert_equal "every update blocked: no question" "" "$(printf '%s\n' "${OUT}" | grep -F "${QUESTION}")"
+assert_equal "every update blocked: no warning" 0 "$(grep -c 'SBo' <<<"$(state_get reason)")"
+
 # --- a dependency loop ---
 sbo_new
 sbo_repo_pkg "${PONCE}" misc loopa 2.0 1 loopb
@@ -437,6 +478,18 @@ assert_equal "loop: failed, completed-with-warnings" "failed completed-with-warn
 assert_contains "loop: the reason names loopa" "loopa" "$(state_get reason_sbo)"
 assert_contains "loop: the reason names loopb" "loopb" "$(state_get reason_sbo)"
 assert_equal "loop: no question" "" "$(printf '%s\n' "${OUT}" | grep -F "${QUESTION}")"
+
+# A signal while the build set is worked out: uname -m, which only the build
+# set calls, leaves the mark of a signal.
+sbo_new
+sbo_repo_pkg "${PONCE}" misc loopa 2.0 1 loopb
+sbo_repo_pkg "${PONCE}" misc loopb 1.0 1 loopa
+ponce_commit
+sbo_pkg_add loopa 1.0 1 _SBo
+uname_x86_64 signal
+run_with $'y\n'
+assert_equal "signal in the build set: cancelled" "cancelled completed-with-warnings" "$(sb_result)"
+assert_contains "signal in the build set: the reason says where" "build set" "$(state_get reason_sbo)"
 
 # --- a signal during sbopkg -r ---
 sbo_new
