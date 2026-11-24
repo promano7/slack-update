@@ -261,15 +261,20 @@ Format stays 1. New keys, always written:
 
 - `sbo`: `absent`, `unsupported`, `none`, `available` or `failed`;
 - `sbo_packages`: the number of packages with an update;
-- `sbo_repo`: the repository name and branch checked (`SBo-git current`), or
-  empty;
-- `sbo_notified`: the `unsupported` reason, marker and time of the last
-  notification sent, or empty.
+- `sbo_repo`: the repository name and branch checked (`SBo-git current`), or,
+  for `unsupported`, the one sbopkg is set to (`SBo master`); empty when
+  there is no SBo answer or the setting could not be read;
+- `sbo_unsupported`: the reason SBo is `unsupported` (`release-unknown`,
+  `conf-unrecognised`, `no-line`, `other-repository`, `other-tool` or
+  `other-tag`), or empty, so that `status` can say why;
+- `sbo_notified`: `CODE MARKER EPOCH`, the `unsupported` reason, marker (`-`
+  when no repository line matches the release; a ChangeLog marker holds
+  blanks) and time of the last notification sent, or empty.
 
 New reasons `sbo-failed` and `sbo-timeout`, known to both shell readers and to
 the tray's reader (`src/tray/state.c`). `partial` accepts a comma-separated
 list of the known partial reasons. A file without the new keys reads as
-`sbo=absent`, `sbo_packages=0`, `sbo_repo=`, `sbo_notified=`.
+`sbo=absent`, `sbo_packages=0`, `sbo_repo=`, `sbo_unsupported=`, `sbo_notified=`.
 
 `status` adds a line such as `SBo: 2 updates pending (SBo-git current)`, and
 lists the packages that are installed newer, not in the repository, or not
