@@ -28,6 +28,8 @@ readonly EXIT_REFUSED=3
 
 # @CYCLE_COMMON@
 
+# @SBO_COMMON@
+
 # root_lock_test ACTION - test command of the run lock. "take" takes the lock
 # and prints taken; "held" prints whether another process holds it; "take-held"
 # takes it, then prints whether the lock is seen as held from a new descriptor.

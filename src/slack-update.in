@@ -41,6 +41,8 @@ readonly CYCLE_ROOT_PHASE="@LIBEXECDIR@/slack-update/slack-update-root"
 
 # @CYCLE_COMMON@
 
+# @SBO_COMMON@
+
 usage() {
 	cat <<EOF
 Usage: ${PROGRAM_NAME} COMMAND
