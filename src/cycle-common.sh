@@ -448,17 +448,20 @@ cycle_lock_take() {
 
 # Keys of run-state, in the order they are written. The names of the steps
 # in result_STEP and reason_STEP are update, install_new, upgrade_all,
-# clean_system, kernel and flatpak_system. blacklist_lost is the number of blacklist lines
-# lost during the run; the lines are in the file blacklist-lost of the run
-# directory. upgrade_pending is 1 from the moment a run brings new ChangeLog
-# entries until a run has finished upgrade-all: slackpkg check-updates cannot
-# tell, because update has already brought the local ChangeLog up to date.
-# Each key KEY is read into RS_KEY in upper case.
+# clean_system, kernel, sbo and flatpak_system. sbo_counts is
+# DONE,FAILED,SOURCE_MISSING,SKIPPED, the number of SBo packages of each
+# result. blacklist_lost is the number of blacklist lines lost during the
+# run; the lines are in the file blacklist-lost of the run directory.
+# upgrade_pending is 1 from the moment a run brings new ChangeLog entries
+# until a run has finished upgrade-all: slackpkg check-updates cannot tell,
+# because update has already brought the local ChangeLog up to date. Each key
+# KEY is read into RS_KEY in upper case.
 CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
-reason_clean_system result_kernel reason_kernel result_flatpak_system
-reason_flatpak_system restart_needed dotnew blacklist_lost upgrade_pending"
+reason_clean_system result_kernel reason_kernel result_sbo reason_sbo
+sbo_counts result_flatpak_system reason_flatpak_system restart_needed dotnew
+blacklist_lost upgrade_pending"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {
@@ -887,14 +890,32 @@ cycle_ask() {
 	return 1
 }
 
-# cycle_ask_yes_no QUESTION - print "QUESTION [y/n] " and read a line from the
-# standard input until it is y or n. There is no default: a key pressed by
-# mistake, or an empty line, asks again. End of input is "no".
+# cycle_ask_yes_no QUESTION [STOP] - print "QUESTION [y/n] " and read a line
+# from the standard input until it is y or n. There is no default: a key
+# pressed by mistake, or an empty line, asks again. End of input is "no".
+# Return 0 for yes, 1 for no. With STOP, the name of a function, the wait ends
+# with 2 as soon as STOP succeeds, checked every second: bash goes back to
+# read after the trap of a signal, so without it a signal would wait for the
+# answer.
 cycle_ask_yes_no() {
-	local answer
+	local answer part rc
 	while :; do
 		printf '%s [y/n] ' "$1"
-		IFS= read -r answer || return 1
+		if [ -z "${2:-}" ]; then
+			IFS= read -r answer || return 1
+		else
+			answer=""
+			while :; do
+				part=""
+				IFS= read -r -t 1 part
+				rc=$?
+				# A read that timed out keeps what it got of the line.
+				answer+=${part}
+				[ "${rc}" -gt 128 ] || break
+				! "$2" || return 2
+			done
+			[ "${rc}" -eq 0 ] || return 1
+		fi
 		case "${answer}" in
 		y | Y) return 0 ;;
 		n | N) return 1 ;;

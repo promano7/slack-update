@@ -55,7 +55,8 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	src/slack-update-terminal.in \
 	src/cycle-common.sh src/sbo-common.sh tests/run-tests.sh tests/lib.sh \
 	tests/broken-fixture.sh tests/fake-ldd.sh \
-	tests/fake-slackpkg.sh tests/fake-flatpak.sh tests/fake-clock.sh tests/fake-sleep.sh \
+	tests/fake-slackpkg.sh tests/fake-flatpak.sh tests/fake-sbopkg.sh \
+	tests/fake-clock.sh tests/fake-sleep.sh \
 	tests/fake-bus.sh tests/fake-notify.sh tests/update-fixture.sh \
 	tests/cycle-fixture.sh tests/sbo-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
 	tests/fake-tmux.sh tests/fake-update-grub.sh tests/fake-df.sh \

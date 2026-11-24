@@ -200,6 +200,37 @@ sbo_repo_select() {
 	return 0
 }
 
+# sbo_release_text RELEASE - print the release in words: "Slackware
+# -current" or "Slackware 16.0".
+sbo_release_text() {
+	case "$1" in
+	"") printf 'this Slackware\n' ;;
+	current) printf 'Slackware -current\n' ;;
+	*) printf 'Slackware %s\n' "$1" ;;
+	esac
+}
+
+# sbo_unsupported_text CODE REPO RELEASE - print why SBo is not checked or
+# upgraded, in words. REPO is what sbopkg is set to ("SBo master"), empty
+# when its setting could not be read.
+sbo_unsupported_text() {
+	local want
+	case "$3" in
+	current) want="SBo-git current" ;;
+	"") want="" ;;
+	*) want="SBo $3" ;;
+	esac
+	case "$1" in
+	release-unknown) printf 'the installed Slackware release is not known\n' ;;
+	conf-unrecognised) printf 'REPO_NAME or REPO_BRANCH in /etc/sbopkg/sbopkg.conf is not in a form that is understood\n' ;;
+	no-line) printf 'no line for %s in /etc/sbopkg/repos.d/\n' "$2" ;;
+	other-repository) printf 'sbopkg uses %s, not %s\n' "$2" "${want}" ;;
+	other-tool) printf 'the line of %s in /etc/sbopkg/repos.d/ does not use the expected tool\n' "$2" ;;
+	other-tag) printf 'the line of %s in /etc/sbopkg/repos.d/ does not use the tag _SBo\n' "$2" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
 # sbo_blacklist_read - set SB_BLACKLIST to the names in the blacklist of
 # sbopkg, each on a line of its own between two newlines (one name per line in
 # the file; # starts a comment; blanks around a name are dropped), so that a

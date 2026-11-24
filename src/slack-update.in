@@ -914,37 +914,6 @@ update_sbo_plural() {
 	fi
 }
 
-# update_sbo_release_text RELEASE - print the release in words: "Slackware
-# -current" or "Slackware 16.0".
-update_sbo_release_text() {
-	case "$1" in
-	"") printf 'this Slackware\n' ;;
-	current) printf 'Slackware -current\n' ;;
-	*) printf 'Slackware %s\n' "$1" ;;
-	esac
-}
-
-# update_sbo_unsupported_text CODE REPO RELEASE - print why SBo is not
-# checked, in words. REPO is what sbopkg is set to ("SBo master"), empty when
-# its setting could not be read.
-update_sbo_unsupported_text() {
-	local want
-	case "$3" in
-	current) want="SBo-git current" ;;
-	"") want="" ;;
-	*) want="SBo $3" ;;
-	esac
-	case "$1" in
-	release-unknown) printf 'the installed Slackware release is not known\n' ;;
-	conf-unrecognised) printf 'REPO_NAME or REPO_BRANCH in /etc/sbopkg/sbopkg.conf is not in a form that is understood\n' ;;
-	no-line) printf 'no line for %s in /etc/sbopkg/repos.d/\n' "$2" ;;
-	other-repository) printf 'sbopkg uses %s, not %s\n' "$2" "${want}" ;;
-	other-tool) printf 'the line of %s in /etc/sbopkg/repos.d/ does not use the expected tool\n' "$2" ;;
-	other-tag) printf 'the line of %s in /etc/sbopkg/repos.d/ does not use the tag _SBo\n' "$2" ;;
-	*) printf '%s\n' "$1" ;;
-	esac
-}
-
 # update_sbo_status_lines - print what SBo said, as lines of `status`, when
 # the other lines do not already say it. The packages that are installed
 # newer, not in the repository or not compared come from the cache of the
@@ -954,7 +923,7 @@ update_sbo_status_lines() {
 	case "${ST_SBO}" in
 	unsupported)
 		printf 'SBo: not checked; %s\n' \
-			"$(update_sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" \
+			"$(sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" \
 				"$(cycle_installed_release)")"
 		return 0
 		;;
@@ -1504,18 +1473,18 @@ update_sbo_notify_rule() {
 	# The advice on sbopkg.conf fits only a pair that is wrong or not
 	# understood; the other reasons are about repos.d or os-release.
 	local advice=""
-	release=$(update_sbo_release_text "$(cycle_installed_release)")
+	release=$(sbo_release_text "$(cycle_installed_release)")
 	case "${ST_SBO_UNSUPPORTED}" in
 	other-repository)
 		text="sbopkg uses ${ST_SBO_REPO}"
 		advice=" Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf."
 		;;
 	conf-unrecognised)
-		text=$(update_sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" "$(cycle_installed_release)")
+		text=$(sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" "$(cycle_installed_release)")
 		advice=" Set REPO_NAME and REPO_BRANCH in /etc/sbopkg/sbopkg.conf."
 		;;
 	*)
-		text=$(update_sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" "$(cycle_installed_release)")
+		text=$(sbo_unsupported_text "${ST_SBO_UNSUPPORTED}" "${ST_SBO_REPO}" "$(cycle_installed_release)")
 		;;
 	esac
 	if [ "${marker}" = - ]; then

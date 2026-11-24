@@ -549,8 +549,9 @@ root_kernel_restart_needed() {
 # confirmed, and an unknown code would be a usage error after the password.
 readonly ROOT_WARN_CODES="release-changed space-warn blacklist-gap reboot-pending run-interrupted checkgpg-off"
 
-# The steps of a run, in order; the Flatpak system update is the last.
-readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel flatpak-system"
+# The steps of a run, in order; the SBo upgrade comes after the kernel check,
+# and the Flatpak system update is the last.
+readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel sbo flatpak-system"
 
 # The state of the run. RUN_STOP is failed or cancelled once a step stopped
 # the slackpkg steps, at RUN_STOP_STEP for RUN_STOP_REASON. RUN_RESULT and
@@ -573,6 +574,10 @@ RUN_RESTART=0
 RUN_LOST=""
 RUN_JOURNAL_FAILED=0
 RUN_KERNEL_OWED=""
+# 1 once the step sbo has printed its heading (root_sbo_end).
+ROOT_SBO_BEGAN=0
+ROOT_SBO_WHY=""
+declare -a ROOT_SBO_UPDATES=()
 
 # root_run_args ARGS... - read the options of run: --no-clean-system and
 # --accepted=CODE[,CODE...], each CODE a warning of the pre-flight. Return 1
@@ -1241,6 +1246,413 @@ root_flatpak_journal() {
 	root_journal "${iso}" flatpak-system "${command}" "$1" "${start}" "$2" "$3"
 }
 
+# --- the sbo step ---
+
+# The value of QUEUEDIR in the environment in which root_sbo_conf evaluates
+# the configuration of sbopkg: it comes back unchanged when the configuration
+# takes QUEUEDIR from the environment (QUEUEDIR=${QUEUEDIR:-...}).
+readonly ROOT_SBO_QUEUE_SENTINEL="@slack-update-queuedir@"
+
+# root_sbo_conf - read the configuration of sbopkg as sbopkg sees it as root:
+# /etc/sbopkg/sbopkg.conf, then /root/.sbopkg.conf when it exists, sourced in
+# a child bash with a clean environment and HOME at root's home. Set RB_NAME,
+# RB_BRANCH, RB_SRCDIR, RB_REPO_DIR (root's local copy of the repository,
+# with CY_ROOT in front: REPO_ROOT/REPO_NAME for the branches current and
+# master, else REPO_ROOT/REPO_NAME/REPO_BRANCH; empty when REPO_ROOT is not
+# absolute) and RB_QUEUE_FROM_ENV (1 when QUEUEDIR comes from the
+# environment, else 0). Return 1 when the files cannot be read.
+root_sbo_conf() {
+	local home=${CY_ROOT}/root root
+	local -a values=()
+	RB_NAME="" RB_BRANCH="" RB_REPO_DIR="" RB_SRCDIR="" RB_QUEUE_FROM_ENV=0
+	# The values come back separated by NUL bytes, on descriptor 3: what the
+	# files print themselves is thrown away.
+	# shellcheck disable=SC2016 # the script is for the child bash
+	mapfile -t -d '' values < <(env -i PATH=/usr/sbin:/sbin:/usr/bin:/bin LC_ALL=C \
+		HOME="${home}" QUEUEDIR="${ROOT_SBO_QUEUE_SENTINEL}" /bin/bash -c '
+		[ -f "$1" ] && [ -r "$1" ] || exit 1
+		if [ -e "$2" ] || [ -L "$2" ]; then
+			[ -f "$2" ] && [ -r "$2" ] || exit 1
+		fi
+		exec 3>&1 >/dev/null 2>&1 </dev/null
+		. "$1"
+		[ ! -e "$2" ] || . "$2"
+		printf "%s\0" "${REPO_NAME:-}" "${REPO_BRANCH:-}" "${REPO_ROOT:-}" \
+			"${QUEUEDIR:-}" "${SRCDIR:-}" >&3
+		' slack-update "${CY_SBO_ETC}/sbopkg.conf" "${home}/.sbopkg.conf" 6>&- 7>&- 8>&- 9>&-)
+	[ "${#values[@]}" -eq 5 ] || return 1
+	RB_NAME=${values[0]}
+	RB_BRANCH=${values[1]}
+	root=${values[2]}
+	RB_SRCDIR=${values[4]}
+	[ "${values[3]}" != "${ROOT_SBO_QUEUE_SENTINEL}" ] || RB_QUEUE_FROM_ENV=1
+	case "${root}" in
+	/*)
+		while [ "${root%/}" != "${root}" ]; do
+			root=${root%/}
+		done
+		RB_REPO_DIR=${CY_ROOT}${root}/${RB_NAME}
+		case "${RB_BRANCH}" in
+		current | master) ;;
+		*) RB_REPO_DIR+=/${RB_BRANCH} ;;
+		esac
+		;;
+	esac
+	return 0
+}
+
+# root_sbo_absent - succeed, printing why, when the run has no SBo to upgrade:
+# no sbopkg to call (a separate root never calls the real one) or no installed
+# _SBo package outside the blacklist of sbopkg. Then the step prints nothing
+# and the summary has no row for it, so that such a run looks as before.
+root_sbo_absent() {
+	if [ -n "${CY_ROOT}" ] && [ "${CY_SBOPKG}" = /usr/sbin/sbopkg ]; then
+		printf 'a separate root never uses the real sbopkg\n'
+	elif ! sbo_present; then
+		printf 'sbopkg is not installed\n'
+	elif [ -z "$(sbo_installed)" ]; then
+		printf 'no _SBo package is installed\n'
+	else
+		return 1
+	fi
+	return 0
+}
+
+# root_sbo_end RESULT REASON [COUNTS] - record the result of the step sbo in
+# RUN_RESULT and run-state, with sbo_counts set to COUNTS (empty by default),
+# and print it, except a skip before the heading of the step (ROOT_SBO_BEGAN
+# 0), so that a run without SBo prints what it did before. Once the skip
+# conditions are passed (iso set) it writes the journal line, which uses the
+# variables iso, start, command, code and changed of root_step_sbo. Like the
+# Flatpak step, a failed, incomplete or cancelled step does not stop the run:
+# every slackpkg step and the kernel check are over, so it adds a warning
+# instead.
+root_sbo_end() {
+	RUN_RESULT[sbo]=$1
+	RUN_REASON[sbo]=$2
+	if [ "${ROOT_SBO_BEGAN}" -eq 1 ] || [ "$1" != skipped ]; then
+		printf 'sbo: %s (%s)\n' "$1" "$2"
+	fi
+	if [ -n "${iso:-}" ]; then
+		root_journal "${iso}" sbo "${command}" "${code}" "${start}" "$1" "${changed}"
+	fi
+	case "$1" in
+	failed) RUN_WARNINGS+=("the SBo upgrade failed: $2") ;;
+	incomplete) RUN_WARNINGS+=("the SBo upgrade was incomplete: $2") ;;
+	cancelled) RUN_WARNINGS+=("the SBo upgrade was cancelled") ;;
+	esac
+	cycle_state_write "result_sbo=$1" "reason_sbo=$2" "sbo_counts=${3:-}" || true
+}
+
+# root_sbo_cancelled WHERE - when a signal came, end the step sbo as
+# cancelled, which is a warning, and succeed.
+root_sbo_cancelled() {
+	root_signal_seen || return 1
+	root_sbo_end cancelled "stopped by a signal $1"
+	return 0
+}
+
+# root_sbo_config_check RELEASE - check sbopkg's configuration for the step:
+# the repository of the release table of the spec, the same pair as root
+# sees it, a QUEUEDIR taken from the environment and an absolute REPO_ROOT.
+# Return 1 when the step is skipped, 2 when the configuration cannot be read,
+# with the reason in ROOT_SBO_WHY; return 0 when it can be used. Sets the SB_
+# variables of sbo_repo_select and the RB_ ones of root_sbo_conf.
+root_sbo_config_check() {
+	local release=$1 home_conf=${CY_ROOT}/root/.sbopkg.conf
+	ROOT_SBO_WHY=""
+	sbo_repo_select "${release}"
+	if [ -n "${SB_UNSUPPORTED}" ]; then
+		ROOT_SBO_WHY=$(sbo_unsupported_text "${SB_UNSUPPORTED}" \
+			"${SB_REPO_NAME}${SB_REPO_BRANCH:+ ${SB_REPO_BRANCH}}" "${release}")
+		[ -z "${release}" ] || ROOT_SBO_WHY="$(sbo_release_text "${release}"): ${ROOT_SBO_WHY}"
+		return 1
+	fi
+	if ! root_sbo_conf; then
+		printf -v ROOT_SBO_WHY 'the configuration of sbopkg (%s, %s) could not be read' \
+			"${CY_SBO_ETC}/sbopkg.conf" "${home_conf}"
+		return 2
+	fi
+	if [ "${RB_NAME}" != "${SB_REPO_NAME}" ] || [ "${RB_BRANCH}" != "${SB_REPO_BRANCH}" ]; then
+		if [ -e "${home_conf}" ]; then
+			printf -v ROOT_SBO_WHY '%s sets sbopkg to %s, not %s' "${home_conf}" \
+				"${RB_NAME:-no repository} ${RB_BRANCH}" "${SB_REPO_NAME} ${SB_REPO_BRANCH}"
+		else
+			printf -v ROOT_SBO_WHY 'sbopkg uses %s as root, not %s' \
+				"${RB_NAME:-no repository} ${RB_BRANCH}" "${SB_REPO_NAME} ${SB_REPO_BRANCH}"
+		fi
+		return 1
+	fi
+	if [ "${RB_QUEUE_FROM_ENV}" -ne 1 ]; then
+		printf -v ROOT_SBO_WHY 'QUEUEDIR is set to a fixed value in %s or %s, so the run cannot give sbopkg an empty queue directory; use QUEUEDIR=${QUEUEDIR:-...}' \
+			"${CY_SBO_ETC}/sbopkg.conf" "${home_conf}"
+		return 1
+	fi
+	if [ -z "${RB_REPO_DIR}" ]; then
+		ROOT_SBO_WHY="REPO_ROOT in the configuration of sbopkg is not an absolute path"
+		return 1
+	fi
+	return 0
+}
+
+# root_sbo_synced - succeed when root's local copy is at the remote marker,
+# read the way the user check reads it: for git, the head of the local copy
+# equals the remote head; for rsync, the local ChangeLog.txt equals the remote
+# one, fetched into the run directory. Else set ROOT_SBO_WHY and return 1.
+root_sbo_synced() {
+	local head rc=0 remote=${RUN_DIR}/sbo-ChangeLog.txt
+	ROOT_SBO_WHY=""
+	SB_NET=""
+	SB_DEADLINE=$(($(date +%s) + CY_SBO_DEADLINE))
+	SB_ERR_LOG=${RUN_DIR}/sbo-check.log
+	case "${SB_TOOL}" in
+	git)
+		if ! head=$(git --git-dir="${RB_REPO_DIR}/.git" rev-parse --verify -q HEAD 2>/dev/null); then
+			printf -v ROOT_SBO_WHY 'the local copy %s is not a git repository with a head' "${RB_REPO_DIR}"
+			return 1
+		fi
+		if ! sbo_marker git "${SB_URL}" "${SB_GIT_BRANCH}"; then
+			printf -v ROOT_SBO_WHY 'the remote head of %s could not be read (%s)' "${SB_URL}" "${SB_NET}"
+			return 1
+		fi
+		if [ "${head}" != "${SB_MARKER}" ]; then
+			printf -v ROOT_SBO_WHY 'the local copy is not at the remote head (%s, remote %s)' "${head}" "${SB_MARKER}"
+			return 1
+		fi
+		;;
+	rsync)
+		sbo_net "${CY_SBO_TIMEOUT}" rsync -q "${SB_URL%/}/ChangeLog.txt" "${remote}" >/dev/null || rc=$?
+		if [ "${rc}" -ne 0 ]; then
+			sbo_net_fail "${rc}"
+			printf -v ROOT_SBO_WHY 'the remote ChangeLog.txt of %s could not be read (%s)' "${SB_URL}" "${SB_NET}"
+			return 1
+		fi
+		if ! cmp -s -- "${remote}" "${RB_REPO_DIR}/ChangeLog.txt"; then
+			ROOT_SBO_WHY="the local copy is not at the remote head: its ChangeLog.txt is not the remote one"
+			return 1
+		fi
+		;;
+	*)
+		printf -v ROOT_SBO_WHY 'sbopkg uses the tool %s, which is not supported' "${SB_TOOL}"
+		return 1
+		;;
+	esac
+	return 0
+}
+
+# root_sbo_updates - set ROOT_SBO_UPDATES to the names of the installed _SBo
+# packages with an update in root's local copy, the source sbo_source_set
+# selected. Return 1 when a file of the copy cannot be read.
+root_sbo_updates() {
+	local name version build rel info slackbuild class
+	ROOT_SBO_UPDATES=()
+	while IFS=$'\t' read -r name version build; do
+		[ -n "${name}" ] || continue
+		rel=$(sbo_path "${name}") || continue
+		info=$(sbo_cat "${rel}/${name}.info") || return 1
+		slackbuild=$(sbo_cat "${rel}/${name}.SlackBuild") || return 1
+		class=$(sbo_compare "${version}" "${build}" "${info}" "${slackbuild}")
+		[ "${class}" != update ] || ROOT_SBO_UPDATES+=("${name}")
+	done < <(sbo_installed)
+	return 0
+}
+
+# root_sbo_why WHY - print a reason of SB_WHY in words.
+root_sbo_why() {
+	case "$1" in
+	update) printf 'update\n' ;;
+	"dependency "*) printf 'rebuilt as a dependency of %s\n' "${1#dependency }" ;;
+	"new "*) printf 'new, needed by %s\n' "${1#new }" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+# root_sbo_blocked_text NAME - print why NAME of SB_BLOCKED is not built.
+root_sbo_blocked_text() {
+	local why=${SB_BLOCKED[$1]}
+	case "${why}" in
+	arch) printf 'not built: %s: not for this architecture\n' "$1" ;;
+	"missing "*) printf 'not built: %s: missing dependency %s\n' "$1" "${why#missing }" ;;
+	"needs "*) printf 'not built: %s needs %s\n' "$1" "${why#needs }" ;;
+	*) printf 'not built: %s: %s\n' "$1" "${why}" ;;
+	esac
+}
+
+# root_sbo_note_text NOTE - print a line of SB_NOTES in words.
+root_sbo_note_text() {
+	local kind name parent rest tag
+	read -r kind name parent rest <<<"$1"
+	case "${kind}" in
+	held)
+		case "${rest}" in
+		installed-newer) rest="installed newer than SBo" ;;
+		not-compared) rest="its version could not be compared with SBo" ;;
+		not-in-repository) rest="not in the SBo repository" ;;
+		esac
+		printf 'held %s: %s (needed by %s)\n' "${name}" "${rest}" "${parent}"
+		;;
+	skipped)
+		# The line is "skipped NAME TAG PARENT".
+		tag=${parent}
+		parent=${rest}
+		if [ "${tag}" = - ]; then
+			printf 'skipped %s: installed without a tag (needed by %s)\n' "${name}" "${parent}"
+		else
+			printf 'skipped %s: installed from %s (needed by %s)\n' "${name}" "${tag}" "${parent}"
+		fi
+		;;
+	blacklisted) printf 'blacklisted %s (needed by %s)\n' "${name}" "${parent}" ;;
+	readme) printf 'see the README of %s\n' "${name}" ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
+# root_sbo_table - print the build set of sbo_build_set: one row per package
+# to build, in build order, with its installed and new VERSION-BUILD and why,
+# then a line for each package that is not built and each note.
+root_sbo_table() {
+	local name wn=4 wo=9 wv=3 old
+	local -a blocked=()
+	for name in "${SB_SET[@]}"; do
+		[ "${#name}" -le "${wn}" ] || wn=${#name}
+		old=${SB_OLD[${name}]:--}
+		[ "${#old}" -le "${wo}" ] || wo=${#old}
+		[ "${#SB_NEW[${name}]}" -le "${wv}" ] || wv=${#SB_NEW[${name}]}
+	done
+	if [ "${#SB_SET[@]}" -gt 0 ]; then
+		printf 'SBo packages to build, in this order:\n'
+		printf '  %-*s  %-*s  %-*s  %s\n' "${wn}" NAME "${wo}" INSTALLED "${wv}" NEW WHY
+		for name in "${SB_SET[@]}"; do
+			printf '  %-*s  %-*s  %-*s  %s\n' "${wn}" "${name}" "${wo}" "${SB_OLD[${name}]:--}" \
+				"${wv}" "${SB_NEW[${name}]}" "$(root_sbo_why "${SB_WHY[${name}]}")"
+		done
+	fi
+	if [ "${#SB_BLOCKED[@]}" -gt 0 ]; then
+		mapfile -t blocked < <(printf '%s\n' "${!SB_BLOCKED[@]}" | LC_ALL=C sort)
+	fi
+	if [ "${#blocked[@]}" -gt 0 ] || [ "${#SB_NOTES[@]}" -gt 0 ]; then
+		printf 'Notes:\n'
+		for name in "${blocked[@]}"; do
+			printf '  - %s\n' "$(root_sbo_blocked_text "${name}")"
+		done
+		for name in "${SB_NOTES[@]}"; do
+			printf '  - %s\n' "$(root_sbo_note_text "${name}")"
+		done
+	fi
+}
+
+# root_step_sbo - upgrade the installed _SBo packages with sbopkg (D22),
+# after the kernel check. It is skipped when the kernel check did not pass,
+# when the run stopped, when there is no SBo (root_sbo_absent), or when the
+# configuration of sbopkg does not fit (root_sbo_config_check). Else it syncs
+# root's local copy with "sbopkg -r", attached to the terminal, checks that
+# the copy is at the remote marker, works out the build set from the copy,
+# shows it and asks. Like the Flatpak step, it does not use root_step_begin:
+# a signal cancels this step only.
+root_step_sbo() {
+	local why="" iso="" start command="sbopkg -r" code=- changed=0 release rc
+	local log=${RUN_DIR}/sbopkg-sync.log queue=${RUN_DIR}/sbo-queue count
+	ROOT_SBO_BEGAN=0
+	case "${RUN_RESULT[kernel]:-}" in
+	failed | declined) why="the kernel and bootloader check did not pass" ;;
+	esac
+	[ -z "${RUN_STOP}" ] || why="the run stopped at step ${RUN_STOP_STEP}"
+	[ -n "${why}" ] || why=$(root_sbo_absent) || why=""
+	if [ -n "${why}" ]; then
+		root_sbo_end skipped "${why}"
+		return 0
+	fi
+	root_now_iso iso
+	start=${SECONDS}
+	root_sbo_cancelled "before the step began" && return 0
+	root_state_save sbo step=sbo || return 0
+	printf '\n==> sbo\n'
+	ROOT_SBO_BEGAN=1
+	# Task 8 writes the result of each package here.
+	if ! { : >"${RUN_DIR}/sbo-results" && chmod 0644 -- "${RUN_DIR}/sbo-results"; }; then
+		root_sbo_end failed "${RUN_DIR}/sbo-results could not be written"
+		return 0
+	fi
+
+	release=$(cycle_installed_release)
+	rc=0
+	root_sbo_config_check "${release}" || rc=$?
+	case "${rc}" in
+	1)
+		root_sbo_end skipped "${ROOT_SBO_WHY}"
+		return 0
+		;;
+	2)
+		root_sbo_end failed "${ROOT_SBO_WHY}"
+		return 0
+		;;
+	esac
+
+	if ! mkdir -m 0755 -- "${queue}"; then
+		root_sbo_end failed "the queue directory ${queue} could not be created"
+		return 0
+	fi
+	# HOME is root's, as sbopkg reads /root/.sbopkg.conf; QUEUEDIR is an
+	# empty directory of the run, so that no queue file of the user is used.
+	root_script "${log}" LC_ALL=C HOME=/root "QUEUEDIR=${queue}" "${CY_SBOPKG}" -r
+	code=${SP_EXIT}
+	root_sbo_cancelled "during sbopkg -r (exit code ${code})" && return 0
+	if [ "${code}" -ne 0 ]; then
+		root_sbo_end failed "sbopkg -r exited with code ${code}; see ${log}"
+		return 0
+	fi
+	if ! root_sbo_synced; then
+		root_sbo_cancelled "while the sync was checked" && return 0
+		root_sbo_end failed "${ROOT_SBO_WHY}"
+		return 0
+	fi
+
+	sbo_source_set dir "${RB_REPO_DIR}"
+	if ! root_sbo_updates; then
+		root_sbo_end failed "the local copy ${RB_REPO_DIR} could not be read"
+		return 0
+	fi
+	if [ "${#ROOT_SBO_UPDATES[@]}" -eq 0 ]; then
+		root_sbo_end nothing "no SBo package has an update"
+		return 0
+	fi
+	rc=0
+	sbo_build_set "${ROOT_SBO_UPDATES[@]}" || rc=$?
+	case "${rc}" in
+	0) ;;
+	1)
+		root_sbo_end failed "a dependency loop: ${SB_LOOP}"
+		return 0
+		;;
+	*)
+		root_sbo_end failed "the build set could not be worked out: ${SB_ERROR:-the local copy could not be read}"
+		return 0
+		;;
+	esac
+	count=$((${#SB_SET[@]} + ${#SB_BLOCKED[@]}))
+	root_sbo_table
+	if [ "${#SB_SET[@]}" -eq 0 ]; then
+		root_sbo_end failed "none of the SBo updates can be built" "0,0,0,${count}"
+		return 0
+	fi
+	root_sbo_cancelled "before the question" && return 0
+
+	cycle_flush_input
+	rc=0
+	cycle_ask_yes_no "Build and install these packages?" root_signal_seen || rc=$?
+	if [ "${rc}" -eq 2 ] || root_signal_seen; then
+		root_sbo_end cancelled "stopped by a signal at the question"
+		return 0
+	fi
+	if [ "${rc}" -ne 0 ]; then
+		root_sbo_end declined "declined at the question; the SBo updates stay pending"
+		return 0
+	fi
+	# Placeholder until Task 8 (download, build and judgement) replaces it:
+	# no sbopkg -d or -i is called yet, so every package is skipped.
+	root_sbo_end skipped "building is not implemented yet" "0,0,0,${count}"
+}
+
 # root_step_flatpak_system - update the Flatpak system installation, the last
 # step of the root phase. It is skipped when the run stopped, when the kernel
 # check did not pass or when there is no Flatpak. Else it queries the pending
@@ -1255,6 +1667,8 @@ root_step_flatpak_system() {
 	case "${RUN_RESULT[kernel]:-}" in
 	failed | declined) why="the kernel and bootloader check did not pass" ;;
 	esac
+	# A signal in the SBo step is the user asking to stop.
+	[ "${RUN_RESULT[sbo]:-}" != cancelled ] || why="the SBo step was cancelled"
 	[ -z "${RUN_STOP}" ] || why="the run stopped at step ${RUN_STOP_STEP}"
 	[ -n "${why}" ] || cycle_flatpak_present || why="Flatpak is not installed"
 	if [ -n "${why}" ]; then
@@ -1327,9 +1741,13 @@ root_run_summary() {
 	failed) printf 'The run failed at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
 	cancelled) printf 'The run was cancelled at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
 	esac
-	# Without Flatpak the summary is the one of a run before this step existed.
+	# Without Flatpak, or without SBo, the summary is the one of a run before
+	# that step existed.
 	for step in ${ROOT_STEPS}; do
 		if [ "${step}" = flatpak-system ] && [ "${width}" -eq 13 ]; then
+			continue
+		fi
+		if [ "${step}" = sbo ] && root_sbo_absent >/dev/null; then
 			continue
 		fi
 		if [ -n "${RUN_RESULT[${step}]+x}" ]; then
@@ -1429,6 +1847,7 @@ root_run() {
 		root_step_blacklist
 		root_step_clean_system
 		root_step_kernel
+		root_step_sbo
 		root_step_flatpak_system
 	fi
 	root_run_finish
