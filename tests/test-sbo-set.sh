@@ -71,8 +71,8 @@ cur() {
 	rp "$1" 1.0 1 "$2"
 }
 
-# check NAME SET EXPECTED... - run sbo_build_set on the names of NAME and
-# compare SB_SET with SET; NAME is the title and the roots are in ROOTS.
+# check TITLE SET - run sbo_build_set on the names in ROOTS and compare
+# SB_SET with SET.
 roots=A
 check() {
 	local title=$1 expected=$2
@@ -108,11 +108,47 @@ assert_equal "stock dependency: note" "skipped S - A" "$(notes)"
 
 fresh; upd A "H"; inst H 2.0 1 _SBo; rp H 1.0 1
 check "held dependency" "A"
-assert_equal "held dependency: note" "held H A" "$(notes)"
+assert_equal "held dependency: note" "held H A installed-newer" "$(notes)"
 
 fresh; upd A "K"; cur K ""; printf 'K\n' >"${CY_SBO_ETC}/blacklist"
 check "blacklisted dependency" "A"
 assert_equal "blacklisted dependency: note" "blacklisted K A" "$(notes)"
+
+fresh; upd A "K"; rp K 1.0 1; printf 'K\n' >"${CY_SBO_ETC}/blacklist"
+check "blacklisted dependency, not installed" ""
+assert_equal "blacklisted not installed: blocked and noted" "missing K|blacklisted K A" \
+	"${SB_BLOCKED[A]}|$(notes)"
+
+fresh; upd A "I"; inst I 1.0 1 _SBo
+check "installed _SBo dependency not in the repository" "A"
+assert_equal "not in repository: note" "held I A not-in-repository" "$(notes)"
+
+fresh; upd A "I"; inst I 1.2_beta 1 _SBo; rp I 1.2-beta 1
+check "not-compared dependency" "A"
+assert_equal "not-compared: note" "held I A not-compared" "$(notes)"
+
+fresh; upd A "g*"; cur gx ""
+mkdir -p "${fx}/cwd" && : >"${fx}/cwd/gx"
+cd "${fx}/cwd" || exit 1
+check "requires word is not globbed" ""
+cd "${tests_dir}" || exit 1
+assert_equal "requires word: missing, literally" "missing g*" "${SB_BLOCKED[A]}"
+
+fresh; upd A "B"; cur B ""; cur C ""
+sed -i '/^REQUIRES=/d' "${repo}/misc/A/A.info"
+printf 'REQUIRES="B \\\n  C"\n' >>"${repo}/misc/A/A.info"
+check "backslash-continued REQUIRES" "B C A"
+
+fresh; inst A 1.0 1 _SBo; rp A 1.1 1
+sed -i '/^DOWNLOAD=/d' "${repo}/misc/A/A.info"
+printf 'DOWNLOAD="https://example.invalid/a \\\n  UNSUPPORTED"\n' >>"${repo}/misc/A/A.info"
+check "backslash-continued DOWNLOAD is not UNSUPPORTED" "A"
+
+fresh; inst A 1.0 1 _SBo
+roots=A
+sbo_build_set A
+assert_equal "root not in repository: status and reason" "2|1" \
+	"$?|$([ -n "${SB_ERROR}" ] && echo 1)"
 
 fresh; upd A "M"
 check "missing dependency" ""
@@ -159,11 +195,13 @@ sbo_build_set A
 rc=$?
 assert_equal "loop: status" "1" "${rc}"
 assert_equal "loop: names" "A B" "${SB_LOOP}"
+assert_equal "loop: nothing to build" "0" "${#SB_SET[@]}"
 
 fresh; upd A "B"; cur B "C"; cur C "B"
 sbo_build_set A
 rc=$?
 assert_equal "loop below the root: status and names" "1 B C" "${rc} ${SB_LOOP}"
+assert_equal "loop below the root: nothing to build" "0" "${#SB_SET[@]}"
 
 fresh; upd libsigc++ "voro++"; cur voro++ ""; inst voro 1.0 1 _SBo; rp voro 9.9 1
 roots=libsigc++

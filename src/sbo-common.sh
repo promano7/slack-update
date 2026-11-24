@@ -771,6 +771,7 @@ sbo_set_unsupported() {
 # 2 for a read error (SB_ERROR set).
 sbo_set_visit() {
 	local name=$1 requires dep version build
+	local -a deps
 	[ "${SBS_STATE[${name}]:-}" != done ] || return 0
 	version=$(sbo_info_get "${SBS_INFO[${name}]}" VERSION)
 	build=$(sbo_slackbuild_build "${SBS_SB[${name}]}") || build=""
@@ -790,7 +791,8 @@ sbo_set_visit() {
 		SB_BLOCKED[${name}]=arch
 	else
 		requires=$(sbo_info_get "${SBS_INFO[${name}]}" REQUIRES)
-		for dep in ${requires}; do
+		read -ra deps <<<"${requires}"
+		for dep in "${deps[@]}"; do
 			if [ "${dep}" = '%README%' ]; then
 				SB_NOTES+=("readme ${name}")
 				continue
@@ -830,6 +832,11 @@ sbo_set_dep() {
 ${dep}
 "*)
 		SB_NOTES+=("blacklisted ${dep} ${parent}")
+		# Only an installed package is left alone; one that is not installed
+		# cannot be installed, so PARENT lacks it.
+		if [ -z "${SBS_INST_TAG[${dep}]+x}" ] && [ -z "${SB_BLOCKED[${parent}]+x}" ]; then
+			SB_BLOCKED[${parent}]="missing ${dep}"
+		fi
 		return 0
 		;;
 	esac
@@ -841,7 +848,7 @@ ${dep}
 		fi
 		sbo_set_load "${dep}" || rc=$?
 		if [ "${rc}" -eq 1 ]; then
-			SB_NOTES+=("held ${dep} ${parent}")
+			SB_NOTES+=("held ${dep} ${parent} not-in-repository")
 			return 0
 		elif [ "${rc}" -ne 0 ]; then
 			return 2
@@ -855,7 +862,7 @@ ${dep}
 			sbo_set_visit "${dep}" "${why}"
 			return $?
 			;;
-		*) SB_NOTES+=("held ${dep} ${parent}") ;;
+		*) SB_NOTES+=("held ${dep} ${parent} ${class}") ;;
 		esac
 		return 0
 	fi
@@ -876,10 +883,11 @@ ${dep}
 # PARENT" or "new PARENT"), SB_OLD and SB_NEW (VERSION-BUILD; SB_OLD is empty
 # for a new package), SB_BLOCKED ("missing DEP", "arch" or "needs NAME" for a
 # name that will not be built, which is not in SB_SET), SB_NOTES (lines "held
-# NAME PARENT", "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted
+# NAME PARENT REASON" with REASON installed-newer, not-compared or
+# not-in-repository, "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted
 # NAME PARENT" and "readme PARENT"). Return 1 for a dependency loop, with the
 # names in SB_LOOP; return 2 when the source cannot be read, with a short
-# reason in SB_ERROR and SB_SET empty.
+# reason in SB_ERROR. SB_SET is empty on every non-zero return.
 sbo_build_set() {
 	local record name rc
 	local -A SBS_INFO=() SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()
@@ -911,7 +919,7 @@ sbo_build_set() {
 		fi
 		[ "${rc}" -ne 0 ] || sbo_set_visit "${name}" update || rc=$?
 		if [ "${rc}" -ne 0 ]; then
-			[ "${rc}" -eq 1 ] || SB_SET=()
+			SB_SET=()
 			return "${rc}"
 		fi
 	done
