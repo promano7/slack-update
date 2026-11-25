@@ -264,14 +264,20 @@ assert_equal "no _SBo package: no sbo line" 0 "$(summary | grep -c -E '^  sbo ')
 # --- notes ---
 new_upgrade
 result A 2.0-1 2.1-1 update done - sbo-A.log
-result C - - - note "installed from _csb" -
-result D - - - note "held: installed newer than SBo" -
+result C - - skipped note "installed from _csb" -
+result D - - held note "held: installed newer than SBo" -
+result A - - readme note "see the README of A" -
+result E - - - note "blacklisted" -
 seed "" "" done "" 1,0,0,0
 run_with "${ANSWERS_OK}" upgrade
 assert_contains "notes: _csb" "    skipped C: installed from _csb" "$(summary)"
 assert_contains "notes: held" "    skipped D: held: installed newer than SBo" "$(summary)"
-assert_equal "notes: no package line for a note" 0 "$(summary | grep -c -E '^    [CD] ')"
-assert_equal "notes: the package line comes first" "A skipped skipped" "$(order 'A|skipped')"
+assert_contains "notes: README" "    note: see the README of A" "$(summary)"
+assert_equal "notes: the README note is not a skip" 0 "$(summary | grep -c 'skipped A:')"
+assert_contains "notes: a note without its kind reads as a skip" "    skipped E: blacklisted" "$(summary)"
+assert_equal "notes: no package line for a note" 0 "$(summary | grep -c -E '^    [CDE] ')"
+assert_equal "notes: the package line comes first" "A skipped skipped note: skipped" \
+	"$(order 'A|skipped|note:')"
 
 # --- sbo-results missing ---
 new_upgrade

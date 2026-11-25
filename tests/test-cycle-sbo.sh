@@ -540,10 +540,10 @@ assert_equal "all built: the line of B" \
 assert_equal "all built: the line of A" \
 	"A${TAB}1.0-1${TAB}2.0-1${TAB}update${TAB}done${TAB}-${TAB}sbo-A.log" "$(row A)"
 assert_equal "all built: the note of the csb dependency" \
-	"C${TAB}-${TAB}-${TAB}-${TAB}note${TAB}installed from _csb${TAB}-" \
+	"C${TAB}-${TAB}-${TAB}skipped${TAB}note${TAB}installed from _csb${TAB}-" \
 	"$(rows | awk -F '\t' '$1 == "C"')"
 assert_equal "all built: the note of the README" \
-	"Z${TAB}-${TAB}-${TAB}-${TAB}note${TAB}see the README of Z${TAB}-" \
+	"Z${TAB}-${TAB}-${TAB}readme${TAB}note${TAB}see the README of Z${TAB}-" \
 	"$(rows | awk -F '\t' '$1 == "Z" && $5 == "note"')"
 assert_equal "all built: seven fields, none empty" 0 \
 	"$(rows | awk -F '\t' 'NF != 7 || /\t\t/ || /^\t/ || /\t$/' | wc -l)"
@@ -674,19 +674,70 @@ assert_equal "x86_64 sources, the second sum wrong: not the first" 0 \
 	"$(field B 6 | grep -c 'filename=b.zip')"
 export SLACK_UPDATE_UNAME="${tests_dir}/fake-uname.sh"
 
-# --- the kernel changed in this run ---
+# --- a /download URL: the name sbopkg gives, or the one the server gave ---
+
+# b_download - make the source of B a SourceForge style URL ending in
+# /download, with the sum of src_pkg.
+b_download() {
+	sed -i 's|^DOWNLOAD=.*|DOWNLOAD="https://sourceforge.net/projects/b/files/B-1.0.tar.gz/download"|' \
+		"${PONCE}/libraries/B/B.info"
+	ponce_commit
+}
+
+build_new
+b_download
+run_with $'y\ny\n'
+assert_equal "/download URL, stored as sbopkg names it: done" "B:done A:done Z:done" "$(results)"
+
+build_new
+b_download
+sb_program d.B run "mkdir -p '${SRC}' && printf 'source of B-1.0\\n' >'${SRC}/download'"
+run_with $'y\ny\n'
+assert_equal "/download URL, stored under the name of the server: the one new file with the sum" \
+	"B:done A:done Z:done" "$(results)"
+
+build_new
+b_download
+sb_program d.B run "mkdir -p '${SRC}' && printf 'source of B-1.0\\n' >'${SRC}/download' && cp '${SRC}/download' '${SRC}/copy'"
+run_with $'y\ny\n'
+assert_equal "/download URL, two new files with the sum: no source" "B:source-missing A:skipped Z:done" \
+	"$(results)"
+assert_contains "/download URL, two new files: the reason names the URL" \
+	"https://sourceforge.net/projects/b/files/B-1.0.tar.gz/download" "$(field B 6)"
+
+# --- the kernel changed in this run: decided with the build set ---
 build_new
 sbo_pkg_add B 1.0 1 _SBo lib/modules/7.3.6/x.ko
 touch -d '2026-01-01 00:00:00' "${PKGS}"/*
 program upgrade-all run "$(kernel_script 7.4.0 1)"
 run_with $'y\ny\n'
+table=$(printf '%s\n' "${OUT}" | sed -n '/^==> sbo$/,/Build and install/p')
 assert_equal "kernel changed: the kernel check passed with a restart" "ok 1" \
 	"$(state_get result_kernel) $(state_get restart_needed)"
-assert_equal "kernel changed: B skipped, A skipped, Z done" "B:skipped A:skipped Z:done" "$(results)"
+assert_equal "kernel changed: Z done, A and B skipped" "Z:done A:skipped B:skipped" "$(results)"
 assert_equal "kernel changed: B is restart first" "restart first" "$(field B 6)"
 assert_equal "kernel changed: A needs B" "needs B" "$(field A 6)"
+assert_contains "kernel changed: the table says B waits for a restart" "not built: B: restart first" "${table}"
+assert_contains "kernel changed: the table says A needs B" "not built: A needs B" "${table}"
+assert_equal "kernel changed: only Z in the build order" 0 \
+	"$(printf '%s\n' "${table}" | grep -cE '^  [AB] ')"
 assert_equal "kernel changed: no call for B or A" 0 "$(sb_calls | grep -c -e ' B$' -e ' A$')"
-assert_equal "kernel changed: incomplete" incomplete "$(state_get result_sbo)"
+assert_equal "kernel changed: done, the set is built" done "$(state_get result_sbo)"
+assert_equal "kernel changed: sbo_counts" "1,0,0,2" "$(state_get sbo_counts)"
+
+# Every update waits for the restart: the all-blocked skip, no question.
+build_new
+sbo_pkg_add B 1.0 1 _SBo lib/modules/7.3.6/x.ko
+rm -f "${PKGS}"/Z-*
+touch -d '2026-01-01 00:00:00' "${PKGS}"/*
+program upgrade-all run "$(kernel_script 7.4.0 1)"
+run_with $'y\ny\n'
+assert_equal "kernel changed, all blocked: skipped, blocked" "skipped blocked" \
+	"$(state_get result_sbo) $(state_get sbo_skip)"
+assert_equal "kernel changed, all blocked: no question" "" "$(printf '%s\n' "${OUT}" | grep -F "${QUESTION}")"
+assert_equal "kernel changed, all blocked: only the sync call" "-r" "$(sb_calls)"
+assert_equal "kernel changed, all blocked: the lines" "A:skipped B:skipped" "$(results)"
+assert_equal "kernel changed, all blocked: B is restart first" "restart first" "$(field B 6)"
 
 # Without a new kernel the module rule does not apply.
 build_new

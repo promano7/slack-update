@@ -442,6 +442,30 @@ sbo_marker() {
 	return 1
 }
 
+# sbo_source_name URL - print the name under which sbopkg 0.38.3 looks for
+# the source of URL in its SRCDIR, as get_source_names of /usr/sbin/sbopkg
+# makes it: the URL without a trailing /download, its last path part (a query
+# kept), the corrections of its fix_urls, then each %XX escape replaced by
+# its character. Where wget stores the file can differ: it names it after the
+# original URL ("download" for a /download URL) unless the server's answer
+# says otherwise, which the URL cannot tell.
+sbo_source_name() {
+	local name=${1%/download}
+	name=${name##*/}
+	# The sed program of fix_urls, as sbopkg has it.
+	name=$(LC_ALL=C sed '
+		/get\.cgi?calcurse/s/^.*?//
+		/src=zarafa-/{s/.*=//;s/$/.tar.gz/}
+		/dzen2-/s/?attachauth=.*//
+		s/?format=.*$//
+		' <<<"${name}")
+	if [[ ${name} == *%* ]]; then
+		# shellcheck disable=SC2059 # sbopkg decodes the escapes this way
+		printf -v name -- "${name//\%/\\x}"
+	fi
+	printf '%s\n' "${name}"
+}
+
 # sbo_source_set KIND ARG - select the source of sbo_path and sbo_cat: git
 # (ARG is a git directory, or a work tree with a .git; files are read at HEAD)
 # or dir (ARG holds CATEGORY/NAME/ trees).
@@ -796,8 +820,17 @@ sbo_set_unsupported() {
 	[ "${download}" = UNSUPPORTED ] || [ "${download}" = UNTESTED ]
 }
 
+# sbo_set_modules NAME - succeed when the installed _SBo package NAME has
+# files under lib/modules/ in its file list.
+sbo_set_modules() {
+	local record=${SBS_INST_REC[$1]:-}
+	[ -n "${record}" ] && [ -f "${record}" ] || return 1
+	sed -n '/^FILE LIST:$/,$p' "${record}" | LC_ALL=C grep -q '^lib/modules/.'
+}
+
 # sbo_set_visit NAME WHY - enter NAME, which is loaded, for the build set:
-# block it when it is not for this architecture, else walk its REQUIRES, then
+# block it when it is not for this architecture, or ("restart") when
+# SB_RESTART is 1 and it has kernel modules, else walk its REQUIRES, then
 # append it to SB_SET unless it is blocked. Return 1 for a loop (SB_LOOP set),
 # 2 for a read error (SB_ERROR set).
 sbo_set_visit() {
@@ -820,6 +853,8 @@ sbo_set_visit() {
 	SBS_STACK+=("${name}")
 	if sbo_set_unsupported "${name}"; then
 		SB_BLOCKED[${name}]=arch
+	elif [ "${SB_RESTART:-0}" = 1 ] && sbo_set_modules "${name}"; then
+		SB_BLOCKED[${name}]=restart
 	else
 		requires=$(sbo_info_get "${SB_INFO[${name}]}" REQUIRES)
 		SB_REQ[${name}]=${requires}
@@ -967,8 +1002,10 @@ sbo_set_prune() {
 # Set SB_SET (names in build order, each once; only what an update that is
 # not blocked needs, see sbo_set_prune), SB_WHY ("update", "dependency
 # PARENT" or "new PARENT"), SB_OLD and SB_NEW (VERSION-BUILD; SB_OLD is empty
-# for a new package), SB_BLOCKED ("missing DEP", "arch" or "needs NAME" for a
-# name that will not be built, which is not in SB_SET), SB_NOTES (lines "held
+# for a new package), SB_BLOCKED ("missing DEP", "arch", "restart" or "needs
+# NAME" for a name that will not be built, which is not in SB_SET; "restart"
+# only when SB_RESTART is 1, the kernel changed in the run, for an installed
+# _SBo package with files under lib/modules/), SB_NOTES (lines "held
 # NAME PARENT REASON" with REASON installed-newer, not-compared or
 # not-in-repository, "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted
 # NAME PARENT" and "readme PARENT"), SB_INFO (the .info text of each name read,
@@ -980,6 +1017,7 @@ sbo_set_prune() {
 sbo_build_set() {
 	local record name rc
 	local -A SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()
+	local -A SBS_INST_REC=()
 	local -a SBS_STACK=()
 	local SBS_ARCH
 	declare -gA SB_WHY=() SB_OLD=() SB_NEW=() SB_BLOCKED=() SB_INFO=() SB_REQ=()
@@ -995,6 +1033,7 @@ sbo_build_set() {
 		SBS_INST_TAG[${PK_NAME}]=${PK_TAG}
 		SBS_INST_VER[${PK_NAME}]=${PK_VERSION}
 		SBS_INST_BUILD[${PK_NAME}]=${PK_BUILD%"${PK_TAG}"}
+		SBS_INST_REC[${PK_NAME}]=${record}
 	done
 	for name in "$@"; do
 		SBS_ROOT[${name}]=1

@@ -2272,7 +2272,7 @@ upgrade_sbo_results_read() {
 
 # upgrade_summary_sbo - under the sbo line: one line for each package of
 # sbo-results with its versions and result, then one for each note (a
-# dependency that was not touched, and why). A file that is missing or
+# dependency that was not touched, and why, or a README to read). A file that is missing or
 # unreadable gives one line saying so, where the step has results to show.
 upgrade_summary_sbo() {
 	local row name old new why res reason log
@@ -2286,7 +2286,14 @@ upgrade_summary_sbo() {
 	for row in "${SBO_ROWS[@]}"; do
 		IFS=$'\t' read -r name old new why res reason log <<<"${row}"
 		case "${res}" in
-		note) notes+=("    skipped ${name}: ${reason}") ;;
+		note)
+			# WHY holds the kind of the note: a README note is no skip.
+			if [ "${why}" = readme ]; then
+				notes+=("    note: ${reason}")
+			else
+				notes+=("    skipped ${name}: ${reason}")
+			fi
+			;;
 		done | failed | source-missing | skipped)
 			printf '    %s' "${name}"
 			if [ "${old}" != - ] || [ "${new}" != - ]; then

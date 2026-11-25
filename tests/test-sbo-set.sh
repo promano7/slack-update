@@ -237,4 +237,57 @@ assert_equal "read error: status" "2" "${rc}"
 assert_equal "read error: reason set, nothing else" "1|0|" \
 	"$([ -n "${SB_ERROR}" ] && echo 1)|${#SB_SET[@]}|${SB_LOOP}"
 
+# --- kernel modules after a new kernel (SB_RESTART) ---
+# B is rebuilt for A and has kernel modules; N is new and only B needs it.
+modules_fixture() {
+	fresh
+	upd A "B"
+	sbo_pkg_add B 1.0 1 _SBo usr/bin/b lib/modules/7.3.6/extra/b.ko
+	rp B 1.0 1 "N"
+	rp N 1.0 1 ""
+	upd Z ""
+}
+modules_fixture
+roots="A Z"
+SB_RESTART=1
+check "restart: B blocked, A needs it, N dropped" "Z"
+assert_equal "restart: the reasons" "restart|needs B" "${SB_BLOCKED[B]}|${SB_BLOCKED[A]}"
+assert_equal "restart: N is not in the set and not blocked" "|" "${SB_WHY[N]:-}|${SB_BLOCKED[N]:-}"
+SB_RESTART=""
+modules_fixture
+check "no restart: B is built" "N B A Z"
+SB_RESTART=1
+fresh
+upd A "B"
+sbo_pkg_add B 1.0 1 _SBo usr/bin/b lib/modules/
+rp B 1.0 1 ""
+roots=A
+check "restart, only an empty lib/modules/ line: built" "B A"
+fresh
+upd A "N"
+rp N 1.0 1 ""
+sbo_pkg_add N 0.9 1 _csb lib/modules/7.3.6/n.ko
+check "restart, a csb dependency with modules: left alone, A built" "A"
+SB_RESTART=""
+roots=A
+
+# --- the name sbopkg gives a source (get_source_names of sbopkg 0.38.3) ---
+assert_equal "source name: last part of the URL" "fastfetch-2.66.1.tar.gz" \
+	"$(sbo_source_name https://github.com/fastfetch-cli/fastfetch/archive/2.66.1/fastfetch-2.66.1.tar.gz)"
+assert_equal "source name: a query is kept (fact 142)" \
+	"getpubzip?code=XZrYdRJZLS6RF4kf6Jy6GFr4jqkc4S34Rlgy&filename=pcloud-2.3.0.zip" \
+	"$(sbo_source_name 'https://api.pcloud.com/getpubzip?code=XZrYdRJZLS6RF4kf6Jy6GFr4jqkc4S34Rlgy&filename=pcloud-2.3.0.zip')"
+assert_equal "source name: a trailing /download is dropped" "foo-1.0.tar.gz" \
+	"$(sbo_source_name https://sourceforge.net/projects/foo/files/foo-1.0.tar.gz/download)"
+assert_equal "source name: %XX escapes are decoded" "libsigc++-2.10 x.tar.xz" \
+	"$(sbo_source_name 'https://example.invalid/libsigc%2B%2B-2.10%20x.tar.xz')"
+assert_equal "source name: the trac quirk drops ?format=" "bar-0.3.tar.gz" \
+	"$(sbo_source_name 'https://trac.example.invalid/raw-attachment/wiki/bar-0.3.tar.gz?format=raw')"
+assert_equal "source name: the calcurse quirk" "calcurse-4.8.tar.gz" \
+	"$(sbo_source_name 'https://calcurse.org/files/get.cgi?calcurse-4.8.tar.gz')"
+assert_equal "source name: the zarafa quirk" "zarafa-7.1.tar.gz" \
+	"$(sbo_source_name 'https://example.invalid/download.php?src=zarafa-7.1')"
+assert_equal "source name: the dzen2 quirk" "dzen2-0.8.5.tar.gz" \
+	"$(sbo_source_name 'https://sites.example.invalid/dzen2-0.8.5.tar.gz?attachauth=ABC')"
+
 finish

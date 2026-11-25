@@ -581,8 +581,8 @@ declare -a ROOT_SBO_UPDATES=()
 # The passes of the step sbo (root_sbo_passes): per package of the build set,
 # its result and reason, the name of its log in the run directory once sbopkg
 # ran for it, and, for a package that the packages needing it cannot be built
-# without (failed, source-missing, restart first, or skipped for one of
-# those), the name that caused it. ROOT_SBO_ARCH is the output of uname -m.
+# without (failed, source-missing, or skipped for one of those), the name that
+# caused it. ROOT_SBO_ARCH is the output of uname -m.
 declare -A ROOT_SBO_RES=() ROOT_SBO_REASON=() ROOT_SBO_LOG=() ROOT_SBO_CAUSE=()
 ROOT_SBO_ARCH=""
 ROOT_SBO_COUNTS=""
@@ -1490,6 +1490,7 @@ root_sbo_blocked_text() {
 	local why=${SB_BLOCKED[$1]}
 	case "${why}" in
 	arch) printf 'not built: %s: not for this architecture\n' "$1" ;;
+	restart) printf 'not built: %s: restart first (it has kernel modules and this run installed a new kernel)\n' "$1" ;;
 	"missing "*) printf 'not built: %s: missing dependency %s\n' "$1" "${why#missing }" ;;
 	"needs "*) printf 'not built: %s needs %s\n' "$1" "${why#needs }" ;;
 	*) printf 'not built: %s: %s\n' "$1" "${why}" ;;
@@ -1571,30 +1572,33 @@ root_sbo_blocked_reason() {
 	local why=${SB_BLOCKED[$1]}
 	case "${why}" in
 	arch) printf 'not for this architecture\n' ;;
+	restart) printf 'restart first\n' ;;
 	"missing "*) printf 'missing dependency %s\n' "${why#missing }" ;;
 	*) printf '%s\n' "${why}" ;;
 	esac
 }
 
-# root_sbo_note_row NOTE - print NAME<TAB>REASON for a line of SB_NOTES: NAME
-# the dependency it is about (the package itself for a README) and REASON
-# the text of the note in sbo-results.
+# root_sbo_note_row NOTE - print NAME<TAB>KIND<TAB>REASON for a line of
+# SB_NOTES: NAME the dependency it is about (the package itself for a
+# README), KIND the kind of the note (held, skipped, blacklisted or readme),
+# which the summary reads to tell a README note from a dependency left
+# alone, and REASON the text of the note in sbo-results.
 root_sbo_note_row() {
 	local kind name parent rest
 	read -r kind name parent rest <<<"$1"
 	case "${kind}" in
-	held) printf '%s\theld: %s\n' "${name}" "$(root_sbo_held_text "${rest}")" ;;
+	held) printf '%s\theld\theld: %s\n' "${name}" "$(root_sbo_held_text "${rest}")" ;;
 	skipped)
 		# The line is "skipped NAME TAG PARENT".
 		if [ "${parent}" = - ]; then
-			printf '%s\tinstalled without a tag\n' "${name}"
+			printf '%s\tskipped\tinstalled without a tag\n' "${name}"
 		else
-			printf '%s\tinstalled from %s\n' "${name}" "${parent}"
+			printf '%s\tskipped\tinstalled from %s\n' "${name}" "${parent}"
 		fi
 		;;
-	blacklisted) printf '%s\tblacklisted\n' "${name}" ;;
-	readme) printf '%s\tsee the README of %s\n' "${name}" "${name}" ;;
-	*) printf '%s\t%s\n' "${name:--}" "$1" ;;
+	blacklisted) printf '%s\tblacklisted\tblacklisted\n' "${name}" ;;
+	readme) printf '%s\treadme\tsee the README of %s\n' "${name}" "${name}" ;;
+	*) printf '%s\t-\t%s\n' "${name:--}" "$1" ;;
 	esac
 }
 
@@ -1611,11 +1615,11 @@ root_sbo_row() {
 # root_sbo_rows - write sbo-results in the run directory: a line for each
 # package of SB_SET with its result in ROOT_SBO_RES (in build order), a
 # skipped line for each name of SB_BLOCKED, and a note line for each line of
-# SB_NOTES (the same note once). Set ROOT_SBO_COUNTS to DONE,FAILED,
+# SB_NOTES (the same note once; its kind in the WHY field). Set ROOT_SBO_COUNTS to DONE,FAILED,
 # SOURCE_MISSING,SKIPPED, counted over the package lines. Return 1 when the
 # file cannot be written.
 root_sbo_rows() {
-	local name note line n_done=0 n_failed=0 n_missing=0 n_skipped=0
+	local name note line kind reason n_done=0 n_failed=0 n_missing=0 n_skipped=0
 	local -a blocked=()
 	local -A seen=()
 	if [ "${#SB_BLOCKED[@]}" -gt 0 ]; then
@@ -1643,7 +1647,8 @@ root_sbo_rows() {
 			line=$(root_sbo_note_row "${note}")
 			[ -z "${seen[${line}]+x}" ] || continue
 			seen[${line}]=1
-			printf '%s\t-\t-\t-\tnote\t%s\t-\n' "${line%%$'\t'*}" "${line#*$'\t'}"
+			IFS=$'\t' read -r name kind reason <<<"${line}"
+			printf '%s\t-\t-\t%s\tnote\t%s\t-\n' "${name}" "${kind}" "${reason}"
 		done
 	} >"${RUN_DIR}/sbo-results"
 }
@@ -1673,29 +1678,18 @@ root_sbo_needs() {
 	return 1
 }
 
-# root_sbo_has_modules NAME - succeed when the installed _SBo package NAME
-# has files under lib/modules/ in its file list: built for the running
-# kernel, it would not fit the kernel installed by this run.
-root_sbo_has_modules() {
-	local record
-	for record in "${CY_PKG_DB}"/*; do
-		[ -f "${record}" ] || continue
-		cycle_pkg_split "${record##*/}"
-		[ "${PK_NAME}" = "$1" ] && [ "${PK_TAG}" = _SBo ] || continue
-		sed -n '/^FILE LIST:$/,$p' "${record}" | LC_ALL=C grep -q '^lib/modules/.' && return 0
-	done
-	return 1
-}
-
-# root_sbo_source_check NAME - succeed when every source of NAME for this
-# architecture is in SRCDIR with its MD5 sum: the URLs of DOWNLOAD_ARCH paired
-# in order with MD5SUM_ARCH when DOWNLOAD_ARCH is set, else those of DOWNLOAD
-# with MD5SUM. sbopkg stores a source under the last part of its URL as it is,
-# a query included. "sbopkg -d" exits 0 when the download failed and does not
-# check the sum, so this is the only test. Else set ROOT_SBO_WHY to what to do
-# by hand for each source, and return 1.
+# root_sbo_source_check NAME STAMP - succeed when every source of NAME for
+# this architecture is in SRCDIR with its MD5 sum: the URLs of DOWNLOAD_ARCH
+# paired in order with MD5SUM_ARCH when DOWNLOAD_ARCH is set, else those of
+# DOWNLOAD with MD5SUM. "sbopkg -d" exits 0 when the download failed and does
+# not check the sum, so this is the only test. A source is present under the
+# name sbopkg looks for (sbo_source_name). wget may have stored it under
+# another name, from the server's answer, which the URL cannot tell; so it is
+# also present when exactly one file of SRCDIR changed after STAMP (touched
+# before the download) has its sum. Else set ROOT_SBO_WHY to what to do by
+# hand for each source, and return 1.
 root_sbo_source_check() {
-	local info=${SB_INFO[$1]:-} srcdir=${CY_ROOT}${RB_SRCDIR} download="" md5 i url file sum want
+	local info=${SB_INFO[$1]:-} stamp=$2 srcdir=${CY_ROOT}${RB_SRCDIR} download="" md5 i url file want
 	local -a urls=() sums=() why=()
 	[ -z "${ROOT_SBO_ARCH}" ] || download=$(sbo_info_get "${info}" "DOWNLOAD_${ROOT_SBO_ARCH}")
 	if [ -n "${download}" ]; then
@@ -1708,16 +1702,18 @@ root_sbo_source_check() {
 	read -ra sums <<<"${md5}"
 	for i in "${!urls[@]}"; do
 		url=${urls[${i}]}
-		file=${srcdir%/}/${url##*/}
-		if [ ! -f "${file}" ]; then
-			why+=("download ${url} and put it in ${srcdir}")
+		want=${sums[${i}]:-}
+		want=${want,,}
+		file=${srcdir%/}/$(sbo_source_name "${url}")
+		if [ -f "${file}" ] && [ "$(root_sbo_md5 "${file}")" = "${want}" ]; then
 			continue
 		fi
-		sum=$(md5sum <"${file}" 2>/dev/null) || sum=""
-		sum=${sum%% *}
-		want=${sums[${i}]:-}
-		[ -z "${sum}" ] || [ "${sum}" != "${want,,}" ] || continue
-		why+=("${file} does not match its MD5 sum: download ${url} again and put it in ${srcdir}")
+		[ "$(root_sbo_new_with_sum "${srcdir}" "${stamp}" "${want}")" != 1 ] || continue
+		if [ -f "${file}" ]; then
+			why+=("${file} does not match its MD5 sum: download ${url} again and put it in ${srcdir}")
+		else
+			why+=("download ${url} and put it in ${srcdir} as ${file##*/}")
+		fi
 	done
 	ROOT_SBO_WHY=""
 	[ "${#why[@]}" -gt 0 ] || return 0
@@ -1725,6 +1721,26 @@ root_sbo_source_check() {
 		ROOT_SBO_WHY+="${ROOT_SBO_WHY:+; }${i}"
 	done
 	return 1
+}
+
+# root_sbo_md5 FILE - print the MD5 sum of FILE, or nothing.
+root_sbo_md5() {
+	local sum
+	sum=$(md5sum <"$1" 2>/dev/null) || return 0
+	printf '%s\n' "${sum%% *}"
+}
+
+# root_sbo_new_with_sum DIR STAMP SUM - print how many files of DIR (not in
+# its subdirectories) changed after STAMP and have the MD5 sum SUM. The
+# change time is used: wget may give the file the time of the server.
+root_sbo_new_with_sum() {
+	local file n=0
+	if [ -n "$3" ] && [ -f "$2" ]; then
+		while IFS= read -r -d '' file; do
+			[ "$(root_sbo_md5 "${file}")" != "$3" ] || n=$((n + 1))
+		done < <(find "$1" -mindepth 1 -maxdepth 1 -type f -cnewer "$2" -print0 2>/dev/null)
+	fi
+	printf '%s\n' "${n}"
 }
 
 # root_sbo_installed_new NAME STAMP - succeed when the package database holds
@@ -1766,9 +1782,9 @@ root_sbo_call() {
 # question: download the sources of each package of SB_SET in build order and
 # check them, then build and install each package whose sources are there,
 # in build order, judged from the package database. A package that needs
-# one that was not built, directly or not, is skipped with that name; so is,
-# after a new kernel (RUN_RESTART), a package with kernel modules ("restart
-# first"). A call that finds another sbopkg running fails the step and no
+# one that was not built, directly or not, is skipped with that name. (A
+# package that waits for a restart after a new kernel is blocked already by
+# sbo_build_set.) A call that finds another sbopkg running fails the step and no
 # later package is tried; a signal cancels the step. Then write sbo-results
 # and end the step. Uses the variables of root_step_sbo, as root_sbo_end does.
 root_sbo_passes() {
@@ -1780,15 +1796,14 @@ root_sbo_passes() {
 			root_sbo_mark "${name}" skipped "needs ${ROOT_SBO_WHY}" "${ROOT_SBO_WHY}"
 			continue
 		fi
-		if [ "${RUN_RESTART}" -eq 1 ] && root_sbo_has_modules "${name}"; then
-			root_sbo_mark "${name}" skipped "restart first" "${name}"
-			continue
-		fi
 		if root_signal_seen; then
 			stop=signal where="before sbopkg -d ${name}"
 			break
 		fi
 		printf '\nsbo: downloading the sources of %s\n' "${name}"
+		# A second back, so that a file written at once is still newer on a
+		# file system with a coarse clock (root_sbo_source_check).
+		touch -d "@$((EPOCHSECONDS - 1))" -- "${stamp}" || :
 		root_now_iso ciso
 		cstart=${SECONDS}
 		if ! root_sbo_call -d "${name}"; then
@@ -1808,7 +1823,7 @@ root_sbo_passes() {
 			;;
 		esac
 		result=done
-		if ! root_sbo_source_check "${name}"; then
+		if ! root_sbo_source_check "${name}" "${stamp}"; then
 			result=source-missing
 			root_sbo_mark "${name}" source-missing "${ROOT_SBO_WHY}" "${name}"
 		fi
@@ -1852,8 +1867,8 @@ root_sbo_passes() {
 				root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" failed 0
 			fi
 		done
-		rm -f -- "${stamp}"
 	fi
+	rm -f -- "${stamp}"
 	root_sbo_judge "${stop}" "${where}"
 }
 
@@ -1861,8 +1876,8 @@ root_sbo_passes() {
 # not judged as skipped (STOP "signal" or "lock", the passes stopped WHERE),
 # write sbo-results and end the step with the result of the spec's table:
 # done when every package of the set is done, incomplete when some are,
-# failed when none is because of a failure, skipped when none is and nothing
-# failed (every package waits for a restart); cancelled after a signal and
+# failed when none is (only a failure, a missing source or what needs them
+# keeps a package of the set from being built); cancelled after a signal and
 # failed when another sbopkg was running.
 root_sbo_judge() {
 	local stop=$1 where=$2 name text="" result reason d f m s total=${#SB_SET[@]} blocked=${#SB_BLOCKED[@]}
@@ -1901,10 +1916,8 @@ root_sbo_judge() {
 			result=done
 		elif [ "${d}" -gt 0 ]; then
 			result=incomplete
-		elif [ $((f + m)) -gt 0 ]; then
-			result=failed
 		else
-			result=skipped
+			result=failed
 		fi
 		;;
 	esac
@@ -1991,6 +2004,9 @@ root_step_sbo() {
 		return 0
 	fi
 	rc=0
+	# After a new kernel, a package with kernel modules waits for the
+	# restart: it would be built for the running kernel.
+	SB_RESTART=${RUN_RESTART}
 	sbo_build_set "${ROOT_SBO_UPDATES[@]}" || rc=$?
 	root_sbo_cancelled "while the build set was worked out" && return 0
 	case "${rc}" in
