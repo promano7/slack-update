@@ -311,8 +311,8 @@ was cleaned by hand afterwards instead of restoring the snapshot.
 ## Exit criteria of Milestone 6 on the test machine
 
 The code of `docs/design/milestone-6-sbo.md` (commit `0514bda`), installed on
-2026-11-25 at 07:07 with `sudo make install install-tray`; the installed files
-equal those in `build/`.
+2026-11-25 at 07:07 with `sudo make install install-tray`, after a VirtualBox
+snapshot; the installed files equal those in `build/`.
 
 | # | Fact | How |
 | --- | --- | --- |
