@@ -578,6 +578,14 @@ RUN_KERNEL_OWED=""
 ROOT_SBO_BEGAN=0
 ROOT_SBO_WHY=""
 declare -a ROOT_SBO_UPDATES=()
+# The passes of the step sbo (root_sbo_passes): per package of the build set,
+# its result and reason, the name of its log in the run directory once sbopkg
+# ran for it, and, for a package that the packages needing it cannot be built
+# without (failed, source-missing, restart first, or skipped for one of
+# those), the name that caused it. ROOT_SBO_ARCH is the output of uname -m.
+declare -A ROOT_SBO_RES=() ROOT_SBO_REASON=() ROOT_SBO_LOG=() ROOT_SBO_CAUSE=()
+ROOT_SBO_ARCH=""
+ROOT_SBO_COUNTS=""
 
 # root_run_args ARGS... - read the options of run: --no-clean-system and
 # --accepted=CODE[,CODE...], each CODE a warning of the pre-flight. Return 1
@@ -1394,6 +1402,14 @@ root_sbo_config_check() {
 		ROOT_SBO_WHY="REPO_ROOT in the configuration of sbopkg is not an absolute path"
 		return 1
 	fi
+	# The sources are looked for in SRCDIR after each download.
+	case "${RB_SRCDIR}" in
+	/*) ;;
+	*)
+		ROOT_SBO_WHY="SRCDIR in the configuration of sbopkg is not an absolute path"
+		return 1
+		;;
+	esac
 	return 0
 }
 
@@ -1480,18 +1496,24 @@ root_sbo_blocked_text() {
 	esac
 }
 
+# root_sbo_held_text REASON - print the reason of a "held" line of SB_NOTES
+# in words.
+root_sbo_held_text() {
+	case "$1" in
+	installed-newer) printf 'installed newer than SBo\n' ;;
+	not-compared) printf 'its version could not be compared with SBo\n' ;;
+	not-in-repository) printf 'not in the SBo repository\n' ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
+
 # root_sbo_note_text NOTE - print a line of SB_NOTES in words.
 root_sbo_note_text() {
 	local kind name parent rest tag
 	read -r kind name parent rest <<<"$1"
 	case "${kind}" in
 	held)
-		case "${rest}" in
-		installed-newer) rest="installed newer than SBo" ;;
-		not-compared) rest="its version could not be compared with SBo" ;;
-		not-in-repository) rest="not in the SBo repository" ;;
-		esac
-		printf 'held %s: %s (needed by %s)\n' "${name}" "${rest}" "${parent}"
+		printf 'held %s: %s (needed by %s)\n' "${name}" "$(root_sbo_held_text "${rest}")" "${parent}"
 		;;
 	skipped)
 		# The line is "skipped NAME TAG PARENT".
@@ -1543,17 +1565,364 @@ root_sbo_table() {
 	fi
 }
 
+# root_sbo_blocked_reason NAME - print why NAME of SB_BLOCKED is not built,
+# as the reason of its line in sbo-results.
+root_sbo_blocked_reason() {
+	local why=${SB_BLOCKED[$1]}
+	case "${why}" in
+	arch) printf 'not for this architecture\n' ;;
+	"missing "*) printf 'missing dependency %s\n' "${why#missing }" ;;
+	*) printf '%s\n' "${why}" ;;
+	esac
+}
+
+# root_sbo_note_row NOTE - print NAME<TAB>REASON for a line of SB_NOTES: NAME
+# the dependency it is about (the package itself for a README) and REASON
+# the text of the note in sbo-results.
+root_sbo_note_row() {
+	local kind name parent rest
+	read -r kind name parent rest <<<"$1"
+	case "${kind}" in
+	held) printf '%s\theld: %s\n' "${name}" "$(root_sbo_held_text "${rest}")" ;;
+	skipped)
+		# The line is "skipped NAME TAG PARENT".
+		if [ "${parent}" = - ]; then
+			printf '%s\tinstalled without a tag\n' "${name}"
+		else
+			printf '%s\tinstalled from %s\n' "${name}" "${parent}"
+		fi
+		;;
+	blacklisted) printf '%s\tblacklisted\n' "${name}" ;;
+	readme) printf '%s\tsee the README of %s\n' "${name}" "${name}" ;;
+	*) printf '%s\t%s\n' "${name:--}" "$1" ;;
+	esac
+}
+
+# root_sbo_row NAME RESULT REASON LOG - print the line of sbo-results of the
+# package NAME, with "-" for each empty field: the reader splits the line on
+# tabs with read, which would join empty fields.
+root_sbo_row() {
+	local why
+	why=$(root_sbo_why "${SB_WHY[$1]:-}")
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "${SB_OLD[$1]:--}" "${SB_NEW[$1]:--}" \
+		"${why:--}" "$2" "${3:--}" "${4:--}"
+}
+
+# root_sbo_rows - write sbo-results in the run directory: a line for each
+# package of SB_SET with its result in ROOT_SBO_RES (in build order), a
+# skipped line for each name of SB_BLOCKED, and a note line for each line of
+# SB_NOTES (the same note once). Set ROOT_SBO_COUNTS to DONE,FAILED,
+# SOURCE_MISSING,SKIPPED, counted over the package lines. Return 1 when the
+# file cannot be written.
+root_sbo_rows() {
+	local name note line n_done=0 n_failed=0 n_missing=0 n_skipped=0
+	local -a blocked=()
+	local -A seen=()
+	if [ "${#SB_BLOCKED[@]}" -gt 0 ]; then
+		mapfile -t blocked < <(printf '%s\n' "${!SB_BLOCKED[@]}" | LC_ALL=C sort)
+	fi
+	for name in "${SB_SET[@]}"; do
+		case "${ROOT_SBO_RES[${name}]:-}" in
+		done) n_done=$((n_done + 1)) ;;
+		failed) n_failed=$((n_failed + 1)) ;;
+		source-missing) n_missing=$((n_missing + 1)) ;;
+		*) n_skipped=$((n_skipped + 1)) ;;
+		esac
+	done
+	n_skipped=$((n_skipped + ${#blocked[@]}))
+	ROOT_SBO_COUNTS=${n_done},${n_failed},${n_missing},${n_skipped}
+	{
+		for name in "${SB_SET[@]}"; do
+			root_sbo_row "${name}" "${ROOT_SBO_RES[${name}]:-skipped}" "${ROOT_SBO_REASON[${name}]:-}" \
+				"${ROOT_SBO_LOG[${name}]:-}"
+		done
+		for name in "${blocked[@]}"; do
+			root_sbo_row "${name}" skipped "$(root_sbo_blocked_reason "${name}")" ""
+		done
+		for note in "${SB_NOTES[@]}"; do
+			line=$(root_sbo_note_row "${note}")
+			[ -z "${seen[${line}]+x}" ] || continue
+			seen[${line}]=1
+			printf '%s\t-\t-\t-\tnote\t%s\t-\n' "${line%%$'\t'*}" "${line#*$'\t'}"
+		done
+	} >"${RUN_DIR}/sbo-results"
+}
+
+# root_sbo_mark NAME RESULT REASON [CAUSE] - set the result and reason of
+# NAME; CAUSE, when given, is the name that the packages needing NAME are
+# skipped for.
+root_sbo_mark() {
+	ROOT_SBO_RES[$1]=$2
+	ROOT_SBO_REASON[$1]=$3
+	[ -z "${4:-}" ] || ROOT_SBO_CAUSE[$1]=$4
+}
+
+# root_sbo_needs NAME - succeed when NAME requires (SB_REQ) a package of the
+# set that was not built and has a cause, directly or not, and set
+# ROOT_SBO_WHY to that cause. The build set is in build order, so every
+# dependency of NAME is judged before NAME.
+root_sbo_needs() {
+	local dep
+	local -a deps=()
+	read -ra deps <<<"${SB_REQ[$1]:-}"
+	for dep in "${deps[@]}"; do
+		[ -n "${ROOT_SBO_CAUSE[${dep}]+x}" ] || continue
+		ROOT_SBO_WHY=${ROOT_SBO_CAUSE[${dep}]}
+		return 0
+	done
+	return 1
+}
+
+# root_sbo_has_modules NAME - succeed when the installed _SBo package NAME
+# has files under lib/modules/ in its file list: built for the running
+# kernel, it would not fit the kernel installed by this run.
+root_sbo_has_modules() {
+	local record
+	for record in "${CY_PKG_DB}"/*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		[ "${PK_NAME}" = "$1" ] && [ "${PK_TAG}" = _SBo ] || continue
+		sed -n '/^FILE LIST:$/,$p' "${record}" | LC_ALL=C grep -q '^lib/modules/.' && return 0
+	done
+	return 1
+}
+
+# root_sbo_source_check NAME - succeed when every source of NAME for this
+# architecture is in SRCDIR with its MD5 sum: the URLs of DOWNLOAD_ARCH paired
+# in order with MD5SUM_ARCH when DOWNLOAD_ARCH is set, else those of DOWNLOAD
+# with MD5SUM. sbopkg stores a source under the last part of its URL as it is,
+# a query included. "sbopkg -d" exits 0 when the download failed and does not
+# check the sum, so this is the only test. Else set ROOT_SBO_WHY to what to do
+# by hand for each source, and return 1.
+root_sbo_source_check() {
+	local info=${SB_INFO[$1]:-} srcdir=${CY_ROOT}${RB_SRCDIR} download="" md5 i url file sum want
+	local -a urls=() sums=() why=()
+	[ -z "${ROOT_SBO_ARCH}" ] || download=$(sbo_info_get "${info}" "DOWNLOAD_${ROOT_SBO_ARCH}")
+	if [ -n "${download}" ]; then
+		md5=$(sbo_info_get "${info}" "MD5SUM_${ROOT_SBO_ARCH}")
+	else
+		download=$(sbo_info_get "${info}" DOWNLOAD)
+		md5=$(sbo_info_get "${info}" MD5SUM)
+	fi
+	read -ra urls <<<"${download}"
+	read -ra sums <<<"${md5}"
+	for i in "${!urls[@]}"; do
+		url=${urls[${i}]}
+		file=${srcdir%/}/${url##*/}
+		if [ ! -f "${file}" ]; then
+			why+=("download ${url} and put it in ${srcdir}")
+			continue
+		fi
+		sum=$(md5sum <"${file}" 2>/dev/null) || sum=""
+		sum=${sum%% *}
+		want=${sums[${i}]:-}
+		[ -z "${sum}" ] || [ "${sum}" != "${want,,}" ] || continue
+		why+=("${file} does not match its MD5 sum: download ${url} again and put it in ${srcdir}")
+	done
+	ROOT_SBO_WHY=""
+	[ "${#why[@]}" -gt 0 ] || return 0
+	for i in "${why[@]}"; do
+		ROOT_SBO_WHY+="${ROOT_SBO_WHY:+; }${i}"
+	done
+	return 1
+}
+
+# root_sbo_installed_new NAME STAMP - succeed when the package database holds
+# NAME at its new version and build (SB_NEW) with the _SBo tag, and that entry
+# is not older than STAMP, which was touched just before "sbopkg -i": it was
+# written by that call (a rebuild at the same version rewrites it).
+root_sbo_installed_new() {
+	local name=$1 stamp=$2 record version=${SB_NEW[$1]%-*} build=${SB_NEW[$1]##*-}
+	for record in "${CY_PKG_DB}/${name}-${version}-"*"-${build}_SBo"; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		[ "${PK_NAME}" = "${name}" ] && [ "${PK_VERSION}" = "${version}" ] &&
+			[ "${PK_BUILD}" = "${build}_SBo" ] || continue
+		[ "${stamp}" -nt "${record}" ] || return 0
+	done
+	return 1
+}
+
+# root_sbo_call OPTION NAME - run "sbopkg -B -e stop OPTION NAME" through
+# root_script, attached to the terminal, with HOME at root's home and
+# QUEUEDIR the empty queue directory of the run, and append what it printed
+# to sbo-NAME.log in the run directory. Sets SP_EXIT and ROOT_SBO_LOG[NAME];
+# return 1 when sbopkg said that another instance of it is running.
+root_sbo_call() {
+	local name=$2 part=${RUN_DIR}/sbo-call.log rc=0
+	root_script "${part}" LC_ALL=C HOME=/root "QUEUEDIR=${RUN_DIR}/sbo-queue" \
+		"${CY_SBOPKG}" -B -e stop "$1" "${name}"
+	if root_log_text "${part}" | LC_ALL=C grep -qF 'Another instance of sbopkg appears to be running'; then
+		rc=1
+	fi
+	if cat -- "${part}" >>"${RUN_DIR}/sbo-${name}.log"; then
+		ROOT_SBO_LOG[${name}]=sbo-${name}.log
+	fi
+	rm -f -- "${part}"
+	return "${rc}"
+}
+
+# root_sbo_passes - the steps 6 to 8 of the step sbo, after the yes at the
+# question: download the sources of each package of SB_SET in build order and
+# check them, then build and install each package whose sources are there,
+# in build order, judged from the package database. A package that needs
+# one that was not built, directly or not, is skipped with that name; so is,
+# after a new kernel (RUN_RESTART), a package with kernel modules ("restart
+# first"). A call that finds another sbopkg running fails the step and no
+# later package is tried; a signal cancels the step. Then write sbo-results
+# and end the step. Uses the variables of root_step_sbo, as root_sbo_end does.
+root_sbo_passes() {
+	local name stop="" where="" ciso cstart result stamp=${RUN_DIR}/sbo-stamp
+	ROOT_SBO_RES=() ROOT_SBO_REASON=() ROOT_SBO_LOG=() ROOT_SBO_CAUSE=()
+	ROOT_SBO_ARCH=$("${CY_UNAME}" -m 2>/dev/null) || ROOT_SBO_ARCH=""
+	for name in "${SB_SET[@]}"; do
+		if root_sbo_needs "${name}"; then
+			root_sbo_mark "${name}" skipped "needs ${ROOT_SBO_WHY}" "${ROOT_SBO_WHY}"
+			continue
+		fi
+		if [ "${RUN_RESTART}" -eq 1 ] && root_sbo_has_modules "${name}"; then
+			root_sbo_mark "${name}" skipped "restart first" "${name}"
+			continue
+		fi
+		if root_signal_seen; then
+			stop=signal where="before sbopkg -d ${name}"
+			break
+		fi
+		printf '\nsbo: downloading the sources of %s\n' "${name}"
+		root_now_iso ciso
+		cstart=${SECONDS}
+		if ! root_sbo_call -d "${name}"; then
+			stop=lock
+		elif root_signal_seen; then
+			stop=signal where="during sbopkg -d ${name}"
+		fi
+		case "${stop}" in
+		lock)
+			root_sbo_mark "${name}" failed "another instance of sbopkg is running"
+			root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -d ${name}" "${SP_EXIT}" "${cstart}" failed -
+			break
+			;;
+		signal)
+			root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -d ${name}" "${SP_EXIT}" "${cstart}" cancelled -
+			break
+			;;
+		esac
+		result=done
+		if ! root_sbo_source_check "${name}"; then
+			result=source-missing
+			root_sbo_mark "${name}" source-missing "${ROOT_SBO_WHY}" "${name}"
+		fi
+		root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -d ${name}" "${SP_EXIT}" "${cstart}" "${result}" -
+	done
+	if [ -z "${stop}" ]; then
+		for name in "${SB_SET[@]}"; do
+			[ -z "${ROOT_SBO_RES[${name}]+x}" ] || continue
+			if root_sbo_needs "${name}"; then
+				root_sbo_mark "${name}" skipped "needs ${ROOT_SBO_WHY}" "${ROOT_SBO_WHY}"
+				continue
+			fi
+			if root_signal_seen; then
+				stop=signal where="before sbopkg -i ${name}"
+				break
+			fi
+			if ! touch -- "${stamp}"; then
+				root_sbo_mark "${name}" failed "${stamp} could not be written, so the package could not be judged" "${name}"
+				continue
+			fi
+			printf '\nsbo: building and installing %s\n' "${name}"
+			root_now_iso ciso
+			cstart=${SECONDS}
+			if ! root_sbo_call -i "${name}"; then
+				stop=lock
+				root_sbo_mark "${name}" failed "another instance of sbopkg is running"
+				root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" failed 0
+				break
+			fi
+			if root_signal_seen; then
+				stop=signal where="during sbopkg -i ${name}"
+				root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" cancelled -
+				break
+			fi
+			if root_sbo_installed_new "${name}" "${stamp}"; then
+				root_sbo_mark "${name}" done ""
+				root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" done 1
+			else
+				root_sbo_mark "${name}" failed \
+					"the package ${name}-${SB_NEW[${name}]} was not installed (sbopkg exited with code ${SP_EXIT})" "${name}"
+				root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" failed 0
+			fi
+		done
+		rm -f -- "${stamp}"
+	fi
+	root_sbo_judge "${stop}" "${where}"
+}
+
+# root_sbo_judge STOP WHERE - the end of root_sbo_passes: mark each package
+# not judged as skipped (STOP "signal" or "lock", the passes stopped WHERE),
+# write sbo-results and end the step with the result of the spec's table:
+# done when every package of the set is done, incomplete when some are,
+# failed when none is because of a failure, skipped when none is and nothing
+# failed (every package waits for a restart); cancelled after a signal and
+# failed when another sbopkg was running.
+root_sbo_judge() {
+	local stop=$1 where=$2 name text="" result reason d f m s total=${#SB_SET[@]} blocked=${#SB_BLOCKED[@]}
+	for name in "${SB_SET[@]}"; do
+		[ -z "${ROOT_SBO_RES[${name}]+x}" ] || continue
+		case "${stop}" in
+		signal) root_sbo_mark "${name}" skipped "stopped by a signal" ;;
+		*) root_sbo_mark "${name}" skipped "not tried: another instance of sbopkg is running" ;;
+		esac
+	done
+	if ! root_sbo_rows; then
+		printf 'slack-update: %s could not be written\n' "${RUN_DIR}/sbo-results" >&2
+		text="; ${RUN_DIR}/sbo-results could not be written"
+	fi
+	IFS=, read -r d f m s <<<"${ROOT_SBO_COUNTS}"
+	# The sbo line of the journal counts the packages installed.
+	changed=${d}
+	reason="${d} of ${total} SBo packages built"
+	[ "${f}" -eq 0 ] || reason+=", ${f} failed"
+	[ "${m}" -eq 0 ] || reason+=", ${m} without a source"
+	# The skipped count of sbo_counts has the blocked names too, which are
+	# not in the set.
+	[ "${s}" -eq "${blocked}" ] || reason+=", $((s - blocked)) skipped"
+	[ "${blocked}" -eq 0 ] || reason+="; ${blocked} could not be built (see the notes)"
+	case "${stop}" in
+	signal)
+		result=cancelled
+		reason="stopped by a signal ${where}; ${reason}"
+		;;
+	lock)
+		result=failed
+		reason="sbopkg said: Another instance of sbopkg appears to be running (its lockfile is /var/run/sbopkg.pid); no later package was tried; ${reason}"
+		;;
+	*)
+		if [ "${d}" -eq "${total}" ]; then
+			result=done
+		elif [ "${d}" -gt 0 ]; then
+			result=incomplete
+		elif [ $((f + m)) -gt 0 ]; then
+			result=failed
+		else
+			result=skipped
+		fi
+		;;
+	esac
+	root_sbo_end "${result}" "${reason}${text}" "${ROOT_SBO_COUNTS}"
+}
+
 # root_step_sbo - upgrade the installed _SBo packages with sbopkg (D22),
 # after the kernel check. It is skipped when the kernel check did not pass,
 # when the run stopped, when there is no SBo (root_sbo_absent), or when the
 # configuration of sbopkg does not fit (root_sbo_config_check). Else it syncs
 # root's local copy with "sbopkg -r", attached to the terminal, checks that
 # the copy is at the remote marker, works out the build set from the copy,
-# shows it and asks. Like the Flatpak step, it does not use root_step_begin:
-# a signal cancels this step only.
+# shows it and asks; on a yes, root_sbo_passes downloads, builds and judges
+# each package. Like the Flatpak step, it does not use root_step_begin: a
+# signal cancels this step only.
 root_step_sbo() {
 	local why="" iso="" start command="sbopkg -r" code=- changed=0 release rc
-	local log=${RUN_DIR}/sbopkg-sync.log queue=${RUN_DIR}/sbo-queue count
+	local log=${RUN_DIR}/sbopkg-sync.log queue=${RUN_DIR}/sbo-queue
 	ROOT_SBO_BEGAN=0
 	case "${RUN_RESULT[kernel]:-}" in
 	failed | declined) why="the kernel and bootloader check did not pass" ;;
@@ -1570,7 +1939,7 @@ root_step_sbo() {
 	root_state_save sbo step=sbo || return 0
 	printf '\n==> sbo\n'
 	ROOT_SBO_BEGAN=1
-	# Task 8 writes the result of each package here.
+	# The result of each package is written here (root_sbo_rows).
 	if ! { : >"${RUN_DIR}/sbo-results" && chmod 0644 -- "${RUN_DIR}/sbo-results"; }; then
 		root_sbo_end failed "${RUN_DIR}/sbo-results could not be written"
 		return 0
@@ -1635,12 +2004,16 @@ root_step_sbo() {
 		return 0
 		;;
 	esac
-	count=$((${#SB_SET[@]} + ${#SB_BLOCKED[@]}))
 	root_sbo_table
 	# Every update blocked is no failure of the run: the lines above say why,
 	# and it would come back on every run until the repository changes.
 	if [ "${#SB_SET[@]}" -eq 0 ]; then
-		root_sbo_end skipped "no SBo update can be built: see the lines above" "0,0,0,${count}" blocked
+		why=""
+		if ! root_sbo_rows; then
+			printf 'slack-update: %s could not be written\n' "${RUN_DIR}/sbo-results" >&2
+			why="; ${RUN_DIR}/sbo-results could not be written"
+		fi
+		root_sbo_end skipped "no SBo update can be built: see the lines above${why}" "${ROOT_SBO_COUNTS}" blocked
 		return 0
 	fi
 	root_sbo_cancelled "before the question" && return 0
@@ -1656,9 +2029,7 @@ root_step_sbo() {
 		root_sbo_end declined "declined at the question; the SBo updates stay pending"
 		return 0
 	fi
-	# Placeholder until Task 8 (download, build and judgement) replaces it:
-	# no sbopkg -d or -i is called yet, so every package is skipped.
-	root_sbo_end skipped "building is not implemented yet" "0,0,0,${count}"
+	root_sbo_passes
 }
 
 # root_step_flatpak_system - update the Flatpak system installation, the last

@@ -765,12 +765,12 @@ sbo_result_read() {
 }
 
 # sbo_set_load NAME - read the .info and .SlackBuild of NAME from the source
-# into SBS_INFO[NAME] and SBS_SB[NAME] (backslash-newline joined, once per
+# into SB_INFO[NAME] and SBS_SB[NAME] (backslash-newline joined, once per
 # name). Return 1 when NAME is not in the source, 2 (SB_ERROR set) when the
 # source cannot be read.
 sbo_set_load() {
 	local name=$1 rel rc=0 info sb
-	[ -z "${SBS_INFO[${name}]+x}" ] || return 0
+	[ -z "${SB_INFO[${name}]+x}" ] || return 0
 	rel=$(sbo_path "${name}") || rc=$?
 	if [ "${rc}" -eq 1 ]; then
 		return 1
@@ -782,7 +782,7 @@ sbo_set_load() {
 		SB_ERROR="cannot read ${name}"
 		return 2
 	fi
-	SBS_INFO[${name}]=${info//$'\\\n'/ }
+	SB_INFO[${name}]=${info//$'\\\n'/ }
 	SBS_SB[${name}]=${sb}
 }
 
@@ -791,8 +791,8 @@ sbo_set_load() {
 # UNTESTED. NAME is loaded.
 sbo_set_unsupported() {
 	local download
-	download=$(sbo_info_get "${SBS_INFO[$1]}" "DOWNLOAD_${SBS_ARCH}")
-	[ -n "${download}" ] || download=$(sbo_info_get "${SBS_INFO[$1]}" DOWNLOAD)
+	download=$(sbo_info_get "${SB_INFO[$1]}" "DOWNLOAD_${SBS_ARCH}")
+	[ -n "${download}" ] || download=$(sbo_info_get "${SB_INFO[$1]}" DOWNLOAD)
 	[ "${download}" = UNSUPPORTED ] || [ "${download}" = UNTESTED ]
 }
 
@@ -804,7 +804,7 @@ sbo_set_visit() {
 	local name=$1 requires dep version build
 	local -a deps
 	[ "${SBS_STATE[${name}]:-}" != done ] || return 0
-	version=$(sbo_info_get "${SBS_INFO[${name}]}" VERSION)
+	version=$(sbo_info_get "${SB_INFO[${name}]}" VERSION)
 	build=$(sbo_slackbuild_build "${SBS_SB[${name}]}") || build=""
 	if [ -z "${version}" ] || [ -z "${build}" ]; then
 		SB_ERROR="cannot read the version of ${name}"
@@ -821,8 +821,8 @@ sbo_set_visit() {
 	if sbo_set_unsupported "${name}"; then
 		SB_BLOCKED[${name}]=arch
 	else
-		requires=$(sbo_info_get "${SBS_INFO[${name}]}" REQUIRES)
-		SBS_REQ[${name}]=${requires}
+		requires=$(sbo_info_get "${SB_INFO[${name}]}" REQUIRES)
+		SB_REQ[${name}]=${requires}
 		read -ra deps <<<"${requires}"
 		for dep in "${deps[@]}"; do
 			if [ "${dep}" = '%README%' ]; then
@@ -886,7 +886,7 @@ ${dep}
 			return 2
 		fi
 		class=$(sbo_compare "${SBS_INST_VER[${dep}]}" "${SBS_INST_BUILD[${dep}]}" \
-			"${SBS_INFO[${dep}]}" "${SBS_SB[${dep}]}")
+			"${SB_INFO[${dep}]}" "${SBS_SB[${dep}]}")
 		case "${class}" in
 		update | current)
 			why="dependency ${parent}"
@@ -910,7 +910,7 @@ ${dep}
 
 # sbo_set_prune - after the walk of sbo_build_set, keep in SB_SET only what is
 # built for an update: each root (an update) that is not blocked, and what a
-# kept name requires, down the REQUIRES of the walk (SBS_REQ). A dependency
+# kept name requires, down the REQUIRES of the walk (SB_REQ). A dependency
 # that only a blocked parent needs is dropped, with its SB_WHY, SB_OLD and
 # SB_NEW; the blocked line of its parent says why. The order of SB_SET stays.
 # A kept dependency whose SB_WHY names a parent that was dropped or blocked
@@ -929,7 +929,7 @@ sbo_set_prune() {
 	while [ "${#work[@]}" -gt 0 ]; do
 		name=${work[-1]}
 		unset 'work[-1]'
-		read -ra deps <<<"${SBS_REQ[${name}]:-}"
+		read -ra deps <<<"${SB_REQ[${name}]:-}"
 		for dep in "${deps[@]}"; do
 			if [ -n "${inset[${dep}]+x}" ] && [ -z "${keep[${dep}]+x}" ]; then
 				keep[${dep}]=1
@@ -950,7 +950,7 @@ sbo_set_prune() {
 		kind=${SB_WHY[${name}]%% *}
 		[ -z "${keep[${SB_WHY[${name}]#* }]+x}" ] || continue
 		for parent in "${SB_SET[@]}"; do
-			read -ra deps <<<"${SBS_REQ[${parent}]:-}"
+			read -ra deps <<<"${SB_REQ[${parent}]:-}"
 			for dep in "${deps[@]}"; do
 				if [ "${dep}" = "${name}" ]; then
 					SB_WHY[${name}]="${kind} ${parent}"
@@ -971,16 +971,18 @@ sbo_set_prune() {
 # name that will not be built, which is not in SB_SET), SB_NOTES (lines "held
 # NAME PARENT REASON" with REASON installed-newer, not-compared or
 # not-in-repository, "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted
-# NAME PARENT" and "readme PARENT"). Return 1 for a dependency loop, with the
-# names in SB_LOOP; return 2 when the source cannot be read, with a short
-# reason in SB_ERROR. SB_SET is empty on every non-zero return.
+# NAME PARENT" and "readme PARENT"), SB_INFO (the .info text of each name read,
+# backslash-newline joined) and SB_REQ (the REQUIRES of each name visited that
+# is not for another architecture: the edges the root step follows to skip
+# what needs a package that was not built). Return 1 for a dependency loop,
+# with the names in SB_LOOP; return 2 when the source cannot be read, with a
+# short reason in SB_ERROR. SB_SET is empty on every non-zero return.
 sbo_build_set() {
 	local record name rc
-	local -A SBS_INFO=() SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()
-	local -A SBS_REQ=()
+	local -A SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()
 	local -a SBS_STACK=()
 	local SBS_ARCH
-	declare -gA SB_WHY=() SB_OLD=() SB_NEW=() SB_BLOCKED=()
+	declare -gA SB_WHY=() SB_OLD=() SB_NEW=() SB_BLOCKED=() SB_INFO=() SB_REQ=()
 	declare -ga SB_SET=() SB_NOTES=()
 	SB_LOOP="" SB_ERROR=""
 	SBS_ARCH=$("${CY_UNAME}" -m 2>/dev/null)

@@ -1,8 +1,9 @@
 #!/bin/bash
 #
-# Tests of the sbo step of the root phase run, up to the question: the skip
-# conditions, root's sbopkg configuration, the sync with sbopkg -r and its
-# check against the remote head, the build set and the question. The fake
+# Tests of the sbo step of the root phase run: the skip conditions, root's
+# sbopkg configuration, the sync with sbopkg -r and its check against the
+# remote head, the build set, the question, the download and build passes and
+# the judgement of each package. The fake
 # sbopkg is programmed per call; the real sbopkg is never run, and the
 # repository of Ponce is a local git repository.
 #
@@ -441,23 +442,326 @@ run_with $'y\n'
 assert_equal "end of input: declined, completed" "declined completed" "$(sb_result)"
 assert_equal "end of input: exit 0" 0 "${STATUS}"
 
-# --- yes: building is Task 8's ---
-sbo_new
-ponce_commit
-run_with $'y\ny\n'
-assert_equal "yes: skipped for now, completed" "skipped completed" "$(sb_result)"
-assert_equal "yes: sbo_skip is empty for the placeholder" "" "$(state_get sbo_skip)"
-assert_contains "yes: the reason" "not implemented" "$(state_get reason_sbo)"
-assert_equal "yes: no -d or -i call" "-r" "$(sb_calls)"
-assert_equal "yes: every package skipped in sbo_counts" "0,0,0,3" "$(state_get sbo_counts)"
+# --- yes: the download pass, the build pass and the judgement ---
 
-# A second run clears what the first left.
+# src_pkg CATEGORY NAME VERSION BUILD [REQUIRES] - add NAME to the repository
+# of Ponce with one source, https://example.invalid/src/NAME-VERSION.tar.gz,
+# whose MD5SUM is the one of the text "source of NAME-VERSION".
+src_pkg() {
+	local sum
+	sbo_repo_pkg "${PONCE}" "$1" "$2" "$3" "$4" "${5:-}" "https://example.invalid/src/$2-$3.tar.gz"
+	sum=$(printf 'source of %s-%s\n' "$2" "$3" | md5sum | cut -d ' ' -f 1)
+	sed -i "s/^MD5SUM=.*/MD5SUM=\"${sum}\"/" "${PONCE}/$1/$2/$2.info"
+}
+
+# sb_ok NAME VERSION BUILD - program the fake sbopkg for NAME: -d puts the
+# source of src_pkg into SRCDIR, -i installs NAME-VERSION-x86_64-BUILD_SBo in
+# place of the installed NAME.
+sb_ok() {
+	sb_program "d.$1" run "mkdir -p '${SRC}' && printf 'source of %s-%s\\n' '$1' '$2' >'${SRC}/$1-$2.tar.gz'"
+	sb_program "i.$1" run "find '${PKGS}' -name '$1-*_SBo' -delete && printf 'PACKAGE NAME:  %s\\nFILE LIST:\\n' '$1-$2-x86_64-$3_SBo' >'${PKGS}/$1-$2-x86_64-$3_SBo'"
+}
+
+# build_new - a run fixture for the passes: A (update 1.0-1 to 2.0-1) requires
+# B (_SBo, rebuilt at 1.0-1) and C (installed from csb), Z (update 1.0-1 to
+# 1.1-1) has a README note and no dependency. Every package database entry is
+# old, and the fake sbopkg downloads and installs each package.
+build_new() {
+	sbo_new
+	rm -f "${PKGS}"/fastfetch-* "${PKGS}"/yyjson-* "${PKGS}"/nemo-fileroller-*
+	SRC=${R}/var/cache/sbopkg
+	src_pkg misc A 2.0 1 "B C"
+	src_pkg libraries B 1.0 1
+	src_pkg misc Z 1.1 1 "%README%"
+	ponce_commit
+	sbo_pkg_add A 1.0 1 _SBo
+	sbo_pkg_add B 1.0 1 _SBo
+	sbo_pkg_add Z 1.0 1 _SBo
+	sbo_pkg_add C 3.0 1 _csb
+	touch -d '2026-01-01 00:00:00' "${PKGS}"/*
+	sb_ok A 2.0 1
+	sb_ok B 1.0 1
+	sb_ok Z 1.1 1
+}
+
+# b_x86_64 - give B two sources for x86_64, the first a URL with a query,
+# whose files hold "one" and "two".
+b_x86_64() {
+	local info=${PONCE}/libraries/B/B.info sum1 sum2
+	sum1=$(printf 'one\n' | md5sum | cut -d ' ' -f 1)
+	sum2=$(printf 'two\n' | md5sum | cut -d ' ' -f 1)
+	grep -v -e '^DOWNLOAD_x86_64=' -e '^MD5SUM_x86_64=' "${info}" >"${info}.new"
+	printf 'DOWNLOAD_x86_64="https://example.invalid/get?code=1&filename=b.zip \\\n  https://example.invalid/b-two.tar.gz"\n' \
+		>>"${info}.new"
+	printf 'MD5SUM_x86_64="%s \\\n  %s"\n' "${sum1}" "${sum2}" >>"${info}.new"
+	mv "${info}.new" "${info}"
+	ponce_commit
+}
+
+# rows - the lines of sbo-results of the last run.
+rows() {
+	cat "$(run_dirs | tail -n 1)/sbo-results"
+}
+
+# row NAME - the package line of NAME in sbo-results (not a note).
+row() {
+	rows | awk -F '\t' -v n="$1" '$1 == n && $5 != "note"'
+}
+
+# field NAME N - field N of the package line of NAME.
+field() {
+	row "$1" | cut -f "$2"
+}
+
+# results - NAME:RESULT of each package line, in order, on one line.
+results() {
+	rows | awk -F '\t' '$5 != "note" { printf "%s%s:%s", sep, $1, $5; sep = " " }'
+}
+
+# signal_text - the text of a fake call that leaves the mark of a signal in
+# the run directory.
+signal_text() {
+	# shellcheck disable=SC2016 # the text is the fake's
+	printf ': >"$(ls -d %q/run-* | tail -n 1)/signal"' "${LOGS}"
+}
+
+build_new
+sb_program d.B stdout $'Downloading B\n'
+sb_program i.B stdout $'Building B\n'
+run_with $'y\ny\n'
+dir=$(run_dirs)
+assert_equal "all built: done, completed" "done completed" "$(sb_result)"
+assert_equal "all built: exit 0" 0 "${STATUS}"
+assert_equal "all built: sbo_counts" "3,0,0,0" "$(state_get sbo_counts)"
+assert_equal "all built: sbo_skip is empty" "" "$(state_get sbo_skip)"
+assert_equal "all built: every package done, in the build order" "B:done A:done Z:done" "$(results)"
+assert_equal "all built: the line of B" \
+	"B${TAB}1.0-1${TAB}1.0-1${TAB}rebuilt as a dependency of A${TAB}done${TAB}-${TAB}sbo-B.log" "$(row B)"
+assert_equal "all built: the line of A" \
+	"A${TAB}1.0-1${TAB}2.0-1${TAB}update${TAB}done${TAB}-${TAB}sbo-A.log" "$(row A)"
+assert_equal "all built: the note of the csb dependency" \
+	"C${TAB}-${TAB}-${TAB}-${TAB}note${TAB}installed from _csb${TAB}-" \
+	"$(rows | awk -F '\t' '$1 == "C"')"
+assert_equal "all built: the note of the README" \
+	"Z${TAB}-${TAB}-${TAB}-${TAB}note${TAB}see the README of Z${TAB}-" \
+	"$(rows | awk -F '\t' '$1 == "Z" && $5 == "note"')"
+assert_equal "all built: seven fields, none empty" 0 \
+	"$(rows | awk -F '\t' 'NF != 7 || /\t\t/ || /^\t/ || /\t$/' | wc -l)"
+assert_equal "all built: the calls, every -d before the first -i, -i in the build order" \
+	"-r|-B -e stop -d B|-B -e stop -d A|-B -e stop -d Z|-B -e stop -i B|-B -e stop -i A|-B -e stop -i Z" \
+	"$(sb_calls | paste -sd '|')"
+assert_equal "all built: every call had the empty queue directory of the run" 7 \
+	"$(grep -c "${TAB}QUEUEDIR=${dir}/sbo-queue\$" "${FAKE_SBOPKG_DIR}/calls.log")"
+assert_equal "all built: the queue directory is still empty" "" "$(ls -A "${dir}/sbo-queue")"
+assert_equal "all built: the logs of the packages" "sbo-A.log sbo-B.log sbo-Z.log" \
+	"$(cd "${dir}" && ls sbo-?.log | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all built: the log of B has both calls" "Downloading B|Building B" \
+	"$(grep -e '^Downloading B' -e '^Building B' "${dir}/sbo-B.log" | paste -sd '|')"
+assert_equal "all built: no call log left" no "$([ -e "${dir}/sbo-call.log" ] && echo yes || echo no)"
+assert_equal "all built: two journal lines per package" 6 "$(grep -c "${TAB}sbo:[ABZ]${TAB}" "${dir}/journal")"
+assert_equal "all built: the journal lines of B" \
+	"sbo:B${TAB}sbopkg -B -e stop -d B${TAB}0${TAB}done|sbo:B${TAB}sbopkg -B -e stop -i B${TAB}0${TAB}done" \
+	"$(grep "${TAB}sbo:B${TAB}" "${dir}/journal" | cut -f2,3,4,6 | paste -sd '|')"
+assert_equal "all built: every sbo journal line has seven fields" 7 \
+	"$(grep "${TAB}sbo" "${dir}/journal" | awk -F '\t' '{ print NF }' | sort -u)"
+assert_equal "all built: the sbo line counts the packages changed" "done${TAB}3" \
+	"$(grep "${TAB}sbo${TAB}" "${dir}/journal" | cut -f6,7)"
+assert_contains "all built: the reason" "3 of 3" "$(state_get reason_sbo)"
+assert_contains "all built: the output has the result" "sbo: done (" "${OUT}"
+
+# A second run clears what the first left: everything is built now.
 next_run
-run_with $'y\nn\n'
-assert_equal "second run: declined, not the old result" declined "$(state_get result_sbo)"
+run_with $'y\n'
+assert_equal "second run: nothing, not the old result" nothing "$(state_get result_sbo)"
 assert_equal "second run: sbo_counts cleared" "" "$(state_get sbo_counts)"
 assert_equal "second run: sbo_skip cleared" "" "$(state_get sbo_skip)"
-assert_equal "second run: the old reason is gone" 0 "$(grep -c 'not implemented' "${STATE}")"
+assert_equal "second run: sbo-results is empty" 0 "$(rows | wc -l)"
+
+# A blocked update beside a set that is built: the step is done, the blocked
+# name has its skipped line.
+build_new
+sbo_repo_pkg "${PONCE}" misc solo 2.0 1 "" UNSUPPORTED
+ponce_commit
+sbo_pkg_add solo 1.0 1 _SBo
+run_with $'y\ny\n'
+assert_equal "a blocked update beside: done" done "$(state_get result_sbo)"
+assert_equal "a blocked update beside: sbo_counts" "3,0,0,1" "$(state_get sbo_counts)"
+assert_equal "a blocked update beside: its line" "skipped not for this architecture -" \
+	"$(row solo | cut -f5-7 | tr '\t' ' ')"
+assert_contains "a blocked update beside: the reason" "3 of 3 SBo packages built; 1 could not be built" \
+	"$(state_get reason_sbo)"
+assert_equal "a blocked update beside: no call for it" 0 "$(sb_calls | grep -c ' solo$')"
+
+# --- B does not build ---
+build_new
+sb_program i.B run ":"
+sb_program i.B status 1
+run_with $'y\ny\n'
+assert_equal "B fails: incomplete, completed with warnings" "incomplete completed-with-warnings" "$(sb_result)"
+assert_equal "B fails: exit 1" 1 "${STATUS}"
+assert_equal "B fails: B failed, A skipped, Z done" "B:failed A:skipped Z:done" "$(results)"
+assert_equal "B fails: A needs B" "needs B" "$(field A 6)"
+assert_contains "B fails: the reason of B" "not installed" "$(field B 6)"
+assert_equal "B fails: the log of B" sbo-B.log "$(field B 7)"
+assert_equal "B fails: the log of A is its download" sbo-A.log "$(field A 7)"
+assert_equal "B fails: no -i A" 0 "$(sb_calls | grep -c -- '-i A$')"
+assert_equal "B fails: A was downloaded" 1 "$(sb_calls | grep -c -- '-d A$')"
+assert_equal "B fails: sbo_counts" "1,1,0,1" "$(state_get sbo_counts)"
+assert_equal "B fails: sbo_skip is empty" "" "$(state_get sbo_skip)"
+assert_contains "B fails: the warning is in the reason of the run" "SBo" "$(state_get reason)"
+assert_equal "B fails: the results of slackpkg and the kernel stay" "done declined none" \
+	"$(state_get result_update) $(state_get result_upgrade_all) $(state_get result_kernel)"
+assert_equal "B fails: the journal says failed for -i B" "1${TAB}failed${TAB}0" \
+	"$(grep "${TAB}sbo:B${TAB}sbopkg -B -e stop -i B${TAB}" "$(run_dirs)/journal" | cut -f4,6,7)"
+
+# --- exit 0 and no entry: judged from the package database ---
+build_new
+sb_program i.Z run ":"
+run_with $'y\ny\n'
+assert_equal "exit 0, no entry: Z failed" "B:done A:done Z:failed" "$(results)"
+assert_equal "exit 0, no entry: incomplete" incomplete "$(state_get result_sbo)"
+
+# --- the same version rebuilt: the entry must be newer than the stamp ---
+build_new
+sb_program i.B run "touch -d '2026-01-01 00:00:00' '${PKGS}/B-1.0-x86_64-1_SBo'"
+run_with $'y\ny\n'
+assert_equal "B entry not rewritten: B failed, A skipped" "B:failed A:skipped Z:done" "$(results)"
+
+# --- the download fails ---
+build_new
+sb_program d.B run ":"
+run_with $'y\ny\n'
+assert_equal "download fails: B without source, A skipped, Z done" "B:source-missing A:skipped Z:done" \
+	"$(results)"
+assert_contains "download fails: the reason names the URL" "https://example.invalid/src/B-1.0.tar.gz" \
+	"$(field B 6)"
+assert_contains "download fails: the reason names SRCDIR" "${SRC}" "$(field B 6)"
+assert_equal "download fails: A needs B" "needs B" "$(field A 6)"
+assert_equal "download fails: A has no log" - "$(field A 7)"
+assert_equal "download fails: no -d A, no -i A or B" 0 \
+	"$(sb_calls | grep -c -e '-d A$' -e '-i A$' -e '-i B$')"
+assert_equal "download fails: sbo_counts" "1,0,1,1" "$(state_get sbo_counts)"
+assert_equal "download fails: incomplete" incomplete "$(state_get result_sbo)"
+assert_equal "download fails: the journal says source-missing for -d B" source-missing \
+	"$(grep "${TAB}sbo:B${TAB}" "$(run_dirs)/journal" | cut -f6)"
+
+# The exit code of -d does not count: a file with other content.
+build_new
+sb_program d.B run "mkdir -p '${SRC}' && echo other >'${SRC}/B-1.0.tar.gz'"
+run_with $'y\ny\n'
+assert_equal "wrong checksum: B without source" "B:source-missing A:skipped Z:done" "$(results)"
+assert_contains "wrong checksum: the reason says so" "MD5" "$(field B 6)"
+
+# The download of this architecture, two sources, and a URL with a query:
+# the file is the last part of the URL as it is.
+build_new
+uname_x86_64
+b_x86_64
+sb_program d.B run "mkdir -p '${SRC}' && echo one >'${SRC}/get?code=1&filename=b.zip' && echo two >'${SRC}/b-two.tar.gz'"
+run_with $'y\ny\n'
+assert_equal "x86_64 sources with a query: B done" "B:done A:done Z:done" "$(results)"
+
+build_new
+uname_x86_64
+b_x86_64
+sb_program d.B run "mkdir -p '${SRC}' && echo one >'${SRC}/get?code=1&filename=b.zip' && echo one >'${SRC}/b-two.tar.gz'"
+run_with $'y\ny\n'
+assert_equal "x86_64 sources, the second sum wrong: B without source" "B:source-missing A:skipped Z:done" \
+	"$(results)"
+assert_contains "x86_64 sources, the second sum wrong: the reason names the second URL" \
+	"https://example.invalid/b-two.tar.gz" "$(field B 6)"
+assert_equal "x86_64 sources, the second sum wrong: not the first" 0 \
+	"$(field B 6 | grep -c 'filename=b.zip')"
+export SLACK_UPDATE_UNAME="${tests_dir}/fake-uname.sh"
+
+# --- the kernel changed in this run ---
+build_new
+sbo_pkg_add B 1.0 1 _SBo lib/modules/7.3.6/x.ko
+touch -d '2026-01-01 00:00:00' "${PKGS}"/*
+program upgrade-all run "$(kernel_script 7.4.0 1)"
+run_with $'y\ny\n'
+assert_equal "kernel changed: the kernel check passed with a restart" "ok 1" \
+	"$(state_get result_kernel) $(state_get restart_needed)"
+assert_equal "kernel changed: B skipped, A skipped, Z done" "B:skipped A:skipped Z:done" "$(results)"
+assert_equal "kernel changed: B is restart first" "restart first" "$(field B 6)"
+assert_equal "kernel changed: A needs B" "needs B" "$(field A 6)"
+assert_equal "kernel changed: no call for B or A" 0 "$(sb_calls | grep -c -e ' B$' -e ' A$')"
+assert_equal "kernel changed: incomplete" incomplete "$(state_get result_sbo)"
+
+# Without a new kernel the module rule does not apply.
+build_new
+sbo_pkg_add B 1.0 1 _SBo lib/modules/7.3.6/x.ko
+touch -d '2026-01-01 00:00:00' "${PKGS}"/*
+run_with $'y\ny\n'
+assert_equal "modules, no new kernel: every package done" "B:done A:done Z:done" "$(results)"
+
+# --- nothing built ---
+build_new
+sb_program i.B run ":"
+sb_program i.Z run ":"
+sb_program i.Z status 2
+run_with $'y\ny\n'
+assert_equal "nothing built: failed, completed with warnings" "failed completed-with-warnings" "$(sb_result)"
+assert_equal "nothing built: the results" "B:failed A:skipped Z:failed" "$(results)"
+assert_equal "nothing built: sbo_counts" "0,2,0,1" "$(state_get sbo_counts)"
+assert_equal "nothing built: sbo_skip is empty" "" "$(state_get sbo_skip)"
+assert_equal "nothing built: the results of slackpkg and the kernel stay" "declined none" \
+	"$(state_get result_upgrade_all) $(state_get result_kernel)"
+
+# --- another sbopkg is running ---
+build_new
+mkdir -p "${R}/var/run"
+echo 1 >"${R}/var/run/sbopkg.pid"
+sb_program d.A run ":"
+sb_program d.A stdout $'ERROR\nAnother instance of sbopkg appears to be running with process id 1.\n'
+sb_program d.A status 1
+run_with $'y\ny\n'
+assert_equal "lock: failed, completed with warnings" "failed completed-with-warnings" "$(sb_result)"
+assert_contains "lock: the reason" "Another instance of sbopkg appears to be running" "$(state_get reason_sbo)"
+assert_equal "lock: no later call" "-r|-B -e stop -d B|-B -e stop -d A" "$(sb_calls | paste -sd '|')"
+assert_equal "lock: A failed, the others skipped" "B:skipped A:failed Z:skipped" "$(results)"
+assert_equal "lock: the lockfile stays" 1 "$(cat "${R}/var/run/sbopkg.pid")"
+assert_equal "lock: sbo_counts" "0,1,0,2" "$(state_get sbo_counts)"
+
+# --- a signal during sbopkg -i Z ---
+build_new
+export SLACK_UPDATE_FLATPAK="${tests_dir}/fake-flatpak.sh"
+export FAKE_FLATPAK_DIR="${FIXTURE}/fp"
+mkdir -p "${FAKE_FLATPAK_DIR}"
+sb_program i.Z run "$(signal_text)"
+run_with $'y\ny\n'
+assert_equal "signal in -i Z: cancelled, completed with warnings" "cancelled completed-with-warnings" \
+	"$(sb_result)"
+assert_equal "signal in -i Z: exit 1" 1 "${STATUS}"
+assert_equal "signal in -i Z: Z skipped, the others done" "B:done A:done Z:skipped" "$(results)"
+assert_contains "signal in -i Z: Z was stopped by a signal" "signal" "$(field Z 6)"
+assert_contains "signal in -i Z: the reason says where" "sbopkg -i Z" "$(state_get reason_sbo)"
+assert_equal "signal in -i Z: sbo_counts" "2,0,0,1" "$(state_get sbo_counts)"
+assert_equal "signal in -i Z: flatpak-system skipped" skipped "$(state_get result_flatpak_system)"
+assert_contains "signal in -i Z: flatpak-system names the SBo step" "SBo" \
+	"$(state_get reason_flatpak_system)"
+assert_equal "signal in -i Z: flatpak was not called" no \
+	"$([ -s "${FAKE_FLATPAK_DIR}/calls.log" ] && echo yes || echo no)"
+assert_equal "signal in -i Z: the journal says cancelled for -i Z" cancelled \
+	"$(grep "${TAB}sbo:Z${TAB}sbopkg -B -e stop -i Z${TAB}" "$(run_dirs)/journal" | cut -f6)"
+unset SLACK_UPDATE_FLATPAK FAKE_FLATPAK_DIR
+
+# A signal during -d: nothing is built.
+build_new
+sb_program d.A run "$(signal_text)"
+run_with $'y\ny\n'
+assert_equal "signal in -d A: cancelled" cancelled "$(state_get result_sbo)"
+assert_equal "signal in -d A: no -i call" 0 "$(sb_calls | grep -c -- '-i ')"
+assert_equal "signal in -d A: every package skipped" "B:skipped A:skipped Z:skipped" "$(results)"
+
+# --- SRCDIR must be absolute ---
+sbo_new
+ponce_commit
+sbo_conf SRCDIR var/cache/sbopkg
+run_with $'y\n'
+assert_equal "relative SRCDIR: skipped" "skipped completed" "$(sb_result)"
+assert_equal "relative SRCDIR: sbo_skip is config" config "$(state_get sbo_skip)"
+assert_contains "relative SRCDIR: the reason" "SRCDIR" "$(state_get reason_sbo)"
 
 # --- every update blocked ---
 sbo_new
@@ -474,6 +778,10 @@ assert_contains "every update blocked: the reason" "no SBo update can be built" 
 assert_contains "every update blocked: the line is shown" "not built: fastfetch: not for this architecture" "${OUT}"
 assert_equal "every update blocked: no question" "" "$(printf '%s\n' "${OUT}" | grep -F "${QUESTION}")"
 assert_equal "every update blocked: no warning" 0 "$(grep -c 'SBo' <<<"$(state_get reason)")"
+assert_equal "every update blocked: the skipped line" \
+	"fastfetch${TAB}2.60-1${TAB}2.66.1-1${TAB}update${TAB}skipped${TAB}not for this architecture${TAB}-" \
+	"$(row fastfetch)"
+assert_equal "every update blocked: sbo_counts" "0,0,0,1" "$(state_get sbo_counts)"
 
 # --- a dependency loop ---
 sbo_new
