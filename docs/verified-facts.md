@@ -293,6 +293,21 @@ measurements of `docs/design/milestone-6-sbo.md`.
 | 136 | sbopkg installs with `upgradepkg --reinstall --install-new`, so a rebuild of the same version replaces the package. | source |
 | 137 | sbopkg's `-e` takes `ask` (default), `continue` or `stop` for a build error. | source |
 
+## sbopkg as root on the test machine
+
+Checked on 2026-11-25 as root, after a VirtualBox snapshot, in a system
+terminal (sbopkg 0.38.3, repository `SBo-git current`). These are the
+measurements before the code of `docs/design/milestone-6-sbo.md`; the machine
+was cleaned by hand afterwards instead of restoring the snapshot.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 138 | `sudo sbopkg -r` exited 0. It ran `git pull` of `https://github.com/Ponce/slackbuilds` branch `current` ("already up to date"), then `git clean`, which deleted six source archives a build by hand had left inside the tree (`development/gedit/gedit-46.1.tar.xz` and five more), then `git reset --hard`: "HEAD is now at 3796341c 20261121.1 global branch merge.", the head `git ls-remote` printed for `refs/heads/current`. As a normal user, `git -C /var/lib/sbopkg/SBo-git rev-parse HEAD` fails with git's "dubious ownership" error, because root owns the copy. | run |
+| 139 | `sbopkg -B -e stop -d fastfetch` under `script`, with the source in `/var/cache/sbopkg`: "Found fastfetch-2.66.1.tar.gz in /var/cache/sbopkg.", exit 0. With the source moved away and no network (`unshare -n`): wget fails, sbopkg prints "Download failed.", answers its own two questions itself ("Download the source from the SBo Source Archive? [Y/n]: No (as specified with '-e')" and "(Y)es to continue, (N)o to abort, (R)etry the build?: No (as specified with '-e')"), its summary says "Download failed." and "Error occurred with build.", and it **exits 0**. With a file of the source's name and wrong content: "Found ... Done downloading source", exit 0: `-d` does not check the MD5 sum. | run |
+| 140 | `env QUEUEDIR=/tmp/q sbopkg -B -e stop -i fastfetch` under `script`, with `/tmp/q` empty and `/var/lib/sbopkg/queues/fastfetch.sqf` present: no queue question; sbopkg checked the MD5 sum ("MD5SUM check for fastfetch-2.66.1.tar.gz ... OK"), built, and upgraded the package with the same version, exit 0. makepkg's permission question was answered by the SlackBuild ("n"), with no wait. The package database entry `/var/lib/pkgtools/packages/fastfetch-2.66.1-x86_64-1_SBo` was rewritten at the time of the install (01:19:33). Without `QUEUEDIR` in the environment, `sbopkg -B -e stop -d fastfetch` with that queue file present asks "Use (Q)ueuefile, (P)ackage, or (A)bort?" and waits. | run |
+| 141 | A second `sbopkg -B -e stop -d fastfetch` while another sbopkg runs prints "ERROR / Another instance of sbopkg appears to be running with process id N." and names the lockfile `/var/run/sbopkg.pid`, and exits 1 at once. | run |
+| 142 | `sbopkg -B -e stop -d pCloudDrive` downloaded `https://api.pcloud.com/getpubzip?code=...&filename=pcloud-2.3.0.zip` and stored it in `/var/cache/sbopkg` under the URL's last path part **with its query**, `getpubzip?code=XZrYdRJZLS6RF4kf6Jy6GFr4jqkc4S34Rlgy&filename=pcloud-2.3.0.zip` (144447526 bytes). Its `md5sum` equals `MD5SUM_x86_64` of `pCloudDrive.info` (`4cdb7695a68bfdfe22084607f593da62`). | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -324,13 +339,4 @@ outside source. Each names the milestone of the roadmap that will check it.
   (The slackpkg+ row of the support matrix)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)
-- What `sbopkg -r` prints and returns for the git repository, and that the head
-  then equals `git ls-remote`. (The root measurements of Milestone 6, as root
-  after a snapshot)
-- What `sbopkg -B -e stop -d NAME` and `-i NAME` return when attached to the
-  terminal under `script`, and what a failed download and a checksum mismatch
-  do (whether any question appears). (The same measurements)
-- Whether `sbopkg -i` reads `QUEUEDIR` from the environment over the
-  configuration file, as `${QUEUEDIR:-...}` suggests. (The same measurements)
-- What sbopkg does when another sbopkg is running (`/var/run/sbopkg.pid`).
   (The same measurements)

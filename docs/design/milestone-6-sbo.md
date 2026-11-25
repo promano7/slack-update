@@ -465,16 +465,24 @@ writes package database entries:
 
 ## Measured before the code
 
-On the test machine, as root, after a snapshot, with one package:
+Measured as root on 2026-11-25 (facts 138 to 142 of `docs/verified-facts.md`):
 
-1. `sbopkg -r` output and exit for the git repository, and that the head then
-   equals `git ls-remote`.
-2. `sbopkg -B -e stop -d NAME` and `-i NAME` attached to the terminal under
-   `script`: exit codes, and what happens with a failed download and a
-   checksum mismatch (whether any question appears).
-3. Whether `sbopkg -i` reads `QUEUEDIR` from the environment over the
-   configuration file, as `${QUEUEDIR:-...}` suggests.
-4. What sbopkg does when another sbopkg is running (`/var/run/sbopkg.pid`).
+1. `sbopkg -r` exits 0 and leaves the local head at the remote head; it also
+   deletes files left inside the tree (`git clean`). The step's sync check
+   stands as designed.
+2. Under `-B -e stop`, sbopkg answers its own error questions, but `-d` exits 0
+   when the download failed and does not check the MD5 sum; `-i` checks it.
+   So a source is judged present only by the file in `SRCDIR` and its MD5 sum,
+   whatever the exit code.
+3. `QUEUEDIR` from the environment wins over `sbopkg.conf`; without it the
+   queue question appears even under `-B`. A rebuild at the same version
+   rewrites the package database entry, so the stamp judgement works.
+4. A second sbopkg exits 1 with "Another instance of sbopkg appears to be
+   running" (`/var/run/sbopkg.pid`). A call that prints it ends the step as
+   `failed` with that reason and no later package is tried; the tool never
+   removes the lockfile.
+5. The source is stored under the URL's last path part as it is, query
+   included (`getpubzip?code=...&filename=pcloud-2.3.0.zip`).
 
 ## Exit criteria
 
