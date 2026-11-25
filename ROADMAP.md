@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-24):** Milestones 0 to 5 are closed. Milestone 1 closed
+**Status (2026-11-25):** Milestones 0 to 5 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -33,8 +33,10 @@ and 19, with no root-owned file left in the home (facts 115 and 118 to 121).
 Run 18 brought a change to the tray, which now shows the whole run as in
 progress (facts 120 and 121). The blue icon of a running update has been seen
 on every desktop but KDE Plasma under X11.
-Milestone 6 (SBo) has D21 and D22 settled and its design in
-`docs/design/milestone-6-sbo.md`; its code is not started. Milestones 7 and 8
+Milestone 6 (SBo; D21 and D22 settled, design in
+`docs/design/milestone-6-sbo.md`): its code is done (2026-11-25), tested in
+`make check` with a fake sbopkg, and its exit criteria are open: five real runs
+with SBo upgrades, one of them with a failed build. Milestones 7 and 8
 are not started; a few measurements for them were made early and are already
 ticked.
 
@@ -483,13 +485,15 @@ Goal: upgrade installed SlackBuilds.org packages through sbopkg, and include SBo
 in the update check.
 
 - [x] Settle D21 and D22 (2026-11-24; design in `docs/design/milestone-6-sbo.md`)
-- [ ] Check that the sbopkg repository branch matches the system
-- [ ] Obtain the list of installed packages with the `_SBo` tag that have a
+- [x] Check that the sbopkg repository branch matches the system (2026-11-25)
+- [x] Obtain the list of installed packages with the `_SBo` tag that have a
       newer version available. Packages with any other tag are left alone.
-- [ ] Upgrade one package per sbopkg invocation, so a failure maps to a package
-- [ ] Report packages whose source archives need a manual download instead of
-      failing
-- [ ] Record each build result in the run journal and the summary
+      (2026-11-25)
+- [x] Upgrade one package per sbopkg invocation, so a failure maps to a package
+      (2026-11-25)
+- [x] Report packages whose source archives need a manual download instead of
+      failing (2026-11-25)
+- [x] Record each build result in the run journal and the summary (2026-11-25)
 
 Exit criteria: five runs with real SBo upgrades, including one failed build that
 was reported with the package name and left the rest of the run intact.

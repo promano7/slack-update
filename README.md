@@ -22,8 +22,11 @@ tmux, su and sudo, has done eleven real runs on the author's machine (facts 79
 to 88 and 98 in [docs/verified-facts.md](docs/verified-facts.md)). Flatpak
 updates are in the check and in the cycle, and are tested in `make check` with
 a fake Flatpak; no real run with Flatpak has been made yet, so they are not
-counted as tested on a configuration. SlackBuilds.org and Cinnamon SlackBuilds
-updates are not covered yet. The tray
+counted as tested on a configuration. SlackBuilds.org (SBo) updates are in
+the check and in the cycle, through sbopkg, and are tested in `make check` with
+a fake sbopkg; no real run with SBo has been made yet, so they are not counted
+as tested on a configuration either. Cinnamon SlackBuilds updates are not
+covered yet. The tray
 icon (`slack-update-tray`, see "Tray icon") is tested in `make check` and ran
 on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not part
 of `make install` yet.
@@ -91,6 +94,12 @@ Flatpak with `flatpak remote-ls --updates`, never from its cache, with a limit
 of 120 seconds for each installation. Without Flatpak, slack-update prints
 nothing about it.
 
+When sbopkg is installed (`/usr/sbin/sbopkg`) and at least one installed
+package has the tag `_SBo`, the check counts the SBo packages that have a newer
+version in the repository sbopkg is set to use. See "SlackBuilds.org" below.
+Without sbopkg, or with no `_SBo` package, slack-update prints nothing about
+SBo.
+
 `check` and `watch` never run as root: they refuse and exit with 2. Run them as
 a normal user. They run `slackpkg` as `/usr/sbin/slackpkg`, so `/usr/sbin`
 need not be in your `PATH`.
@@ -100,9 +109,9 @@ need not be in your `PATH`.
 | State | Meaning |
 | --- | --- |
 | `unknown` | No valid result is stored: no check has run yet, or the file is missing, damaged or of a newer format. A check never ends in this state. |
-| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled, and Flatpak has no pending update (or is not installed). |
-| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet, or Flatpak has a pending update. |
-| `check-failed` | The check did not get a recognised answer from `slackpkg`, or from Flatpak when slackpkg has nothing. The reason is stored with it. |
+| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled, and Flatpak and SBo have no pending update (or are not installed, or SBo is not checked, see below). |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet, or Flatpak or SBo has a pending update. |
+| `check-failed` | The check did not get a recognised answer from `slackpkg`, or from Flatpak or SBo when slackpkg has nothing. The reason is stored with it. |
 
 "No new updates" does **not** mean that every package is up to date. It means
 that the ChangeLog has not changed since the last `slackpkg update`. If you ran
@@ -112,21 +121,24 @@ always `check-failed`, never "no new updates".
 
 There is one state for the whole machine, and it is decided in this order:
 
-| slackpkg | Flatpak | State |
+| slackpkg | Flatpak or SBo | State |
 | --- | --- | --- |
 | failed | any | `check-failed`, with slackpkg's reason |
-| updates | any | `updates-available`; when Flatpak failed, `status` says that the Flatpak query failed |
-| nothing | updates | `updates-available` |
-| nothing | none, or not installed | `no-new-updates` |
-| nothing | failed | `check-failed`, with the reason `flatpak-failed` or `flatpak-timeout` |
+| updates | any | `updates-available`; when Flatpak or SBo failed, `status` says that its query failed |
+| nothing | any has updates | `updates-available` |
+| nothing | none, not installed, or SBo not checked | `no-new-updates` |
+| nothing | one failed, none has updates | `check-failed`, with the reason `flatpak-failed`, `flatpak-timeout`, `sbo-failed` or `sbo-timeout` (Flatpak's first when both failed) |
 
 A failure of slackpkg always wins: the run could not get past it, so offering
-an update that fails every time would be wrong. A failed Flatpak query is never
-shown as green. `status` also prints a line such as `Flatpak: 3 updates
-pending`, and the notification says "Slackware updates available", "Flatpak
-updates available" or "Slackware and Flatpak updates available", according to
-where the updates are. A Flatpak update that appears while updates are already
-available sends no second notification.
+an update that fails every time would be wrong. A failed Flatpak or SBo query is
+never shown as green. When an update hides a failed query, the status file
+names it in `partial`, with both reasons separated by a comma when both
+failed. `status` also prints lines such as `Flatpak: 3 updates pending` and
+`SBo: 2 updates pending (SBo-git current)`, and the notification says, for
+example, "Slackware updates available", "SBo updates available" or "Slackware,
+SBo and Flatpak updates available", according to where the updates are. A
+Flatpak or SBo update that appears while updates are already available sends
+no second notification.
 
 The reasons of a failed check are: `slackpkg-running` (another slackpkg is
 running), `stale-lock` (a slackpkg lock file names a process that is not
@@ -134,10 +146,78 @@ running; the tool reports it and leaves the file), `config-outdated`,
 `no-mirror`, `several-mirrors`, `mirror-unreachable`, `timeout` (no answer
 after 120 seconds), `no-slackpkg`, `unrecognised` (the first line of the
 output is kept with it), `flatpak-failed` (Flatpak exited with an error, or
-printed a line that is not a ref) and `flatpak-timeout` (no answer after 120
-seconds). The last two are the reason of a failed check only when slackpkg had
-nothing; otherwise they are only noted as the Flatpak part of an available
-update.
+printed a line that is not a ref), `flatpak-timeout` (no answer after 120
+seconds), `sbo-failed` (a git or rsync command failed, printed something that
+is not recognised, or is missing) and `sbo-timeout` (a command was stopped by
+its limit, or by the 300-second limit of the whole SBo query). The last four
+are the reason of a failed check only when slackpkg had nothing; otherwise they
+are only noted as the Flatpak or SBo part of an available update.
+
+### SlackBuilds.org
+
+The check asks which installed `_SBo` packages have a newer version in the
+repository that sbopkg is set to use, without root and without running
+sbopkg (every option of sbopkg needs root).
+
+**Which repository.** sbopkg's own setting is read from
+`/etc/sbopkg/sbopkg.conf` (`REPO_NAME` and `REPO_BRANCH`; the file is read, not
+run, and a value in a form that is not understood counts as not readable) and
+from `/etc/sbopkg/repos.d/`. It must match the installed release:
+
+| Installed release | The setting of sbopkg must be | Read with |
+| --- | --- | --- |
+| Slackware -current | `SBo-git current` (Ponce's repository) | `git` |
+| Slackware 15.0, 16.0, ... | `SBo <release>` (the official repository) | `rsync` |
+
+The match matters because the official SBo repository is for the stable
+release, and -current packages are built from Ponce's, which he updates after
+the official weekly update. A package compared with the wrong repository would
+be offered an update that does not build, or that downgrades it. When the
+setting does not match (another repository such as `SBo master`, no line for
+it, another tool, a tag that is not `_SBo`, or an unreadable value), SBo is
+`unsupported`: it does not count, the state is not changed, and `status` says
+why (`SBo: not checked; ...`). A run skips SBo for the same reason. The check
+cannot read root's own `/root/.sbopkg.conf`; the run does, and skips SBo if it
+changes the pair.
+
+**The notification for a wrong repository.** So that you do not forget, the
+check sends a notification of its own, "SBo updates not checked", whose body
+names the repository sbopkg uses and the release, and tells you to set
+`REPO_NAME` and `REPO_BRANCH` in `/etc/sbopkg/sbopkg.conf`. It is sent when SBo
+first becomes unsupported, and then each time the repository that matches the
+release has new changes (the head of Ponce's `current`, or the `ChangeLog.txt`
+of the official one), which is about once a week. When sbopkg has no line for
+the matching repository at all (for example `SBo 16.0` before sbopkg ships it),
+there is nothing to compare, and the notification repeats every 7 days. A
+marker that could not be read sends nothing and changes nothing. A
+notification that could not be sent is tried again at the next check. It does
+not change the state notification.
+
+**What counts as an update.** Only installed packages whose build field ends
+exactly in `_SBo`, minus the names in `/etc/sbopkg/blacklist`. A package is an
+update only when the repository has a newer version (compared with `sort -V`)
+or, at the same version, a newer build. Never a downgrade, so these are listed
+by `status` and never counted: a package installed newer than the repository
+(`Installed newer than the repository`), a package that is not in the
+repository (`Not in the repository`), and a package whose version cannot be
+compared, for example one the SlackBuild writes differently in the package
+name than in its `.info` file (`Not compared`). Packages with another tag
+(`_csb`, `_wsr`, or none) are not looked at.
+
+**Where the data comes from.** A small copy in your own cache,
+`~/.cache/slack-update/sbo/` (or under `$XDG_CACHE_HOME`; it must be an
+absolute path, mode 700), one directory for each repository. For the git
+repository the check runs `git ls-remote` for the head and, when it changed, a
+depth-1 partial clone (the server may send the whole tree once). For the rsync
+repository it reads the size and time of `ChangeLog.txt` and, when they changed,
+fetches `SLACKBUILDS.TXT.gz` and the `.SlackBuild` of each installed package.
+When nothing changed it reuses its last answer and runs only the first command.
+Every network command runs with `LC_ALL=C` and a limit of 120 seconds, and the
+whole SBo query has a limit of 300 seconds; the check never writes outside your
+home. A cache that cannot be written, or a network that does not answer, gives
+`failed`, never the cached answer. A damaged cache is removed and fetched
+again. The rsync repository's GPG signatures are not checked here: the check only
+decides whether to notify, and what is built comes from sbopkg's own copy.
 
 ### Exit status
 
@@ -209,16 +289,19 @@ directory as the files of `broken`.
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
-until the next check.
+until the next check. The SBo cache is in `~/.cache/slack-update/sbo/`, not here;
+it can be deleted too.
 
 ## Upgrade
 
 `slack-update upgrade` runs the stock Slackware update cycle for you, in order,
 with checks before it and a summary after it: `slackpkg update`,
 `install-new`, `upgrade-all`, `clean-system`, then a check of the kernel and
-of the boot loader, then the Flatpak installations when Flatpak is installed.
-slackpkg and Flatpak keep their own dialogs: every package change is still
-confirmed by you, in their own prompts.
+of the boot loader, then the installed SlackBuilds.org packages when sbopkg is
+installed, then the Flatpak installations when Flatpak is installed.
+slackpkg, sbopkg and Flatpak keep their own dialogs: every package change is
+still confirmed by you, in their own prompts and in one question of the tool's
+own for SBo.
 
 ```sh
 slack-update upgrade [--sudo] [--no-clean-system]
@@ -273,7 +356,9 @@ The steps of the root phase, in order:
 4. `clean-system`: `slackpkg clean-system`, only when the guard allows it (see
    "The `clean-system` guard"). `--no-clean-system` skips it.
 5. The kernel and boot loader check, also when an earlier step failed.
-6. `flatpak-system`: `flatpak update --system`, the last step of the root
+6. `sbo`: the SBo packages that have an update, through sbopkg. See
+   "SlackBuilds.org (sbopkg)" below.
+7. `flatpak-system`: `flatpak update --system`, the last step of the root
    phase. See "Flatpak" below.
 
 After the root phase, as you, comes `flatpak-user`: `flatpak update --user`.
@@ -297,6 +382,9 @@ keep a terminal while its output is recorded.
 | `slackpkg upgrade-all` | Step `upgrade-all`; a second time after exit 50. |
 | `slackpkg -dialog=off -batch=on -default_answer=n clean-system` | The guard of `clean-system`. It only lists the candidates and removes nothing. |
 | `slackpkg clean-system` | Step `clean-system`, only when the guard says every candidate is former stock. This is the one you answer. |
+| `sbopkg -r` | Step `sbo`: syncs root's local copy of the SBo repository. |
+| `sbopkg -B -e stop -d NAME` | Step `sbo`, once for each package in the build set: downloads its sources. |
+| `sbopkg -B -e stop -i NAME` | Step `sbo`, once for each package in the build set: builds and installs it. |
 | `flatpak update --system` | Step `flatpak-system`, only when Flatpak has pending updates for the system installation. Flatpak asks its own question (see "Flatpak"). |
 | `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). |
 
@@ -333,6 +421,8 @@ missing.
 | `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
 | Whether to take the Slackware key from the mirror (when slackpkg cannot reach www.slackware.com) | slackpkg | In `update`, only when root's keyring lacks the key | slackpkg does not import the key; see slackpkg's own message. |
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
+| `Build and install these packages? [y/n]` | root phase | In `sbo`, after the table of the packages, when at least one can be built | With `n`, the step is "declined" and the SBo updates stay pending. There is no default: anything but `y` or `n` asks again. |
+| sbopkg's own questions | sbopkg | In `sbo`, rarely: see "SlackBuilds.org (sbopkg)" | See sbopkg's message. |
 | `Proceed with these changes to the system installation? [Y/n]` (and `... to the user installation? [Y/n]`) | Flatpak | In `flatpak-system` and `flatpak-user`, when updates are pending | No (or end of input) leaves the updates pending; the step is "declined". **Enter means yes.** |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
 | `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
@@ -389,6 +479,113 @@ Only the default system installation and your own installation are updated.
 The installations of other users, and extra system installations declared in
 `/etc/flatpak/installations.d/`, are not; each user updates their own with a
 run of their own.
+
+### SlackBuilds.org (sbopkg)
+
+SBo packages are upgraded after the slackpkg steps and the kernel check, so
+that each is built against the libraries the run has just installed, and before
+Flatpak, so that the SBo packages Flatpak needs (`flatpak`, `ostree`,
+`bubblewrap`) are current when it runs. Without `/usr/sbin/sbopkg`, or with no
+installed `_SBo` package, slack-update prints nothing about SBo: no step, no
+question and no line in the summary.
+
+The step is skipped (and says why) after a failed or cancelled slackpkg step,
+when the kernel check failed or was declined, on a separate root, and when the
+configuration of sbopkg does not fit: the root phase reads sbopkg's setting as
+root sees it (`/etc/sbopkg/sbopkg.conf`, then `/root/.sbopkg.conf`) and applies
+the same table of repository and release as the check ("SlackBuilds.org" under
+"Update check"). A fixed `QUEUEDIR=` in either file also skips the step,
+because the run must give sbopkg an empty queue directory of its own.
+
+What the step does:
+
+1. **Sync.** `sbopkg -r`, with the terminal. The step goes on only when root's
+   local copy then equals the head of the remote repository (git) or its
+   `ChangeLog.txt` (rsync), read as the check reads it; otherwise it fails and
+   builds nothing. Another sbopkg running (its lock file is
+   `/var/run/sbopkg.pid`) fails the step and no later package is tried; the tool
+   never removes that file. sbopkg's sync deletes files left inside its own
+   tree (`git clean`), so keep nothing there.
+2. **The build set.** The packages that have an update, and the SBo packages
+   they need (the `REQUIRES` of the `.info` files, read recursively, in
+   dependency order, each once). The table below says what happens with each
+   dependency. When no update remains, the step is `nothing` and asks nothing.
+3. **Table and question.** A table lists each package to build, with its
+   installed and new version-build and why it is built (an update, rebuilt as a
+   dependency of another, or new and needed by another), then "Notes" lines for
+   what is not built or not touched. Then one question, `Build and install these
+   packages? [y/n]`, with no default: anything but `y` or `n` asks again. Input
+   typed before it is discarded.
+4. **Download.** `sbopkg -B -e stop -d NAME` for each package, one at a time. A
+   source that is not in `SRCDIR` (`/var/cache/sbopkg`) with the right MD5 sum
+   afterwards makes the package `source-missing`, whatever sbopkg's exit code
+   was; the summary then gives its URL and the directory, so that you put the
+   file there by hand. Packages that need it are skipped.
+5. **Build and install.** `sbopkg -B -e stop -i NAME` for each package, in
+   order, one invocation each, with `QUEUEDIR` set to an empty directory of the
+   run, so that sbopkg's queue question can never appear and none of your queue
+   files is used. `-B` is safe because you confirmed at step 3. Your sbopkg
+   build options (`options.sbopkg`) apply as they always do.
+6. **Judge.** A package is `done` only when `/var/log/packages` holds
+   `NAME-NEWVERSION-ARCH-NEWBUILD_SBo` and that entry was written by this
+   invocation; the exit code of sbopkg is not used. Any other outcome is
+   `failed` (its log is `sbo-NAME.log` in the run directory), and every package
+   that needs a failed one, directly or not, is `skipped` with its name; the
+   others go on.
+
+| Dependency of an update | What happens |
+| --- | --- |
+| Installed with `_SBo`, repository version not older | Rebuilt before the package that needs it, even at the same version. |
+| Installed with `_SBo`, repository version older | Not rebuilt (it would be a downgrade); listed as held. |
+| Not installed, in the repository | Installed new before the package that needs it. |
+| Installed from another source (stock, `_csb`, any other tag, or no tag) | Never touched; listed as skipped with its source in the notes under the table, so that you know the update is built against that build. What it needs itself is not looked at. |
+| In `/etc/sbopkg/blacklist` and installed | Never touched; listed as blacklisted. |
+| In the blacklist and not installed | The package that needs it is not built. |
+| Not installed and not in the repository | The package that needs it is not built; the missing name is listed. |
+| `%README%` | Listed as "see the README of NAME". |
+
+What only a package that is not built needed is not built either. A dependency
+loop fails the step before anything is built and names the packages in it. A
+package whose download is `UNSUPPORTED` or `UNTESTED` for this architecture is
+listed as not for this architecture and not built, and the packages that need it
+are skipped.
+
+**Kernel modules.** When the run changed the kernel, a package of the set with
+files under `lib/modules/` is not built: it would be built for the running
+kernel. The notes say "restart first", and the packages that need it are not
+built either. After the restart the next run builds it. When every update is
+blocked in this way (or for any of the reasons above), the step shows the table
+of the notes, asks nothing, and is `skipped`; it comes back at each run until
+the repository changes or the cause is gone.
+
+**sbopkg keeps the terminal.** In the download and build steps sbopkg runs under
+`script`, attached to your terminal, as slackpkg does, and its output is
+recorded in `sbo-NAME.log`. sbopkg 0.38.3 still asks a question in three cases
+even with `-B -e stop` (a download marked `UNSUPPORTED` or `UNTESTED`, a built
+package not owned by root, and a missing directory when `MKDIR_PROMPT` is on),
+and each question waits forever without an answer. They are shown, and the run
+waits for you. A package whose download is marked `UNSUPPORTED` or `UNTESTED`
+never reaches the first one, as above.
+
+The results of a package are `done`, `failed`, `source-missing` and `skipped`.
+The results of the step:
+
+| Result | When | Effect on the run |
+| --- | --- | --- |
+| `done` | Every package of the set is `done`. | None. |
+| `nothing` | No SBo package has an update. | None. |
+| `declined` | You answered no. | None; the updates stay pending. |
+| `incomplete` | Some packages are `done`, others are not. | Completed with warnings. |
+| `failed` | No package is `done` because of a failure, or the sync or the set failed. | Completed with warnings. |
+| `skipped` | A skip condition above, or every update blocked. | None. |
+| `cancelled` | A signal (`Ctrl+C`) during the step. | Completed with warnings; `flatpak-system` and `flatpak-user` are skipped. |
+
+A failed SBo step does not turn the run into a failed one and does not hide the
+result of the kernel check, like a failed Flatpak step: the slackpkg steps are
+over. After the run, the update check counts SBo again.
+
+The step has a line in the journal, and one `sbo:NAME` line for each package;
+`sbo-results` in the run directory holds the result of each package and note.
 
 ### Pre-flight checks
 
@@ -548,11 +745,11 @@ that runs as root. This is the same as typing `su` in your own terminal.
 | 64 | Wrong command line | Wrong command line |
 
 A run is **completed with warnings** when `clean-system` was skipped by its
-guard, a Flatpak step failed or was cancelled, `.new` files are left in `/etc`, a restart is needed for a new kernel,
+guard, the SBo step ended `incomplete`, `failed` or `cancelled`, a Flatpak step failed or was cancelled, `.new` files are left in `/etc`, a restart is needed for a new kernel,
 blacklist lines were lost, the journal could not be written, or the breakage
 check after the upgrade found a new problem or did not finish. It **failed**
 when a step failed or the kernel check failed. It was **cancelled** when you
-cancelled at a slackpkg step, pressed `Ctrl+C` before the Flatpak steps, or
+cancelled at a slackpkg step, pressed `Ctrl+C` before the SBo and Flatpak steps, or
 declined to continue after the ChangeLog.
 
 ### The summary
@@ -570,16 +767,22 @@ The run completed with warnings: a restart is needed for the new kernel.
   kernel        ok (the new kernel is in grub.cfg, with its modules and initrd)
 ```
 
-With Flatpak installed, two more lines follow, `flatpak-system` and
-`flatpak-user`, and the names are aligned one column further.
+With sbopkg and at least one `_SBo` package installed, a line `sbo` follows
+`kernel`, and under it one line for each package, such as `foo 1.2-1 ->
+1.3-1  done`, with its result and the reason when it did not build; then a
+line for each dependency that was not touched (`skipped NAME: ...`) and each
+README to read (`note: ...`). With Flatpak installed, two more lines follow,
+`flatpak-system` and `flatpak-user`. The names are aligned one column further
+in both cases.
 
 | Result of a step | Meaning |
 | --- | --- |
 | `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
 | `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
-| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak: you answered no to its question. |
+| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak and `sbo`: you answered no to the question. |
 | `unchanged` | Flatpak only: it exited with 0 and changed nothing. The refs still pending are named. |
-| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. A Flatpak step was not run: an earlier step failed, the kernel check failed, or there is no Flatpak. The reason says which. |
+| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The `sbo` or a Flatpak step was not run: an earlier step failed, the kernel check failed, there is no sbopkg or Flatpak, the configuration of sbopkg does not fit, or (for `sbo`) every update is blocked. The reason says which. |
+| `incomplete` | `sbo` only: some packages were built, others were not. |
 | `failed` | Anything else; the reason gives the exit code or what was missing. |
 | `cancelled` | You cancelled, or a signal came. |
 | `interrupted` | The root phase stopped at this step without recording its end, for example because it was killed. |
@@ -595,8 +798,11 @@ lines lost during the run; the number
 of `.new` files left in `/etc`; "A restart is needed to use the new kernel";
 the result of the breakage check, which reports only the findings that are new
 since before the upgrade; a "Next:" list, which after a `clean-system` skipped
-by its guard says what to do with the packages it named; and the path of the
-journal.
+by its guard says what to do with the packages it named, and after the SBo step
+names a package that did not build (with the path of its log), a source to
+download by hand (its URL and `SRCDIR`), a package that was not built because
+of another, and SBo updates left pending (declined, cancelled, every update
+blocked, or the configuration of sbopkg); and the path of the journal.
 
 ### Files
 
@@ -605,7 +811,7 @@ journal.
 | `/var/lib/slack-update/run.lock` | root, 0644 | The run lock, held by the root phase for the whole run. |
 | `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
 | `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
-| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, read by the command that started the session. |
+| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
 | `~/.local/state/slack-update/upgrade.lock` | you | Held by your run in its tmux session from the breakage check before the upgrade until the summary is printed; the tray reads it. |
 | `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
 | `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |
@@ -630,7 +836,9 @@ other keys appear when they have a value:
 | `started`, `ended` | Seconds since 1970 (`date +%s`). |
 | `journal` | The path of the journal of the run. |
 | `reason` | Why the run ended as it did. |
-| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system`, `kernel` or `flatpak_system`. |
+| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system`, `kernel`, `sbo` or `flatpak_system`. |
+| `sbo_counts` | The packages of the SBo step by result: done, failed, source-missing, skipped, comma separated. |
+| `sbo_skip` | `config` when the configuration of sbopkg skipped the SBo step, `blocked` when every update was blocked; the summary uses it to tell these skips apart. |
 | `restart_needed` | 1 when a restart is needed to use an installed kernel: a kernel changed in the run, or a kernel checked again after an earlier run is not the running one. |
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
@@ -657,6 +865,7 @@ The directory of a run holds, as far as the run got:
 | `blacklist`, `mirrors`, `slackpkg.conf` | Copies of the slackpkg configuration files taken before the run. |
 | `ChangeLog-first-line`, `changelog-new` | The first line of the local ChangeLog before `update`, and the new entries shown after it. |
 | `update.log`, `update.log.check`, `install-new.log`, `upgrade-all.log`, `upgrade-all-2.log`, `clean-system-list.log`, `clean-system.log` | What slackpkg printed in each call, as `script` recorded it. |
+| `sbopkg-sync.log`, `sbo-check.log`, `sbo-NAME.log`, `sbo-results` | The SBo step: what `sbopkg -r` printed; what the check of the remote marker printed; what each sbopkg call printed for a package, as `script` recorded it; and the result of each package and note, tab-separated, which the summary reads. |
 | `flatpak-system.log` | What `flatpak update --system` printed, as `script` recorded it. |
 | `blacklist-lost` | The blacklist lines lost during the run. |
 
@@ -665,8 +874,17 @@ When the directory of a run already exists, the next one is named
 
 ### Limits
 
-- The cycle covers stock packages and Flatpak. SlackBuilds.org and Cinnamon
-  SlackBuilds are later milestones.
+- The cycle covers stock packages, SlackBuilds.org packages and Flatpak.
+  Cinnamon SlackBuilds is a later milestone.
+- SBo: only packages with the tag `_SBo` are read, compared or built; a package
+  with any other tag, and every stock package, is never passed to sbopkg. Only
+  two repositories are supported, `SBo-git current` on -current and `SBo
+  <release>` on a stable release (not `SBo master`, `local` or a custom one).
+  Packages that depend on an upgraded one are not rebuilt (reverse
+  dependencies); the breakage check names them. The tool does not edit sbopkg's
+  configuration, blacklist, queue files or build options, and does not install
+  an SBo package that is not installed, except a missing dependency of an
+  update. slackpkg+, sbotools, sboui and slpkg are not used.
 - Flatpak: only the default system installation and the invoking user's
   installation are updated. The tool itself asks for no install or removal
   beyond what `flatpak update` does, which can pull related or dependent refs.

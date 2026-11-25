@@ -742,6 +742,7 @@ cr_run_first() {
 	assert_equal "${n}: exit 1 (completed with warnings)" 1 "${CR_CODE}"
 	assert_equal "${n}: run-state" completed-with-warnings "$(cr_state state)"
 	assert_equal "${n}: Flatpak is skipped in a separate root" skipped "$(cr_state result_flatpak_system)"
+	assert_equal "${n}: SBo is skipped in a separate root" skipped "$(cr_state result_sbo)"
 	assert_equal "${n}: update" done "$(cr_state result_update)"
 	assert_equal "${n}: install-new" done "$(cr_state result_install_new)"
 	assert_equal "${n}: upgrade-all ran twice, exit 50 then done" "50:self-upgrade 0:done" \
