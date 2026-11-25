@@ -32,11 +32,13 @@ installation in runs 14, 16, 17 and 19 and the user installation in runs 18
 and 19, with no root-owned file left in the home (facts 115 and 118 to 121).
 Run 18 brought a change to the tray, which now shows the whole run as in
 progress (facts 120 and 121). The blue icon of a running update has been seen
-on every desktop but KDE Plasma under X11.
+on all six desktops, the last KDE Plasma under X11 in real run 20 (fact 144).
 Milestone 6 (SBo; D21 and D22 settled, design in
 `docs/design/milestone-6-sbo.md`): its code is done (2026-11-25), tested in
-`make check` with a fake sbopkg, and its exit criteria are open: five real runs
-with SBo upgrades, one of them with a failed build. Milestones 7 and 8
+`make check` with a fake sbopkg, and `sudo make check-root` passed (fact 143).
+Real run 20 ran the SBo step for the first time and found no SBo update
+(fact 144). Its exit criteria are open: five real runs with SBo upgrades, one
+of them with a failed build. Milestones 7 and 8
 are not started; a few measurements for them were made early and are already
 ticked.
 

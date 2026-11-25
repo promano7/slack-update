@@ -308,6 +308,17 @@ was cleaned by hand afterwards instead of restoring the snapshot.
 | 141 | A second `sbopkg -B -e stop -d fastfetch` while another sbopkg runs prints "ERROR / Another instance of sbopkg appears to be running with process id N." and names the lockfile `/var/run/sbopkg.pid`, and exits 1 at once. | run |
 | 142 | `sbopkg -B -e stop -d pCloudDrive` downloaded `https://api.pcloud.com/getpubzip?code=...&filename=pcloud-2.3.0.zip` and stored it in `/var/cache/sbopkg` under the URL's last path part **with its query**, `getpubzip?code=XZrYdRJZLS6RF4kf6Jy6GFr4jqkc4S34Rlgy&filename=pcloud-2.3.0.zip` (144447526 bytes). Its `md5sum` equals `MD5SUM_x86_64` of `pCloudDrive.info` (`4cdb7695a68bfdfe22084607f593da62`). | run |
 
+## Exit criteria of Milestone 6 on the test machine
+
+The code of `docs/design/milestone-6-sbo.md` (commit `0514bda`), installed on
+2026-11-25 at 07:07 with `sudo make install install-tray`; the installed files
+equal those in `build/`.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 143 | `sudo make check-root` at commit `0514bda`, 2026-11-25, run by the author after that install: 63 checks, 0 failed. The one check more than fact 114 is that run 1 skipped SBo in the separate root. The script's check of the real system directories passed; that list does not include sbopkg's, and the separate-root run never calls the real sbopkg. | run |
+| 144 | Real run 20 (`run-2026-11-25T17-38-26`, 17:38:26 to 17:41:53), started with "Update" from the tray (17:38:01) on KDE Plasma under X11 (login 17:36:52, tray started 17:36:54, registered 17:36:56). "Check now" (17:37:39) exited 1 with `updates-available` (slackpkg found the ChangeLog entry of Tue Nov 24 23:42:08 UTC); no notification was sent, as that state had been notified at 03:06:39. The author saw the blue icon of a running update, the first time on KDE Plasma under X11, so it has now been seen on all six desktops. `update` done (16 packages, with security fixes in `mozilla-firefox` and `mozilla-thunderbird` 153.8.0esr), `install-new` nothing, `upgrade-all` done with the 16 packages in 94 s, slackpkg's `.new` question answered K, `clean-system` nothing, kernel check none. `sbo` ran for the first time in a real run: `sbopkg -r` exited 0 in 8 s ("Already up to date", "HEAD is now at 3796341c", as in fact 138), and its `git clean` removed 17 files that the builds by hand of facts 139 to 142 and before had left inside the tree: source archives and `.build` and `.original` copies for flatpak, pCloudDrive, bubblewrap, ostree and fastfetch. The copies in `/var/cache/sbopkg` were kept. The step ended `nothing` ("no SBo package has an update") with an empty `sbo-results`, so this run does not count toward the five of Milestone 6. `flatpak-system` updated 3 refs (`org.chromium.Chromium`, its `.Codecs` and `.Locale`) in 14 s. The root phase ended at 17:41:21, `completed-with-warnings` (the 49 `.new` files). `flatpak-user` updated the same 3 refs in its installation in 17 s. The check at the end (17:41:53) wrote `no-new-updates` with `sbo=none` and `flatpak=none`; `upgrade-exit` has exit 1. The breakage check found the same single known finding before and after. `find ~ -xdev -user root`, by modification and by inode change since the start of the run, prints nothing. The home holds 30 root-owned files: the 29 of fact 121 and `build/slack-update-tray`, which `sudo make install-tray` compiled as root at 07:07:18 because the tray target was out of date. | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -318,12 +329,6 @@ outside source. Each names the milestone of the roadmap that will check it.
   root (fact 75). The `.new` prompt, a kernel upgrade and `update-grub` run by
   the kernel package were seen in real run 10 (fact 88). (The first real run
   after a slackpkg upgrade is published)
-- The final icon of a running update on KDE Plasma under X11. It was seen on
-  KDE Plasma under Wayland, Cinnamon under X11 and Wayland, and Xfce under X11
-  and Wayland (facts 109, 117, 118, 120 and 121). The
-  running state itself was shown on all six with the stand-in icons (facts 99
-  to 104), and the other four final icons on all six (facts 107 and 108). (The
-  next real runs)
 - The question with no default answered with a stray key in a real run. It is
   shown at a test terminal in `make check`; real run 13 kept and cleared
   `upgrade_pending` (fact 110). (The next real run with new ChangeLog entries)
