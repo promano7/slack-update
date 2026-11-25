@@ -339,4 +339,3 @@ outside source. Each names the milestone of the roadmap that will check it.
   (The slackpkg+ row of the support matrix)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)
-  (The same measurements)
