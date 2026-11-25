@@ -99,14 +99,14 @@ next_lines() {
 	summary | sed -n '/^Next:$/,/^Journal:/p'
 }
 
-# seed STATE STATE_REASON RESULT REASON COUNTS - make the root phase leave
+# seed STATE STATE_REASON RESULT REASON COUNTS [SKIP] - make the root phase leave
 # these values in run-state for the sbo step (the real phase skips it, as a
 # separate root never uses the real sbopkg), and the lines written by result,
 # when there are any, in sbo-results of the run directory. STATE and
 # STATE_REASON are those of the whole run; the empty STATE leaves them as the
 # root phase wrote them.
 seed() {
-	printf '%s\n%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4" "$5" >"${FIXTURE}/seed"
+	printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" >"${FIXTURE}/seed"
 	cat >"${FIXTURE}/phase" <<EOF
 #!/bin/bash
 env -u SLACK_UPDATE_SBOPKG "${SLACK_UPDATE_ROOT_PHASE_BUILT}" "\$@"
@@ -116,13 +116,13 @@ mapfile -t seed <"${FIXTURE}/seed"
 journal=\$(sed -n 's/^journal=//p' "\${state}")
 {
 	if [ -n "\${seed[0]}" ]; then
-		grep -v -e '^result_sbo=' -e '^reason_sbo=' -e '^sbo_counts=' \\
+		grep -v -e '^result_sbo=' -e '^reason_sbo=' -e '^sbo_counts=' -e '^sbo_skip=' \\
 			-e '^state=' -e '^reason=' "\${state}"
 		printf 'state=%s\nreason=%s\n' "\${seed[0]}" "\${seed[1]}"
 	else
-		grep -v -e '^result_sbo=' -e '^reason_sbo=' -e '^sbo_counts=' "\${state}"
+		grep -v -e '^result_sbo=' -e '^reason_sbo=' -e '^sbo_counts=' -e '^sbo_skip=' "\${state}"
 	fi
-	printf 'result_sbo=%s\nreason_sbo=%s\nsbo_counts=%s\n' "\${seed[2]}" "\${seed[3]}" "\${seed[4]}"
+	printf 'result_sbo=%s\nreason_sbo=%s\nsbo_counts=%s\nsbo_skip=%s\n' "\${seed[2]}" "\${seed[3]}" "\${seed[4]}" "\${seed[5]}"
 } >"\${state}.new"
 mv "\${state}.new" "\${state}"
 if [ -f "${FIXTURE}/seed-results" ]; then
@@ -210,13 +210,20 @@ assert_contains "declined: Next says how to build them" "run slack-update upgrad
 # --- unsupported (a skip by the configuration of sbopkg, after the heading) ---
 new_upgrade
 : >"${FIXTURE}/seed-results"
-seed "" "" skipped "Slackware -current: sbopkg uses SBo master, not SBo-git current" ""
+seed "" "" skipped "Slackware -current: sbopkg uses SBo master, not SBo-git current" "" config
 run_with "${ANSWERS_OK}" upgrade
 assert_equal "unsupported: exit 0" 0 "${STATUS}"
 assert_contains "unsupported: the sbo line" "sbo           skipped (Slackware -current: sbopkg uses SBo master, not SBo-git current)" "$(summary)"
 assert_contains "unsupported: Next says why" \
 	"SBo was not built: Slackware -current: sbopkg uses SBo master, not SBo-git current" "$(next_lines)"
 assert_contains "unsupported: Next says still pending" "SBo updates stay pending" "$(next_lines)"
+
+# --- an empty sbo_counts and an sbo-results file are no longer taken for a config skip ---
+new_upgrade
+: >"${FIXTURE}/seed-results"
+seed "" "" skipped "some other skip" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "no sbo_skip: nothing about SBo in Next" 0 "$(next_lines | grep -c 'SBo')"
 
 # --- a skip before the step began (the kernel check failed): no Next line ---
 new_upgrade
@@ -229,7 +236,7 @@ assert_equal "early skip: nothing about SBo in Next" 0 "$(next_lines | grep -c '
 new_upgrade
 result A 2.0-1 2.1-1 update skipped "not for this architecture" -
 result B 1.0-1 1.1-1 update skipped "blacklisted" -
-seed "" "" skipped "no SBo update can be built: see the lines above" 0,0,0,2
+seed "" "" skipped "no SBo update can be built: see the lines above" 0,0,0,2 blocked
 run_with "${ANSWERS_OK}" upgrade
 assert_equal "all blocked: exit 0" 0 "${STATUS}"
 assert_contains "all blocked: the blocked lines" "    A 2.0-1 -> 2.1-1  skipped (not for this architecture)" "$(summary)"

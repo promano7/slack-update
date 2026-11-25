@@ -260,6 +260,7 @@ sbo_conf REPO_NAME SBo
 sbo_conf REPO_BRANCH master
 run_with $'y\n'
 assert_equal "unsupported pair: skipped, completed" "skipped completed" "$(sb_result)"
+assert_equal "unsupported pair: sbo_skip is config" config "$(state_get sbo_skip)"
 assert_equal "unsupported pair: exit 0" 0 "${STATUS}"
 assert_equal "unsupported pair: no sbopkg call" "" "$(sb_calls)"
 assert_contains "unsupported pair: the reason names the pair" "SBo master" "$(state_get reason_sbo)"
@@ -274,6 +275,7 @@ mkdir -p "${R}/root"
 printf 'REPO_BRANCH=master\n' >"${R}/root/.sbopkg.conf"
 run_with $'y\n'
 assert_equal "root conf changes the pair: skipped" "skipped completed" "$(sb_result)"
+assert_equal "root conf changes the pair: sbo_skip is config" config "$(state_get sbo_skip)"
 assert_equal "root conf changes the pair: no sbopkg call" "" "$(sb_calls)"
 assert_contains "root conf changes the pair: the reason names the file" "/root/.sbopkg.conf" \
 	"$(state_get reason_sbo)"
@@ -286,6 +288,7 @@ mkdir -p "${R}/root"
 printf 'QUEUEDIR=/x\n' >"${R}/root/.sbopkg.conf"
 run_with $'y\n'
 assert_equal "root conf fixes QUEUEDIR: skipped" "skipped completed" "$(sb_result)"
+assert_equal "root conf fixes QUEUEDIR: sbo_skip is config" config "$(state_get sbo_skip)"
 assert_equal "root conf fixes QUEUEDIR: no sbopkg call" "" "$(sb_calls)"
 assert_contains "root conf fixes QUEUEDIR: the reason names QUEUEDIR" "QUEUEDIR" \
 	"$(state_get reason_sbo)"
@@ -355,6 +358,7 @@ ponce_commit
 rm -f "${PKGS}"/fastfetch-* "${PKGS}"/nemo-fileroller-*
 run_with $'y\n'
 assert_equal "nothing: nothing, completed" "nothing completed" "$(sb_result)"
+assert_equal "nothing: sbo_skip is empty" "" "$(state_get sbo_skip)"
 assert_equal "nothing: exit 0" 0 "${STATUS}"
 assert_equal "nothing: no question" "" "$(printf '%s\n' "${OUT}" | grep -F "${QUESTION}")"
 assert_equal "nothing: only the sync call" "-r" "$(sb_calls)"
@@ -365,6 +369,7 @@ ponce_commit
 run_with $'y\nn\n'
 dir=$(run_dirs)
 assert_equal "declined: declined, completed" "declined completed" "$(sb_result)"
+assert_equal "declined: sbo_skip is empty" "" "$(state_get sbo_skip)"
 assert_equal "declined: exit 0" 0 "${STATUS}"
 assert_equal "declined: only the sync call" "-r" "$(sb_calls)"
 assert_equal "declined: sbopkg -r had the empty queue directory of the run" \
@@ -441,6 +446,7 @@ sbo_new
 ponce_commit
 run_with $'y\ny\n'
 assert_equal "yes: skipped for now, completed" "skipped completed" "$(sb_result)"
+assert_equal "yes: sbo_skip is empty for the placeholder" "" "$(state_get sbo_skip)"
 assert_contains "yes: the reason" "not implemented" "$(state_get reason_sbo)"
 assert_equal "yes: no -d or -i call" "-r" "$(sb_calls)"
 assert_equal "yes: every package skipped in sbo_counts" "0,0,0,3" "$(state_get sbo_counts)"
@@ -450,6 +456,7 @@ next_run
 run_with $'y\nn\n'
 assert_equal "second run: declined, not the old result" declined "$(state_get result_sbo)"
 assert_equal "second run: sbo_counts cleared" "" "$(state_get sbo_counts)"
+assert_equal "second run: sbo_skip cleared" "" "$(state_get sbo_skip)"
 assert_equal "second run: the old reason is gone" 0 "$(grep -c 'not implemented' "${STATE}")"
 
 # --- every update blocked ---
@@ -461,6 +468,7 @@ rm -f "${PKGS}"/nemo-fileroller-*
 ponce_commit
 run_with $'y\ny\n'
 assert_equal "every update blocked: skipped, completed" "skipped completed" "$(sb_result)"
+assert_equal "every update blocked: sbo_skip is blocked" blocked "$(state_get sbo_skip)"
 assert_equal "every update blocked: exit 0" 0 "${STATUS}"
 assert_contains "every update blocked: the reason" "no SBo update can be built" "$(state_get reason_sbo)"
 assert_contains "every update blocked: the line is shown" "not built: fastfetch: not for this architecture" "${OUT}"
@@ -475,6 +483,7 @@ ponce_commit
 sbo_pkg_add loopa 1.0 1 _SBo
 run_with $'y\n'
 assert_equal "loop: failed, completed-with-warnings" "failed completed-with-warnings" "$(sb_result)"
+assert_equal "loop: sbo_skip is empty" "" "$(state_get sbo_skip)"
 assert_contains "loop: the reason names loopa" "loopa" "$(state_get reason_sbo)"
 assert_contains "loop: the reason names loopb" "loopb" "$(state_get reason_sbo)"
 assert_equal "loop: no question" "" "$(printf '%s\n' "${OUT}" | grep -F "${QUESTION}")"

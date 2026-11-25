@@ -416,8 +416,10 @@ Like the Flatpak steps, a failed or cancelled `sbo` step does not go through
 
 ### Records
 
-- `run-state` gains `result_sbo`, `reason_sbo` and `sbo_counts` (done,
-  failed, source-missing, skipped).
+- `run-state` gains `result_sbo`, `reason_sbo`, `sbo_counts` (done,
+  failed, source-missing, skipped) and `sbo_skip` (`config` when the
+  configuration of sbopkg skipped the step, `blocked` when every update is
+  blocked, else empty), which the summary reads to tell these skips apart.
 - The root journal gets one `sbo` line, and one `sbo:NAME` line per package,
   in its seven fields. Each sbopkg invocation logs to `sbo-NAME.log` in the run
   directory.

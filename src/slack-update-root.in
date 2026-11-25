@@ -1318,8 +1318,10 @@ root_sbo_absent() {
 	return 0
 }
 
-# root_sbo_end RESULT REASON [COUNTS] - record the result of the step sbo in
-# RUN_RESULT and run-state, with sbo_counts set to COUNTS (empty by default),
+# root_sbo_end RESULT REASON [COUNTS [SKIP]] - record the result of the step
+# sbo in RUN_RESULT and run-state, with sbo_counts set to COUNTS and sbo_skip
+# to SKIP (config or blocked, for the two skips the summary explains; both
+# empty by default),
 # and print it, except a skip before the heading of the step (ROOT_SBO_BEGAN
 # 0), so that a run without SBo prints what it did before. Once the skip
 # conditions are passed (iso set) it writes the journal line, which uses the
@@ -1341,7 +1343,7 @@ root_sbo_end() {
 	incomplete) RUN_WARNINGS+=("the SBo upgrade was incomplete: $2") ;;
 	cancelled) RUN_WARNINGS+=("the SBo upgrade was cancelled") ;;
 	esac
-	cycle_state_write "result_sbo=$1" "reason_sbo=$2" "sbo_counts=${3:-}" || true
+	cycle_state_write "result_sbo=$1" "reason_sbo=$2" "sbo_counts=${3:-}" "sbo_skip=${4:-}" || true
 }
 
 # root_sbo_cancelled WHERE - when a signal came, end the step sbo as
@@ -1579,7 +1581,7 @@ root_step_sbo() {
 	root_sbo_config_check "${release}" || rc=$?
 	case "${rc}" in
 	1)
-		root_sbo_end skipped "${ROOT_SBO_WHY}"
+		root_sbo_end skipped "${ROOT_SBO_WHY}" "" config
 		return 0
 		;;
 	2)
@@ -1638,7 +1640,7 @@ root_step_sbo() {
 	# Every update blocked is no failure of the run: the lines above say why,
 	# and it would come back on every run until the repository changes.
 	if [ "${#SB_SET[@]}" -eq 0 ]; then
-		root_sbo_end skipped "no SBo update can be built: see the lines above" "0,0,0,${count}"
+		root_sbo_end skipped "no SBo update can be built: see the lines above" "0,0,0,${count}" blocked
 		return 0
 	fi
 	root_sbo_cancelled "before the question" && return 0

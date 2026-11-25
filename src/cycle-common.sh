@@ -450,8 +450,11 @@ cycle_lock_take() {
 # in result_STEP and reason_STEP are update, install_new, upgrade_all,
 # clean_system, kernel, sbo and flatpak_system. sbo_counts is
 # DONE,FAILED,SOURCE_MISSING,SKIPPED, the number of SBo packages of each
-# result. blacklist_lost is the number of blacklist lines lost during the
-# run; the lines are in the file blacklist-lost of the run directory.
+# result. sbo_skip says why the step sbo was skipped after its heading:
+# config (the configuration of sbopkg does not fit) or blocked (every update
+# is blocked); it is empty in every other case. blacklist_lost is the number
+# of blacklist lines lost during the run; the lines are in the file
+# blacklist-lost of the run directory.
 # upgrade_pending is 1 from the moment a run brings new ChangeLog entries
 # until a run has finished upgrade-all: slackpkg check-updates cannot tell,
 # because update has already brought the local ChangeLog up to date. Each key
@@ -460,8 +463,8 @@ CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
 reason_clean_system result_kernel reason_kernel result_sbo reason_sbo
-sbo_counts result_flatpak_system reason_flatpak_system restart_needed dotnew
-blacklist_lost upgrade_pending"
+sbo_counts sbo_skip result_flatpak_system reason_flatpak_system
+restart_needed dotnew blacklist_lost upgrade_pending"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {

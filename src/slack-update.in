@@ -2275,15 +2275,12 @@ upgrade_sbo_results_read() {
 # dependency that was not touched, and why). A file that is missing or
 # unreadable gives one line saying so, where the step has results to show.
 upgrade_summary_sbo() {
-	local row name old new why res reason log expected=0
+	local row name old new why res reason log
 	local -a notes=()
-	case "${RS_RESULT_SBO}" in
-	done | incomplete) expected=1 ;;
-	esac
-	[ -z "${RS_SBO_COUNTS}" ] || expected=1
 	if ! upgrade_sbo_results_read; then
-		[ "${expected}" -eq 0 ] ||
+		if [ "${RS_RESULT_SBO}" = done ] || [ "${RS_RESULT_SBO}" = incomplete ] || [ -n "${RS_SBO_COUNTS}" ]; then
 			printf '    (sbo-results cannot be read: %s/sbo-results)\n' "${RS_JOURNAL%/*}"
+		fi
 		return 0
 	fi
 	for row in "${SBO_ROWS[@]}"; do
@@ -2309,41 +2306,11 @@ upgrade_summary_sbo() {
 	done
 }
 
-# upgrade_sbo_next DIR - add the Next items for the sbo step to the array
-# "next" of upgrade_summary_next, which calls it. DIR is the run directory.
-# The skips are told apart by run-state: sbo_counts is set when the step
-# listed packages (every update blocked), and empty for the skips of the
-# configuration of sbopkg, which come after the file sbo-results is created.
-upgrade_sbo_next() {
+# upgrade_sbo_next_packages DIR - the Next items of upgrade_sbo_next for the
+# packages of sbo-results that failed, have no source or were not built; it
+# adds to the array "next" too.
+upgrade_sbo_next_packages() {
 	local dir=$1 row name old new why res reason log
-	upgrade_sbo_shown || return 0
-	case "${RS_RESULT_SBO}" in
-	declined)
-		next+=("the SBo updates are still pending: run ${PROGRAM_NAME} upgrade again, or build them with sbopkg by hand")
-		;;
-	cancelled)
-		if cycle_flatpak_present; then
-			next+=("SBo and Flatpak updates may still be pending: run ${PROGRAM_NAME} upgrade again, or update them by hand")
-		else
-			next+=("SBo updates may still be pending: run ${PROGRAM_NAME} upgrade again, or build them with sbopkg by hand")
-		fi
-		;;
-	skipped)
-		if [ -n "${RS_SBO_COUNTS}" ]; then
-			next+=("SBo updates are still pending: ${RS_REASON_SBO%: see the lines above} (see the lines under sbo above)")
-		elif [ -f "${dir}/sbo-results" ]; then
-			next+=("SBo was not built: ${RS_REASON_SBO}; the SBo updates stay pending")
-		fi
-		;;
-	failed)
-		[ -n "${RS_SBO_COUNTS}" ] ||
-			next+=("read the logs in ${dir} to see why the SBo step failed, fix the cause, then run ${PROGRAM_NAME} upgrade again")
-		;;
-	esac
-	case "${RS_RESULT_SBO}" in
-	done | incomplete | failed | cancelled) ;;
-	*) return 0 ;;
-	esac
 	upgrade_sbo_results_read || return 0
 	for row in "${SBO_ROWS[@]}"; do
 		IFS=$'\t' read -r name old new why res reason log <<<"${row}"
@@ -2363,6 +2330,41 @@ upgrade_sbo_next() {
 			;;
 		esac
 	done
+}
+
+# upgrade_sbo_next DIR - add the Next items for the sbo step to the array
+# "next" of upgrade_summary_next, which calls it. DIR is the run directory.
+# The two skips the summary explains are told apart by sbo_skip in run-state,
+# written by the root step: config (the configuration of sbopkg does not fit)
+# and blocked (every update is blocked).
+upgrade_sbo_next() {
+	local dir=$1
+	upgrade_sbo_shown || return 0
+	case "${RS_RESULT_SBO}" in
+	done | incomplete) upgrade_sbo_next_packages "${dir}" ;;
+	declined)
+		next+=("the SBo updates are still pending: run ${PROGRAM_NAME} upgrade again, or build them with sbopkg by hand")
+		;;
+	cancelled)
+		if cycle_flatpak_present; then
+			next+=("SBo and Flatpak updates may still be pending: run ${PROGRAM_NAME} upgrade again, or update them by hand")
+		else
+			next+=("SBo updates may still be pending: run ${PROGRAM_NAME} upgrade again, or build them with sbopkg by hand")
+		fi
+		upgrade_sbo_next_packages "${dir}"
+		;;
+	skipped)
+		case "${RS_SBO_SKIP}" in
+		blocked) next+=("SBo updates are still pending: ${RS_REASON_SBO%: see the lines above} (see the lines under sbo above)") ;;
+		config) next+=("SBo was not built: ${RS_REASON_SBO}; the SBo updates stay pending") ;;
+		esac
+		;;
+	failed)
+		[ -n "${RS_SBO_COUNTS}" ] ||
+			next+=("read the logs in ${dir} to see why the SBo step failed, fix the cause, then run ${PROGRAM_NAME} upgrade again")
+		upgrade_sbo_next_packages "${dir}"
+		;;
+	esac
 }
 
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
