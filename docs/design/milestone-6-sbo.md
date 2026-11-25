@@ -211,6 +211,12 @@ A version that SlackBuilds change on the way into the package name (for
 example `-` to `_`) is the builder's to recognise from the SlackBuild; one
 that is not recognised is "not compared", never "update".
 
+A kernel-module package (virtualbox-kernel, nvidia-kernel) has the kernel it
+was built for in its package version: `VERSION_KERNEL`. An installed version
+of the form `V_K` is compared as `V` when the package's file list has files
+under `lib/modules/K/` (`K` exactly the suffix); otherwise it is compared as
+it is. (Ruled at the final review, 2026-11-25.)
+
 ### Fetching
 
 The cache is `$XDG_CACHE_HOME/slack-update/sbo/` (default
@@ -313,6 +319,7 @@ the synced repository and classes each dependency:
 | not installed, in the repository | installed new before the package that needs it; listed as new |
 | installed from another source (no tag, `_csb`, any other tag) | not touched; listed as skipped, with its source |
 | not installed and not in the repository | the package that needs it is not built; listed with the missing name |
+| not installed, in the repository, its version or build not recognised | not built, listed as "version not recognised"; the package that needs it is not built |
 | `%README%` | listed as "see the README of NAME" |
 | in `/etc/sbopkg/blacklist` | not touched; listed as blacklisted |
 
@@ -382,18 +389,25 @@ built, and the packages that need it are skipped. (Confirmed by the author,
 2026-11-24.)
 8. **Judge** each package from the package database, not from sbopkg's exit
    code: `done` when `/var/log/packages` holds `NAME-NEWVERSION-ARCH-NEWBUILD_SBo`
-   and that entry was written by this invocation; otherwise `failed`. Each
-   package that needs a failed one, directly or not, is `skipped` with that
-   name.
+   (or `NAME-NEWVERSION_KERNEL-ARCH-NEWBUILD_SBo`, a kernel-module package,
+   for any `KERNEL`) and that entry was written by this invocation; otherwise
+   `failed`. Each package that needs a failed one, directly or not, is
+   `skipped` with that name. The package in flight when a signal arrives
+   during `sbopkg -i` is judged the same way first: `done` when its new entry
+   is there, else `skipped`.
 
 Build options saved with sbopkg (`options.sbopkg`) apply as they do today: the
 tool neither reads nor changes them.
 
 ### Kernel modules
 
-When the run changed the kernel (D14, `RUN_RESTART`), a package of the set
-whose installed file list has files under `lib/modules/` is `skipped` with
-"restart first": it would be built for the running kernel. The packages that
+When a restart is pending for a new kernel, a package of the set whose
+installed file list has files under `lib/modules/` is `skipped` with "restart
+first": it would be built for the running kernel. A restart is pending when
+the run changed the kernel (D14, `RUN_RESTART`), or when the running kernel
+is none of the installed kernels, which an earlier run left without a
+restart (the test of the `reboot-pending` pre-flight warning, shared with
+it). (Ruled at the final review, 2026-11-25.) The packages that
 need it are skipped too. No such package is installed on the test machine;
 kernel-module rebuilds after a restart are D23.
 
@@ -432,10 +446,12 @@ Like the Flatpak steps, a failed or cancelled `sbo` step does not go through
 
 ## Overrides for tests
 
-`SLACK_UPDATE_SBOPKG` replaces `/usr/sbin/sbopkg`, and `SLACK_UPDATE_SBO_ETC`
-the directory `/etc/sbopkg`, under the rule of the other `SLACK_UPDATE_`
-variables. The fixture repositories are local: a git repository reached by a
-`file://` URL and a directory for rsync, so no test reaches the network.
+`SLACK_UPDATE_SBOPKG` replaces `/usr/sbin/sbopkg`, under the rule of the other
+`SLACK_UPDATE_` variables. The directory `/etc/sbopkg` has no override of its
+own: it is `etc/sbopkg` under the separate root (`SLACK_UPDATE_ROOT`), as the
+other files of `/etc` are. The fixture repositories are local: a git
+repository reached by a `file://` URL and a directory for rsync, so no test
+reaches the network.
 
 ## Tests
 

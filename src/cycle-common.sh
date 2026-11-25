@@ -711,11 +711,15 @@ cycle_pf_blacklist_gap() {
 	fi
 }
 
-# cycle_pf_reboot - warn when the running kernel is none of the versions in
-# the lib/modules entries of the installed packages that ship boot/vmlinuz*.
-cycle_pf_reboot() {
-	local file line running known="" found=0 in_list
-	running=$("${CY_UNAME}" -r)
+# cycle_reboot_pending - succeed when a reboot is pending: the running kernel
+# is none of the versions in the lib/modules entries of the installed packages
+# that ship boot/vmlinuz*, and there is at least one such version. Set
+# CY_KERNEL_RUNNING to the running kernel and CY_KERNEL_KNOWN to the versions
+# found (complete only when a reboot is pending).
+cycle_reboot_pending() {
+	local file line in_list
+	CY_KERNEL_RUNNING=$("${CY_UNAME}" -r)
+	CY_KERNEL_KNOWN=""
 	while IFS= read -r file; do
 		in_list=0
 		while IFS= read -r line || [ -n "${line}" ]; do
@@ -728,16 +732,20 @@ cycle_pf_reboot() {
 				line=${line#lib/modules/}
 				line=${line%/}
 				case "${line}" in */*) continue ;; esac
-				found=1
-				known="${known:+${known} }${line}"
-				[ "${line}" = "${running}" ] && return 0
+				CY_KERNEL_KNOWN="${CY_KERNEL_KNOWN:+${CY_KERNEL_KNOWN} }${line}"
+				[ "${line}" = "${CY_KERNEL_RUNNING}" ] && return 1
 				;;
 			esac
 		done <"${file}"
 	done < <(LC_ALL=C grep -l -E '^boot/vmlinuz' "${CY_PKG_DB}"/* 2>/dev/null)
-	if [ "${found}" -eq 1 ]; then
+	[ -n "${CY_KERNEL_KNOWN}" ]
+}
+
+# cycle_pf_reboot - warn when a reboot is pending (cycle_reboot_pending).
+cycle_pf_reboot() {
+	if cycle_reboot_pending; then
 		cycle_pf_emit warn reboot-pending \
-			"the running kernel is ${running}; the installed kernel is ${known}; a reboot is pending"
+			"the running kernel is ${CY_KERNEL_RUNNING}; the installed kernel is ${CY_KERNEL_KNOWN}; a reboot is pending"
 	fi
 }
 

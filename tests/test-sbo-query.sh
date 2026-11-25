@@ -376,4 +376,26 @@ sbo_rsync_tree "${sbo15}"
 q
 assert_equal "repaired list: available" "available:1" "${SB_ANSWER}:${SB_COUNT}"
 
+# kernel-module packages are compared without the kernel suffix of their
+# version: one current, one with an update
+sbo_repo_pkg "${sbo15}" system virtualbox-kernel 7.1.4 1
+sbo_repo_pkg "${sbo15}" system nvidia-kernel 580.95.05 1
+sbo_rsync_tree "${sbo15}"
+sbo_pkg_add virtualbox-kernel 7.1.4_6.12.1 1 _SBo lib/modules/6.12.1/misc/vboxdrv.ko
+sbo_pkg_add nvidia-kernel 580.95_6.12 1 _SBo lib/modules/6.12/kernel/nvidia.ko
+q
+assert_equal "kernel modules: one more update" "available:2" "${SB_ANSWER}:${SB_COUNT}"
+assert_contains "kernel modules: the suffix is not compared" \
+	"virtualbox-kernel${tab}7.1.4_6.12.1-1${tab}7.1.4-1${tab}current" "$(result)"
+assert_contains "kernel modules: an update behind the suffix" \
+	"nvidia-kernel${tab}580.95_6.12-1${tab}580.95.05-1${tab}update" "$(result)"
+
+# an absent answer after one that read sbopkg's setting leaves no repository
+# name or branch behind for the caller (watch checks again in one process)
+assert_equal "before absent: the repository is set" "SBo 15.0" "${SB_REPO_NAME} ${SB_REPO_BRANCH}"
+rm -f "${CY_PKG_DB:?}"/*_SBo
+q
+assert_equal "absent: answer" "absent" "${SB_ANSWER}"
+assert_equal "absent: no repository left from the query before" "|" "${SB_REPO_NAME}|${SB_REPO_BRANCH}"
+
 finish

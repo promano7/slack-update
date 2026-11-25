@@ -35,11 +35,13 @@ sbo_present() {
 # FILE, which sbopkg sources as shell; this reads it line by line and
 # understands only [export ]KEY=VALUE, KEY='VALUE', KEY="VALUE",
 # KEY=${KEY:-VALUE} and KEY="${KEY:-VALUE}", each followed at most by blanks
-# and a # comment. A key that is not set, or a missing file, prints nothing.
+# and a # comment. As in the shell, the two ${KEY:-VALUE} forms set VALUE only
+# while the key is empty. A key that is not set, or a missing file, prints
+# nothing.
 # Return 1, printing nothing, when a line assigns the key in any other form
 # (the caller must fail closed).
 sbo_conf_get() {
-	local file=$1 key=$2 line value="" 
+	local file=$1 key=$2 line value=""
 	local tail='([[:blank:]]+#.*|[[:blank:]]*)$' sq="'" dq='"'
 	local val='([A-Za-z0-9_./:@%+,=-]*)'
 	local head='^(export[[:blank:]]+)?'"${key}"'='
@@ -61,9 +63,9 @@ sbo_conf_get() {
 		if [[ ${line} =~ ${re_plain} ]]; then
 			value=${BASH_REMATCH[2]}
 		elif [[ ${line} =~ ${re_default} ]]; then
-			value=${BASH_REMATCH[2]}
+			[ -n "${value}" ] || value=${BASH_REMATCH[2]}
 		elif [[ ${line} =~ ${re_default_dq} ]]; then
-			value=${BASH_REMATCH[2]}
+			[ -n "${value}" ] || value=${BASH_REMATCH[2]}
 		elif [[ ${line} =~ ${re_single} ]]; then
 			value=${BASH_REMATCH[2]}
 		elif [[ ${line} =~ ${re_double} ]]; then
@@ -252,8 +254,9 @@ ${line}
 }
 
 # sbo_installed - print NAME<TAB>VERSION<TAB>BUILD for each installed package
-# whose build field is a number followed by exactly _SBo (BUILD is the
-# number), sorted by name, without the names in the blacklist of sbopkg.
+# whose build field is exactly _SBo after its leading digits (BUILD is those
+# digits, which may be none), sorted by name, without the names in the
+# blacklist of sbopkg.
 sbo_installed() {
 	local record name listed
 	sbo_blacklist_read
@@ -327,18 +330,57 @@ sbo_slackbuild_build() {
 	return 1
 }
 
-# sbo_compare VERSION BUILD INFO_TEXT SLACKBUILD_TEXT - compare the installed
-# VERSION and BUILD with the repository's .info and .SlackBuild. Print
-# "update", "current", "installed-newer" or "not-compared" (a version that is
-# not of letters, digits and . _ + ~, or a build that is not an integer, on
-# either side), and set SB_NEW_VERSION and SB_NEW_BUILD.
+# sbo_record NAME VERSION BUILD - print the package record of the installed
+# NAME-VERSION-ARCH-BUILD_SBo, or nothing when there is none. NAME is a fixed
+# string.
+sbo_record() {
+	local record
+	for record in "${CY_PKG_DB}/$1-$2-"*"-$3_SBo"; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		if [ "${PK_NAME}" = "$1" ] && [ "${PK_VERSION}" = "$2" ] && [ "${PK_BUILD}" = "$3_SBo" ]; then
+			printf '%s\n' "${record}"
+			return 0
+		fi
+	done
+	return 0
+}
+
+# sbo_compared_version VERSION RECORD - print VERSION as it is compared: for a
+# kernel-module package, whose VERSION is V_KERNEL and whose package record
+# RECORD has files under lib/modules/KERNEL/, V; else VERSION as it is.
+sbo_compared_version() {
+	local version=$1 kernel
+	if [ -n "$2" ] && [ -f "$2" ]; then
+		while IFS= read -r kernel; do
+			case "${version}" in
+			?*"_${kernel}")
+				printf '%s\n' "${version%"_${kernel}"}"
+				return 0
+				;;
+			esac
+		done < <(sed -n '/^FILE LIST:$/,$p' "$2" |
+			LC_ALL=C sed -n 's|^lib/modules/\([^/][^/]*\)/..*$|\1|p' | LC_ALL=C sort -u)
+	fi
+	printf '%s\n' "${version}"
+}
+
+# sbo_compare VERSION BUILD INFO_TEXT SLACKBUILD_TEXT [RECORD] - compare the
+# installed VERSION and BUILD with the repository's .info and .SlackBuild.
+# With RECORD, the package record of the installed package, a kernel-module
+# package is compared without the kernel suffix of its version
+# (sbo_compared_version). Print "update", "current", "installed-newer" or
+# "not-compared" (a version that is not of letters, digits and . _ + ~, or a
+# build that is not an integer, on either side), and set SB_NEW_VERSION and
+# SB_NEW_BUILD.
 sbo_compare() {
-	local re_version='^[A-Za-z0-9._+~]+$' re_build='^[0-9]+$'
+	local re_version='^[A-Za-z0-9._+~]+$' re_build='^[0-9]+$' version
 	SB_NEW_VERSION=$(sbo_info_get "$3" VERSION)
 	SB_NEW_BUILD=$(sbo_slackbuild_build "$4") || SB_NEW_BUILD=""
-	if [[ $1 =~ ${re_version} ]] && [[ ${SB_NEW_VERSION} =~ ${re_version} ]] &&
+	version=$(sbo_compared_version "$1" "${5:-}")
+	if [[ ${version} =~ ${re_version} ]] && [[ ${SB_NEW_VERSION} =~ ${re_version} ]] &&
 		[[ $2 =~ ${re_build} ]] && [[ ${SB_NEW_BUILD} =~ ${re_build} ]]; then
-		case "$(sbo_version_cmp "$1" "$2" "${SB_NEW_VERSION}" "${SB_NEW_BUILD}")" in
+		case "$(sbo_version_cmp "${version}" "$2" "${SB_NEW_VERSION}" "${SB_NEW_BUILD}")" in
 		newer) printf 'update\n' ;;
 		equal) printf 'current\n' ;;
 		*) printf 'installed-newer\n' ;;
@@ -647,7 +689,8 @@ sbo_compare_all() {
 			return 1
 		fi
 		slackbuild=$(<"${text}")
-		sbo_compare "${version}" "${build}" "${info}" "${slackbuild}" >"${class_file}"
+		sbo_compare "${version}" "${build}" "${info}" "${slackbuild}" \
+			"$(sbo_record "${name}" "${version}" "${build}")" >"${class_file}"
 		read -r class <"${class_file}"
 		new=""
 		if [ -n "${SB_NEW_VERSION}" ] && [ -n "${SB_NEW_BUILD}" ]; then
@@ -663,11 +706,14 @@ sbo_compare_all() {
 # sbopkg. Always succeed. Set SB_ANSWER (absent, unsupported, none, available,
 # failed, timeout) and SB_COUNT; for unsupported set SB_MATCH_MARKER, the
 # marker of the matching repository, empty when there is none or it could not
-# be read. The comparison is kept in the cache, CACHE/result, for the next
+# be read. SB_REPO_NAME and SB_REPO_BRANCH are those of sbo_repo_select, empty
+# for absent. The comparison is kept in the cache, CACHE/result, for the next
 # query that finds the same marker and packages.
 sbo_query() {
 	local installed release cache key stored
 	SB_ANSWER="" SB_COUNT=0 SB_NET="" SB_MARKER="" SB_MATCH_MARKER=""
+	# Set by sbo_repo_select, which an absent answer does not reach.
+	SB_REPO_NAME="" SB_REPO_BRANCH=""
 	SB_DEADLINE=$(($(date +%s) + CY_SBO_DEADLINE))
 
 	installed=""
@@ -829,20 +875,19 @@ sbo_set_modules() {
 }
 
 # sbo_set_visit NAME WHY - enter NAME, which is loaded, for the build set:
-# block it when it is not for this architecture, or ("restart") when
+# block it ("version") when its new version or build is not in the form that
+# sbo_compare recognises (only a new dependency can get here so: the others
+# were compared), when it is not for this architecture, or ("restart") when
 # SB_RESTART is 1 and it has kernel modules, else walk its REQUIRES, then
 # append it to SB_SET unless it is blocked. Return 1 for a loop (SB_LOOP set),
 # 2 for a read error (SB_ERROR set).
 sbo_set_visit() {
 	local name=$1 requires dep version build
+	local re_version='^[A-Za-z0-9._+~]+$' re_build='^[0-9]+$'
 	local -a deps
 	[ "${SBS_STATE[${name}]:-}" != done ] || return 0
 	version=$(sbo_info_get "${SB_INFO[${name}]}" VERSION)
 	build=$(sbo_slackbuild_build "${SBS_SB[${name}]}") || build=""
-	if [ -z "${version}" ] || [ -z "${build}" ]; then
-		SB_ERROR="cannot read the version of ${name}"
-		return 2
-	fi
 	SB_WHY[${name}]=$2
 	SB_OLD[${name}]=""
 	if [ -n "${SBS_INST_VER[${name}]+x}" ]; then
@@ -851,7 +896,9 @@ sbo_set_visit() {
 	SB_NEW[${name}]=${version}-${build}
 	SBS_STATE[${name}]=visiting
 	SBS_STACK+=("${name}")
-	if sbo_set_unsupported "${name}"; then
+	if ! [[ ${version} =~ ${re_version} ]] || ! [[ ${build} =~ ${re_build} ]]; then
+		SB_BLOCKED[${name}]=version
+	elif sbo_set_unsupported "${name}"; then
 		SB_BLOCKED[${name}]=arch
 	elif [ "${SB_RESTART:-0}" = 1 ] && sbo_set_modules "${name}"; then
 		SB_BLOCKED[${name}]=restart
@@ -921,7 +968,7 @@ ${dep}
 			return 2
 		fi
 		class=$(sbo_compare "${SBS_INST_VER[${dep}]}" "${SBS_INST_BUILD[${dep}]}" \
-			"${SB_INFO[${dep}]}" "${SBS_SB[${dep}]}")
+			"${SB_INFO[${dep}]}" "${SBS_SB[${dep}]}" "${SBS_INST_REC[${dep}]}")
 		case "${class}" in
 		update | current)
 			why="dependency ${parent}"
@@ -999,21 +1046,22 @@ sbo_set_prune() {
 # sbo_build_set NAME... - work out what to build to upgrade the installed _SBo
 # packages NAME..., which have an update, read from the source selected by
 # sbo_source_set: the dependencies, by the table of the spec ("The build set").
-# Set SB_SET (names in build order, each once; only what an update that is
-# not blocked needs, see sbo_set_prune), SB_WHY ("update", "dependency
-# PARENT" or "new PARENT"), SB_OLD and SB_NEW (VERSION-BUILD; SB_OLD is empty
-# for a new package), SB_BLOCKED ("missing DEP", "arch", "restart" or "needs
-# NAME" for a name that will not be built, which is not in SB_SET; "restart"
-# only when SB_RESTART is 1, the kernel changed in the run, for an installed
-# _SBo package with files under lib/modules/), SB_NOTES (lines "held
-# NAME PARENT REASON" with REASON installed-newer, not-compared or
-# not-in-repository, "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted
-# NAME PARENT" and "readme PARENT"), SB_INFO (the .info text of each name read,
-# backslash-newline joined) and SB_REQ (the REQUIRES of each name visited that
-# is not for another architecture: the edges the root step follows to skip
-# what needs a package that was not built). Return 1 for a dependency loop,
-# with the names in SB_LOOP; return 2 when the source cannot be read, with a
-# short reason in SB_ERROR. SB_SET is empty on every non-zero return.
+# Set SB_SET (names in build order, each once; only what an update that is not
+# blocked needs, see sbo_set_prune), SB_WHY ("update", "dependency PARENT" or
+# "new PARENT"), SB_OLD and SB_NEW (VERSION-BUILD; SB_OLD is empty for a new
+# package), SB_BLOCKED ("missing DEP", "version", "arch", "restart" or "needs
+# NAME" for a name that will not be built, which is not in SB_SET; "version" for
+# a new dependency whose version or build is not recognised; "restart" only when
+# SB_RESTART is 1, a restart is pending for a new kernel, for an installed _SBo
+# package with files under lib/modules/), SB_NOTES (lines "held NAME PARENT
+# REASON" with REASON installed-newer, not-compared or not-in-repository,
+# "skipped NAME TAG PARENT" with TAG "-" for none, "blacklisted NAME PARENT" and
+# "readme PARENT"), SB_INFO (the .info text of each name read, backslash-newline
+# joined) and SB_REQ (the REQUIRES of each name visited that is not for another
+# architecture: the edges the root step follows to skip what needs a package
+# that was not built). Return 1 for a dependency loop, with the names in
+# SB_LOOP; return 2 when the source cannot be read, with a short reason in
+# SB_ERROR. SB_SET is empty on every non-zero return.
 sbo_build_set() {
 	local record name rc
 	local -A SBS_SB=() SBS_STATE=() SBS_INST_TAG=() SBS_INST_VER=() SBS_INST_BUILD=() SBS_ROOT=()

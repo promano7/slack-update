@@ -715,8 +715,9 @@ update_status_unknown() {
 # ST_SBO, ST_SBO_PACKAGES, ST_SBO_REPO, ST_SBO_UNSUPPORTED and
 # ST_SBO_NOTIFIED. The four Flatpak keys may be missing (an older file): they
 # then read as absent, 0, empty, and 1 when the state is updates-available,
-# else 0. The five SBo keys then read as absent, 0, and three empty values. Returns 0 for a valid file. Otherwise the state
-# is "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for a
+# else 0. The five SBo keys may be missing too: they then read as absent, 0,
+# and three empty values. Returns 0 for a valid file. Otherwise the state is
+# "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for a
 # missing file) and the return value is 1. The file is parsed line by line,
 # never sourced.
 update_status_read() {
@@ -2362,7 +2363,9 @@ upgrade_sbo_next() {
 		;;
 	skipped)
 		case "${RS_SBO_SKIP}" in
-		blocked) next+=("SBo updates are still pending: ${RS_REASON_SBO%: see the lines above} (see the lines under sbo above)") ;;
+		# The reason can go on after the pointer to the lines above,
+		# with a file that could not be written.
+		blocked) next+=("SBo updates are still pending: ${RS_REASON_SBO/: see the lines above/} (see the lines under sbo above)") ;;
 		config) next+=("SBo was not built: ${RS_REASON_SBO}; the SBo updates stay pending") ;;
 		esac
 		;;

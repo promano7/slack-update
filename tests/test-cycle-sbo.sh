@@ -411,8 +411,11 @@ sbo_repo_pkg "${PONCE}" libraries libheld 1.0 1
 sbo_repo_pkg "${PONCE}" libraries libnew 3.0 1
 sbo_repo_pkg "${PONCE}" libraries libblack 1.0 1
 sbo_repo_pkg "${PONCE}" misc solo 2.0 1 "" UNSUPPORTED
+sbo_repo_pkg "${PONCE}" misc app2 2.0 1 libbad
+sbo_repo_pkg "${PONCE}" libraries libbad 1.0-rc1 1
 ponce_commit
 sbo_pkg_add app 1.0 1 _SBo
+sbo_pkg_add app2 1.0 1 _SBo
 sbo_pkg_add libheld 2.0 1 _SBo
 sbo_pkg_add libblack 1.0 1 _SBo
 sbo_pkg_add solo 1.0 1 _SBo
@@ -424,6 +427,8 @@ assert_contains "notes: blacklisted" "blacklisted libblack (needed by app)" "${t
 assert_contains "notes: README" "see the README of app" "${table}"
 assert_contains "notes: missing dependency" "not built: app: missing dependency libgone" "${table}"
 assert_contains "notes: not for this architecture" "not built: solo: not for this architecture" "${table}"
+assert_contains "notes: version not recognised" "not built: libbad: version not recognised" "${table}"
+assert_contains "notes: what needs it" "not built: app2 needs libbad" "${table}"
 assert_equal "notes: libnew is not built, as app is not" 0 \
 	"$(printf '%s\n' "${table}" | grep -cE '^  libnew ')"
 assert_equal "notes: still declined" declined "$(state_get result_sbo)"
@@ -746,6 +751,36 @@ touch -d '2026-01-01 00:00:00' "${PKGS}"/*
 run_with $'y\ny\n'
 assert_equal "modules, no new kernel: every package done" "B:done A:done Z:done" "$(results)"
 
+# A restart pending from an earlier run: no kernel change in this run, but the
+# running kernel is not the installed one.
+build_new
+sbo_pkg_add B 1.0 1 _SBo lib/modules/7.3.6/x.ko
+touch -d '2026-01-01 00:00:00' "${PKGS}"/*
+export FAKE_UNAME_R=7.2.0
+run_with $'y\ny\n' --accepted=reboot-pending
+export FAKE_UNAME_R=7.3.4
+table=$(printf '%s\n' "${OUT}" | sed -n '/^==> sbo$/,/Build and install/p')
+assert_equal "restart pending: no kernel change in this run" "none 0" \
+	"$(state_get result_kernel) $(state_get restart_needed)"
+assert_equal "restart pending: Z done, A and B skipped" "Z:done A:skipped B:skipped" "$(results)"
+assert_equal "restart pending: B is restart first" "restart first" "$(field B 6)"
+assert_contains "restart pending: the table says B waits for a restart" "not built: B: restart first" "${table}"
+assert_equal "restart pending: no call for B or A" 0 "$(sb_calls | grep -c -e ' B$' -e ' A$')"
+
+# A kernel-module package: its version carries the kernel it is built for
+# (7.1.3_7.3.4), compared without it, and the new one, 7.1.4_7.3.4, is done.
+build_new
+src_pkg system V 7.1.4 1
+ponce_commit
+sbo_pkg_add V 7.1.3_7.3.4 1 _SBo lib/modules/7.3.4/misc/v.ko
+touch -d '2026-01-01 00:00:00' "${PKGS}"/*
+sb_ok V 7.1.4 1
+sb_program i.V run "find '${PKGS}' -name 'V-*_SBo' -delete && printf 'PACKAGE NAME:  V-7.1.4_7.3.4-x86_64-1_SBo\\nFILE LIST:\\nlib/modules/7.3.4/misc/v.ko\\n' >'${PKGS}/V-7.1.4_7.3.4-x86_64-1_SBo'"
+run_with $'y\ny\n'
+assert_equal "kernel-module package: the update is built" "7.1.3_7.3.4-1 7.1.4-1" "$(field V 2) $(field V 3)"
+assert_equal "kernel-module package: done" done "$(field V 5)"
+assert_equal "kernel-module package: the step is done" done "$(state_get result_sbo)"
+
 # --- nothing built ---
 build_new
 sb_program i.B run ":"
@@ -796,6 +831,16 @@ assert_equal "signal in -i Z: flatpak was not called" no \
 assert_equal "signal in -i Z: the journal says cancelled for -i Z" cancelled \
 	"$(grep "${TAB}sbo:Z${TAB}sbopkg -B -e stop -i Z${TAB}" "$(run_dirs)/journal" | cut -f6)"
 unset SLACK_UPDATE_FLATPAK FAKE_FLATPAK_DIR
+
+# A signal during sbopkg -i Z, after Z was installed: Z is done.
+build_new
+sb_program i.Z run "find '${PKGS}' -name 'Z-*_SBo' -delete && printf 'PACKAGE NAME:  Z-1.1-x86_64-1_SBo\\nFILE LIST:\\n' >'${PKGS}/Z-1.1-x86_64-1_SBo' && $(signal_text)"
+run_with $'y\ny\n'
+assert_equal "signal in -i Z after the install: cancelled" cancelled "$(state_get result_sbo)"
+assert_equal "signal in -i Z after the install: every package done" "B:done A:done Z:done" "$(results)"
+assert_equal "signal in -i Z after the install: sbo_counts" "3,0,0,0" "$(state_get sbo_counts)"
+assert_equal "signal in -i Z after the install: the journal says done, changed" "done 1" \
+	"$(grep "${TAB}sbo:Z${TAB}sbopkg -B -e stop -i Z${TAB}" "$(run_dirs)/journal" | cut -f6,7 | tr '\t' ' ')"
 
 # A signal during -d: nothing is built.
 build_new

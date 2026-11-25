@@ -150,6 +150,22 @@ sbo_build_set A
 assert_equal "root not in repository: status and reason" "2|1" \
 	"$?|$([ -n "${SB_ERROR}" ] && echo 1)"
 
+fresh; upd A "C"; rp C 2.0-rc1 3
+check "new dependency, version not recognised" ""
+assert_equal "version not recognised: blocked, A needs C" "version|needs C" \
+	"${SB_BLOCKED[C]:-}|${SB_BLOCKED[A]:-}"
+
+fresh; upd A "C"; rp C 2.0 3
+sed -i 's/^BUILD=.*/BUILD=${BUILD:-3a}/' "${repo}/misc/C/C.SlackBuild"
+check "new dependency, build not recognised" ""
+assert_equal "build not recognised: blocked, A needs C" "version|needs C" \
+	"${SB_BLOCKED[C]:-}|${SB_BLOCKED[A]:-}"
+
+fresh; upd A "K"; rp K 7.1.4 1
+sbo_pkg_add K 7.1.4_6.12.1 1 _SBo lib/modules/6.12.1/misc/k.ko
+check "kernel-module dependency: compared without its kernel suffix" "K A"
+assert_equal "kernel-module dependency: why" "dependency A" "${SB_WHY[K]}"
+
 fresh; upd A "M"
 check "missing dependency" ""
 assert_equal "missing dependency: blocked" "missing M" "${SB_BLOCKED[A]}"

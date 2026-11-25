@@ -434,6 +434,20 @@ status_seed state=updates-available sbo=available sbo_packages=3 \
 run_update status
 assert_equal "good new keys: exit" 1 "${STATUS}"
 
+# Two checks in one process (watch): when SBo is absent at the second, the
+# repository of the first is not kept.
+env_new
+slackpkg_no_updates
+sbo_case none
+printf '76\n' >"${FAKE_BUS_ANSWERS}"
+export FAKE_SLEEP_RUN="[ ! -f '${XDG_STATE_HOME}/slack-update/status' ] || rm -f '${CY_PKG_DB}'/*_SBo"
+run_update watch
+unset FAKE_SLEEP_RUN
+assert_equal "watch, SBo gone at the second check: two checks" 2 \
+	"$(grep -c '^check-updates' "${FAKE_SLACKPKG_DIR}/calls.log")"
+assert_equal "watch, SBo gone at the second check: sbo and sbo_repo" "absent|" \
+	"$(status_get sbo)|$(status_get sbo_repo)"
+
 # The default of the lock wait of watch.
 assert_contains "watch lock wait default" 'SLACK_UPDATE_WATCH_LOCK_WAIT:-1030' "$(cat "${SLACK_UPDATE}")"
 

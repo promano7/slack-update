@@ -1469,7 +1469,8 @@ root_sbo_updates() {
 		rel=$(sbo_path "${name}") || continue
 		info=$(sbo_cat "${rel}/${name}.info") || return 1
 		slackbuild=$(sbo_cat "${rel}/${name}.SlackBuild") || return 1
-		class=$(sbo_compare "${version}" "${build}" "${info}" "${slackbuild}")
+		class=$(sbo_compare "${version}" "${build}" "${info}" "${slackbuild}" \
+			"$(sbo_record "${name}" "${version}" "${build}")")
 		[ "${class}" != update ] || ROOT_SBO_UPDATES+=("${name}")
 	done < <(sbo_installed)
 	return 0
@@ -1490,7 +1491,8 @@ root_sbo_blocked_text() {
 	local why=${SB_BLOCKED[$1]}
 	case "${why}" in
 	arch) printf 'not built: %s: not for this architecture\n' "$1" ;;
-	restart) printf 'not built: %s: restart first (it has kernel modules and this run installed a new kernel)\n' "$1" ;;
+	version) printf 'not built: %s: version not recognised\n' "$1" ;;
+	restart) printf 'not built: %s: restart first (it has kernel modules and a restart is pending for a new kernel)\n' "$1" ;;
 	"missing "*) printf 'not built: %s: missing dependency %s\n' "$1" "${why#missing }" ;;
 	"needs "*) printf 'not built: %s needs %s\n' "$1" "${why#needs }" ;;
 	*) printf 'not built: %s: %s\n' "$1" "${why}" ;;
@@ -1572,6 +1574,7 @@ root_sbo_blocked_reason() {
 	local why=${SB_BLOCKED[$1]}
 	case "${why}" in
 	arch) printf 'not for this architecture\n' ;;
+	version) printf 'version not recognised\n' ;;
 	restart) printf 'restart first\n' ;;
 	"missing "*) printf 'missing dependency %s\n' "${why#missing }" ;;
 	*) printf '%s\n' "${why}" ;;
@@ -1746,14 +1749,18 @@ root_sbo_new_with_sum() {
 # root_sbo_installed_new NAME STAMP - succeed when the package database holds
 # NAME at its new version and build (SB_NEW) with the _SBo tag, and that entry
 # is not older than STAMP, which was touched just before "sbopkg -i": it was
-# written by that call (a rebuild at the same version rewrites it).
+# written by that call (a rebuild at the same version rewrites it). A
+# kernel-module package has the version NEWVERSION_KERNEL, for any KERNEL.
 root_sbo_installed_new() {
 	local name=$1 stamp=$2 record version=${SB_NEW[$1]%-*} build=${SB_NEW[$1]##*-}
-	for record in "${CY_PKG_DB}/${name}-${version}-"*"-${build}_SBo"; do
+	for record in "${CY_PKG_DB}/${name}-${version}"*"-${build}_SBo"; do
 		[ -f "${record}" ] || continue
 		cycle_pkg_split "${record##*/}"
-		[ "${PK_NAME}" = "${name}" ] && [ "${PK_VERSION}" = "${version}" ] &&
-			[ "${PK_BUILD}" = "${build}_SBo" ] || continue
+		[ "${PK_NAME}" = "${name}" ] && [ "${PK_BUILD}" = "${build}_SBo" ] || continue
+		case "${PK_VERSION}" in
+		"${version}" | "${version}_"?*) ;;
+		*) continue ;;
+		esac
 		[ "${stamp}" -nt "${record}" ] || return 0
 	done
 	return 1
@@ -1780,13 +1787,15 @@ root_sbo_call() {
 
 # root_sbo_passes - the steps 6 to 8 of the step sbo, after the yes at the
 # question: download the sources of each package of SB_SET in build order and
-# check them, then build and install each package whose sources are there,
-# in build order, judged from the package database. A package that needs
-# one that was not built, directly or not, is skipped with that name. (A
-# package that waits for a restart after a new kernel is blocked already by
-# sbo_build_set.) A call that finds another sbopkg running fails the step and no
-# later package is tried; a signal cancels the step. Then write sbo-results
-# and end the step. Uses the variables of root_step_sbo, as root_sbo_end does.
+# check them, then build and install each package whose sources are there, in
+# build order, judged from the package database. A package that needs one that
+# was not built, directly or not, is skipped with that name. (A package that
+# waits for a restart after a new kernel is blocked already by sbo_build_set.)
+# The package in flight at a signal during "sbopkg -i" is done when its new
+# entry is there already, else skipped. A call that finds another sbopkg running
+# fails the step and no later package is tried; a signal cancels the step. Then
+# write sbo-results and end the step. Uses the variables of root_step_sbo, as
+# root_sbo_end does.
 root_sbo_passes() {
 	local name stop="" where="" ciso cstart result stamp=${RUN_DIR}/sbo-stamp
 	ROOT_SBO_RES=() ROOT_SBO_REASON=() ROOT_SBO_LOG=() ROOT_SBO_CAUSE=()
@@ -1855,7 +1864,13 @@ root_sbo_passes() {
 			fi
 			if root_signal_seen; then
 				stop=signal where="during sbopkg -i ${name}"
-				root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" cancelled -
+				# The package may be installed already.
+				if root_sbo_installed_new "${name}" "${stamp}"; then
+					root_sbo_mark "${name}" done ""
+					root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" done 1
+				else
+					root_journal "${ciso}" "sbo:${name}" "sbopkg -B -e stop -i ${name}" "${SP_EXIT}" "${cstart}" cancelled -
+				fi
 				break
 			fi
 			if root_sbo_installed_new "${name}" "${stamp}"; then
@@ -2004,9 +2019,13 @@ root_step_sbo() {
 		return 0
 	fi
 	rc=0
-	# After a new kernel, a package with kernel modules waits for the
-	# restart: it would be built for the running kernel.
-	SB_RESTART=${RUN_RESTART}
+	# While a restart is pending for a new kernel, of this run or of an
+	# earlier one, a package with kernel modules waits for the restart: it
+	# would be built for the running kernel.
+	SB_RESTART=0
+	if [ "${RUN_RESTART}" -eq 1 ] || cycle_reboot_pending; then
+		SB_RESTART=1
+	fi
 	sbo_build_set "${ROOT_SBO_UPDATES[@]}" || rc=$?
 	root_sbo_cancelled "while the build set was worked out" && return 0
 	case "${rc}" in

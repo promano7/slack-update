@@ -245,6 +245,15 @@ assert_contains "all blocked: Next says still pending and why" \
 	"SBo updates are still pending: no SBo update can be built (see the lines under sbo above)" "$(next_lines)"
 assert_equal "all blocked: no 'not built' line" 0 "$(next_lines | grep -c 'not built')"
 
+# The same when sbo-results could not be written: the Next line still drops
+# the pointer to the lines above.
+new_upgrade
+seed "" "" skipped "no SBo update can be built: see the lines above; /x/sbo-results could not be written" 0,0,0,2 blocked
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "all blocked, no sbo-results: Next says still pending and why" \
+	"SBo updates are still pending: no SBo update can be built; /x/sbo-results could not be written (see the lines under sbo above)" \
+	"$(next_lines)"
+
 # --- no sbopkg: no sbo line at all, the output of today ---
 new_upgrade
 export SLACK_UPDATE_SBOPKG="${FIXTURE}/no-such-sbopkg"

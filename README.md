@@ -216,8 +216,8 @@ Every network command runs with `LC_ALL=C` and a limit of 120 seconds, and the
 whole SBo query has a limit of 300 seconds; the check never writes outside your
 home. A cache that cannot be written, or a network that does not answer, gives
 `failed`, never the cached answer. A damaged cache is removed and fetched
-again. The rsync repository's GPG signatures are not checked here: the check only
-decides whether to notify, and what is built comes from sbopkg's own copy.
+again. The rsync repository's GPG signatures are not checked here: the check
+only decides whether to notify, and what is built comes from sbopkg's own copy.
 
 ### Exit status
 
@@ -289,8 +289,8 @@ directory as the files of `broken`.
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
-until the next check. The SBo cache is in `~/.cache/slack-update/sbo/`, not here;
-it can be deleted too.
+until the next check. The SBo cache is in `~/.cache/slack-update/sbo/`, not
+here; it can be deleted too.
 
 ## Upgrade
 
@@ -527,8 +527,9 @@ What the step does:
    files is used. `-B` is safe because you confirmed at step 3. Your sbopkg
    build options (`options.sbopkg`) apply as they always do.
 6. **Judge.** A package is `done` only when `/var/log/packages` holds
-   `NAME-NEWVERSION-ARCH-NEWBUILD_SBo` and that entry was written by this
-   invocation; the exit code of sbopkg is not used. Any other outcome is
+   `NAME-NEWVERSION-ARCH-NEWBUILD_SBo` (for a kernel-module package,
+   `NAME-NEWVERSION_KERNEL-ARCH-NEWBUILD_SBo`) and that entry was written by
+   this invocation; the exit code of sbopkg is not used. Any other outcome is
    `failed` (its log is `sbo-NAME.log` in the run directory), and every package
    that needs a failed one, directly or not, is `skipped` with its name; the
    others go on.
@@ -542,6 +543,7 @@ What the step does:
 | In `/etc/sbopkg/blacklist` and installed | Never touched; listed as blacklisted. |
 | In the blacklist and not installed | The package that needs it is not built. |
 | Not installed and not in the repository | The package that needs it is not built; the missing name is listed. |
+| Not installed, in the repository, with a version or build that is not recognised | Not built, listed as "version not recognised"; the package that needs it is not built. |
 | `%README%` | Listed as "see the README of NAME". |
 
 What only a package that is not built needed is not built either. A dependency
@@ -550,13 +552,14 @@ package whose download is `UNSUPPORTED` or `UNTESTED` for this architecture is
 listed as not for this architecture and not built, and the packages that need it
 are skipped.
 
-**Kernel modules.** When the run changed the kernel, a package of the set with
-files under `lib/modules/` is not built: it would be built for the running
-kernel. The notes say "restart first", and the packages that need it are not
-built either. After the restart the next run builds it. When every update is
-blocked in this way (or for any of the reasons above), the step shows the table
-of the notes, asks nothing, and is `skipped`; it comes back at each run until
-the repository changes or the cause is gone.
+**Kernel modules.** While a restart is pending for a new kernel, installed by
+this run or by an earlier one (the running kernel is not an installed one), a
+package of the set with files under `lib/modules/` is not built: it would be
+built for the running kernel. The notes say "restart first", and the packages
+that need it are not built either. After the restart the next run builds it.
+When every update is blocked in this way (or for any of the reasons above),
+the step shows the table of the notes, asks nothing, and is `skipped`; it comes
+back at each run until the repository changes or the cause is gone.
 
 **sbopkg keeps the terminal.** In the download and build steps sbopkg runs under
 `script`, attached to your terminal, as slackpkg does, and its output is
@@ -745,12 +748,13 @@ that runs as root. This is the same as typing `su` in your own terminal.
 | 64 | Wrong command line | Wrong command line |
 
 A run is **completed with warnings** when `clean-system` was skipped by its
-guard, the SBo step ended `incomplete`, `failed` or `cancelled`, a Flatpak step failed or was cancelled, `.new` files are left in `/etc`, a restart is needed for a new kernel,
-blacklist lines were lost, the journal could not be written, or the breakage
-check after the upgrade found a new problem or did not finish. It **failed**
-when a step failed or the kernel check failed. It was **cancelled** when you
-cancelled at a slackpkg step, pressed `Ctrl+C` before the SBo and Flatpak steps, or
-declined to continue after the ChangeLog.
+guard, the SBo step ended `incomplete`, `failed` or `cancelled`, a Flatpak step
+failed or was cancelled, `.new` files are left in `/etc`, a restart is needed
+for a new kernel, blacklist lines were lost, the journal could not be written,
+or the breakage check after the upgrade found a new problem or did not finish.
+It **failed** when a step failed or the kernel check failed. It was
+**cancelled** when you cancelled at a slackpkg step, pressed `Ctrl+C` before the
+SBo and Flatpak steps, or declined to continue after the ChangeLog.
 
 ### The summary
 
@@ -881,7 +885,10 @@ When the directory of a run already exists, the next one is named
   two repositories are supported, `SBo-git current` on -current and `SBo
   <release>` on a stable release (not `SBo master`, `local` or a custom one).
   Packages that depend on an upgraded one are not rebuilt (reverse
-  dependencies); the breakage check names them. The tool does not edit sbopkg's
+  dependencies); the breakage check names them. A kernel-module package
+  (`virtualbox-kernel`, `nvidia-kernel`), whose version ends in the kernel it
+  was built for, is compared without that suffix, and is built for the running
+  kernel. The tool does not edit sbopkg's
   configuration, blacklist, queue files or build options, and does not install
   an SBo package that is not installed, except a missing dependency of an
   update. slackpkg+, sbotools, sboui and slpkg are not used.

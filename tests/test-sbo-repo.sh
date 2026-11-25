@@ -59,6 +59,16 @@ conf_is 'OTHER=1' ""
 conf_is '# REPO_BRANCH=zzz' ""
 conf_is 'REPO_BRANCH=a
 REPO_BRANCH=b' b
+conf_is 'REPO_BRANCH=y
+REPO_BRANCH=${REPO_BRANCH:-current}' y
+conf_is 'REPO_BRANCH=y
+REPO_BRANCH="${REPO_BRANCH:-current}"' y
+conf_is 'REPO_BRANCH=
+REPO_BRANCH=${REPO_BRANCH:-current}' current
+conf_is 'REPO_BRANCH=${REPO_BRANCH:-a}
+REPO_BRANCH=${REPO_BRANCH:-b}' a
+conf_is 'REPO_BRANCH=y
+REPO_BRANCH=z' z
 conf_fails 'REPO_BRANCH=$(cat /x)'
 conf_fails 'REPO_BRANCH=${OTHER:-current}'
 conf_fails 'REPO_BRANCH="a$b"'
@@ -170,6 +180,37 @@ cmp_is 1.0 x 1.1 1 not-compared
 cmp_is "" 1 1.1 1 not-compared
 cmp_is 1.0 1 1.1 "" not-compared
 cmp_is 1.0 1 '1.1 2' 1 not-compared
+
+# A kernel-module package: its version carries the kernel it was built for,
+# VERSION_KERNEL, and its file list has files under lib/modules/KERNEL/.
+rm -f "${CY_PKG_DB:?}"/*
+sbo_pkg_add virtualbox-kernel 7.1.4_6.12.1 1 _SBo lib/modules/6.12.1/misc/vboxdrv.ko
+vbox_record=${CY_PKG_DB}/virtualbox-kernel-7.1.4_6.12.1-x86_64-1_SBo
+sbo_pkg_add nvidia-kernel 580.95_6.12 1 _SBo lib/modules/6.12/kernel/nvidia.ko
+nvidia_record=${CY_PKG_DB}/nvidia-kernel-580.95_6.12-x86_64-1_SBo
+sbo_pkg_add other-kernel 7.1.4_6.12.1 1 _SBo lib/modules/6.13.0/misc/x.ko
+other_record=${CY_PKG_DB}/other-kernel-7.1.4_6.12.1-x86_64-1_SBo
+sbo_pkg_add empty-kernel 7.1.4_6.12.1 1 _SBo lib/modules/6.12.1/
+empty_record=${CY_PKG_DB}/empty-kernel-7.1.4_6.12.1-x86_64-1_SBo
+
+# kcmp_is RECORD V1 B1 V2 B2 EXPECTED - cmp_is with the installed record.
+kcmp_is() {
+	local info slackbuild
+	info="VERSION=\"$4\""
+	slackbuild="BUILD=\${BUILD:-$5}"
+	assert_equal "compare $2-$3 (${1##*/}) with $4-$5" "$6" \
+		"$(sbo_compare "$2" "$3" "${info}" "${slackbuild}" "$1")"
+}
+kcmp_is "${vbox_record}" 7.1.4_6.12.1 1 7.1.4 1 current
+kcmp_is "${vbox_record}" 7.1.4_6.12.1 1 7.1.6 1 update
+kcmp_is "${vbox_record}" 7.1.4_6.12.1 1 7.1.2 1 installed-newer
+kcmp_is "${nvidia_record}" 580.95_6.12 1 580.95.05 1 update
+kcmp_is "${other_record}" 7.1.4_6.12.1 1 7.1.4 1 installed-newer
+kcmp_is "${empty_record}" 7.1.4_6.12.1 1 7.1.4 1 installed-newer
+kcmp_is "" 7.1.4_6.12.1 1 7.1.4 1 installed-newer
+assert_equal "the record of an installed package" "${vbox_record}" \
+	"$(sbo_record virtualbox-kernel 7.1.4_6.12.1 1)"
+assert_equal "no record for another version" "" "$(sbo_record virtualbox-kernel 7.1.4 1)"
 
 sbo_compare 1.0 1 'VERSION="1.1"' 'BUILD=${BUILD:-3}' >/dev/null
 assert_equal "new version set" 1.1 "${SB_NEW_VERSION}"
