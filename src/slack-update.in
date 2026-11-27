@@ -489,11 +489,52 @@ broken_plural() {
 	fi
 }
 
+# broken_advice FINDINGS - print the rebuild advice for the _SBo packages of
+# the missing-lib and python-dir lines of the file FINDINGS (fields 1 and 2
+# of the --tsv form: the kind and the full package name), or nothing: when
+# sbopkg is not there, or none of those packages has the _SBo tag, the local
+# copy of the repository is not read. When the copy cannot be used, print one
+# line "No rebuild command: REASON". The advice only reads files, and a
+# failure in it is shown as a reason, never as a failure of the check.
+broken_advice() {
+	local kind full rest restart=0 block
+	local -a names=()
+	cycle_config
+	CY_PKG_DB=${BROKEN_PKG_DB}
+	sbo_present || return 0
+	while IFS=$'\t' read -r kind full rest; do
+		case "${kind}" in
+		missing-lib | python-dir) ;;
+		*) continue ;;
+		esac
+		[ "$(broken_tag "${full}")" = "_SBo" ] || continue
+		names+=("$(broken_package_name "${full}")")
+	done <"$1"
+	[ "${#names[@]}" -gt 0 ] || return 0
+	if ! sbo_advice_source; then
+		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
+		return 0
+	fi
+	if cycle_reboot_pending; then
+		restart=1
+	fi
+	sbo_advice "${restart}" "${names[@]}"
+	block=$(sbo_advice_text "To rebuild the broken SBo packages, run as root:")
+	[ -n "${block}" ] || return 0
+	if [ "${#SB_ADV_ORDER[@]}" -eq 0 ]; then
+		# Only "No command for:": the header would promise a command.
+		block=${block#*$'\n'}
+	fi
+	printf '%s\n' "${block}"
+	printf 'Then run slack-update broken again to see what remains.\n'
+	return 0
+}
+
 # broken_report_text ENRICHED - the report for people.
 broken_report_text() {
 	local enriched=$1 broken="${BROKEN_TMP}/broken-lines"
 	local kind full path detail origin mark current="" tag label
-	local origin_name origin_date origin_kind count=0 bundled
+	local origin_name origin_date origin_kind count=0 bundled advice
 	local -A package_mark=()
 
 	{ grep -E '^(missing-lib|python-dir)'$'\t' "${enriched}" || true; } |
@@ -548,6 +589,11 @@ broken_report_text() {
 		printf '    it was shipped by %s, %s on %s\n' "${origin_name}" \
 			"${origin_kind}" "${origin_date}"
 	done <"${broken}"
+
+	advice=$(broken_advice "${broken}")
+	if [ -n "${advice}" ]; then
+		printf '\n%s\n' "${advice}"
+	fi
 
 	bundled=$(grep -c '^bundled-lib'$'\t' "${enriched}")
 	if [ "${bundled}" -gt 0 ]; then

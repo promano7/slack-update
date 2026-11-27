@@ -56,6 +56,10 @@ fixture_new() {
 	export XDG_STATE_HOME="${FIXTURE}/state"
 	export HOME="${FIXTURE}/home"
 	export FAKE_LDD_DIR="${FIXTURE}/ldd"
+	# The rebuild advice reads sbopkg and its files only through the root
+	# above, and only when sbopkg is there: by default it is not.
+	export SLACK_UPDATE_TEST_MODE=1
+	export SLACK_UPDATE_SBOPKG=/nonexistent
 }
 
 # fixture_stock NAME... - add package names to the stock package list.
