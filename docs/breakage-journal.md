@@ -327,3 +327,35 @@ VirtualBox snapshot was taken by the author before the removal.
 What this entry shows: the check reports a real breakage, the program that
 breaks and the library it lacks, and names the package that shipped that
 library. It found one error in the command, the date of a removal.
+
+### 2026-11-27 - a library needed under an old soname (Milestone 7)
+
+The exit run of Milestone 7: with a snapshot taken, break an `_SBo` package in
+a way that a rebuild of it repairs, follow the command that `slack-update
+broken` prints, and see the package gone. Recorded as fact 158 of
+[verified-facts.md](verified-facts.md).
+
+Choice: `tepl-6.8.0-x86_64-1_SBo`, at its repository version, whose library
+`/usr/lib64/libtepl-6.so.4` needs ICU. No other installed package uses it. A
+removed library would not do, since a rebuild needs the library; so the library
+was made to need ICU under sonames the system no longer has, as if `tepl` had
+been built before an ICU upgrade: `patchelf --replace-needed` turned
+`libicuuc.so.79` and `libicui18n.so.79` into `libicuuc.so.77` and
+`libicui18n.so.77` (the system has ICU 78 and 79). The original file was kept
+in `/root`.
+
+- `slack-update broken` reported `tepl-6.8.0-x86_64-1_SBo (tag _SBo) - new
+  since the check of 2026-11-27 16:23` with the two missing libraries, and the
+  advice: "To rebuild the broken SBo packages, run as root:", `sbopkg -i tepl`,
+  "Then run slack-update broken again to see what remains."
+- The author ran `sbopkg -i tepl` as root. sbopkg asked only to proceed, built
+  `tepl` against ICU 79.1 and reinstalled the same version. (It was run a
+  second time by mistake, with the same result.)
+- `slack-update broken` then printed "No breakage detected by these checks.",
+  and the library names `libicuuc.so.79` and `libicui18n.so.79` again.
+- Nothing else changed: the known `bundled-lib` line of `muffin` was shown
+  before and after, with the same counts (60 third-party packages, 179 ELF
+  files).
+
+What this entry shows: for a broken `_SBo` package the check gives the command
+that repairs it, and the command works as printed.

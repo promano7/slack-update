@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-27):** Milestones 0 to 6 are closed. Milestone 1 closed
+**Status (2026-11-27):** Milestones 0 to 7 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -39,12 +39,13 @@ check-root` passed (fact 143), and five real runs upgraded an SBo package
 (runs 21, 23, 25 and 26, and run 22, whose build failed and was reported with
 the package name while the rest of the run went on; facts 145 to 147, 149 and
 150). Milestone 7 (rebuild advice; D23 settled, design in
-`docs/design/milestone-7-rebuild-advice.md`) has its code done on 2026-11-27:
-the advice in `slack-update broken` and in the summary of a run, and the
-notification for SBo kernel-module packages after a restart. `sudo make
-check-root` passed (fact 157); it waits for its exit run. The one-line command form
-`sbopkg -i "A B"` was kept by the author after `sbopkg -i` was measured with
-two packages (facts 155 and 156). Milestone 8 is not started;
+`docs/design/milestone-7-rebuild-advice.md`) closed on 2026-11-27: the advice
+in `slack-update broken` and in the summary of a run, and the notification for
+SBo kernel-module packages after a restart. The one-line command form
+`sbopkg -i "A B"` was kept after `sbopkg -i` was measured with two packages
+(facts 155 and 156), `sudo make check-root` passed (fact 157), and in the exit
+run the command that `broken` printed repaired a broken `_SBo` package (fact
+158). Milestone 8 is not started;
 a few measurements for it were made early and are already ticked.
 
 ## How to read this file
@@ -542,6 +543,16 @@ exact command that rebuilds it.
 Exit criteria: one real breakage, or one made as in Milestone 1c,
 listed with a command that repaired it when the user ran it.
 
+Met on 2026-11-27. The code was tested in `make check` with a fake sbopkg and
+fake package databases, and `sudo make check-root` passed (fact 157). The
+command form was measured first (facts 155 and 156). In the exit run the
+library of `tepl-6.8.0-x86_64-1_SBo` was made to need ICU under sonames the
+system no longer has; `slack-update broken` listed the package with
+`sbopkg -i tepl`, the author ran that command as root, and `broken` then
+reported no breakage (fact 158, and the entry of 2026-11-27 in the breakage
+journal). The kernel-module part is tested in `make check` only: no `_SBo`
+kernel-module package is installed on the test machine (fact 154).
+
 ## Milestone 8 - Cinnamon SlackBuilds (csb)
 
 Goal: tell the user when csb has newer packages or when installed csb packages
@@ -591,7 +602,7 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27), 7 (2026-11-27) |
 | -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21), 6 (2026-11-27) |
 | -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
@@ -599,9 +610,9 @@ to run commands as root on it.
 | -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21), 5 (2026-11-24) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
-matters only for the tray; Milestones 5 and 6 are listed on the desktops of
+matters only for the tray; Milestones 5 to 7 are listed on the desktops of
 their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
-runs 21 and 26 for Milestone 6). Planned rows, not
+runs 21 and 26 for Milestone 6, the exit run for Milestone 7). Planned rows, not
 started: Slackware 16.0; slackpkg+.
 
 ## Open decisions
