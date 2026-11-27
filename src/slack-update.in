@@ -495,12 +495,14 @@ broken_plural() {
 # sbopkg is not there, or none of those packages has the _SBo tag, the local
 # copy of the repository is not read. When the copy cannot be used, print one
 # line "No rebuild command: REASON". The advice only reads files, and a
-# failure in it is shown as a reason, never as a failure of the check.
+# failure in it is shown as a reason, never as a failure of the check. The
+# package database is BROKEN_PKG_DB when broken_config has set it, else the
+# one of the cycle, so that this runs outside "broken" too.
 broken_advice() {
 	local kind full rest restart=0 block
 	local -a names=()
 	cycle_config
-	CY_PKG_DB=${BROKEN_PKG_DB}
+	CY_PKG_DB=${BROKEN_PKG_DB:-${CY_PKG_DB}}
 	sbo_present || return 0
 	while IFS=$'\t' read -r kind full rest; do
 		case "${kind}" in
