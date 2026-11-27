@@ -77,7 +77,7 @@ new_upgrade() {
 	export SLACK_UPDATE_SBOPKG="${tests_dir}/fake-sbopkg.sh"
 	export FAKE_SBOPKG_DIR="${FIXTURE}/sbopkg"
 	mkdir -p "${FAKE_SBOPKG_DIR}"
-	rm -f "${FIXTURE}/seed-results" "${FIXTURE}/seed-restart"
+	rm -f "${FIXTURE}/seed-results" "${FIXTURE}/seed-restart" "${FIXTURE}/seed-modules"
 }
 
 # program SUB EXT CONTENT - write a file of the programmed fake slackpkg.
@@ -131,6 +131,11 @@ journal=\$(sed -n 's/^journal=//p' "\${state}")
 mv "\${state}.new" "\${state}"
 if [ -f "${FIXTURE}/seed-restart" ]; then
 	sed -i 's/^restart_needed=.*/restart_needed=1/' "\${state}"
+fi
+if [ -f "${FIXTURE}/seed-modules" ]; then
+	IFS='|' read -r mk mp <"${FIXTURE}/seed-modules"
+	sed -i -e '/^modules_kernels=/d' -e '/^modules_packages=/d' "\${state}"
+	printf 'modules_kernels=%s\nmodules_packages=%s\n' "\${mk}" "\${mp}" >>"\${state}"
 fi
 if [ -f "${FIXTURE}/seed-results" ]; then
 	cp "${FIXTURE}/seed-results" "\${journal%/*}/sbo-results"
@@ -220,6 +225,87 @@ assert_equal "advice, restart: exit 1" 1 "${STATUS}"
 assert_contains "advice, restart: no command" "No command for:
   foo: has kernel modules and a restart is pending: rebuild it after the restart" "$(summary)"
 assert_equal "advice, restart: no sbopkg -i line" 0 "$(summary | grep -c 'sbopkg -i foo')"
+
+# --- kernel-module packages: a restart pending, foo in the record ---
+new_upgrade
+advice_copy
+pkg_add foo-1.0-x86_64-1_SBo usr/bin/foo lib/modules/7.3.4/extra/foo.ko
+: >"${FIXTURE}/seed-restart"
+printf '7.3.6|foo\n' >"${FIXTURE}/seed-modules"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "modules, restart: exit code unchanged" 0 "${STATUS}"
+assert_contains "modules, restart: the header and the command" \
+	"After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:
+  sbopkg -i foo" "$(summary)"
+assert_equal "modules, restart: after the restart line, before Next" \
+	"A restart is needed to use the new kernel.|After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:|Next:" \
+	"$(summary | grep -E '^(A restart is needed|After the restart, rebuild|Next:)' | paste -sd'|')"
+assert_equal "modules, restart: Next items in order" \
+	"after the restart, rebuild the SBo kernel-module packages as shown above|restart the machine to use the new kernel" \
+	"$(next_lines | sed -n 's/^  - //p' | grep -e 'after the restart' -e 'restart the machine' | paste -sd'|')"
+
+# --- kernel-module packages: the copy of the repository cannot be used ---
+new_upgrade
+: >"${FIXTURE}/seed-restart"
+printf '7.3.6|foo\n' >"${FIXTURE}/seed-modules"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "modules, no source: the header" \
+	"After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:" "$(summary)"
+assert_equal "modules, no source: a reason" 1 "$(summary | grep -c '^No rebuild command: ')"
+assert_equal "modules, no source: no command" 0 "$(summary | grep -c 'sbopkg -i foo')"
+
+# --- kernel-module packages: an empty record ---
+new_upgrade
+advice_copy
+: >"${FIXTURE}/seed-restart"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "modules, empty record: no block" 0 "$(summary | grep -c 'kernel-module packages')"
+
+# --- kernel-module packages: no sbopkg ---
+new_upgrade
+advice_copy
+export SLACK_UPDATE_SBOPKG="${FIXTURE}/no-such-sbopkg"
+: >"${FIXTURE}/seed-restart"
+printf '7.3.6|foo\n' >"${FIXTURE}/seed-modules"
+seed "" "" skipped "sbopkg is not installed" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "modules, no sbopkg: no block" 0 "$(summary | grep -c 'kernel-module packages')"
+assert_equal "modules, no sbopkg: no Next item" 0 "$(next_lines | grep -c 'kernel-module')"
+
+# --- kernel-module packages: after the restart, the record carried ---
+new_upgrade
+advice_copy
+pkg_remove kernel-generic-7.3.4-x86_64-1
+pkg_add kernel-generic-7.3.6-x86_64-1 boot/vmlinuz-7.3.6 lib/modules/7.3.6/
+pkg_add foo-1.0-x86_64-1_SBo usr/bin/foo lib/modules/7.3.4/extra/foo.ko
+pkg_add bar-1.0-x86_64-1_SBo usr/bin/bar lib/modules/7.3.6/extra/bar.ko
+export FAKE_UNAME_R=7.3.6
+printf '7.3.6|foo bar\n' >"${FIXTURE}/seed-modules"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "modules, after: the header and the command" \
+	"These SBo kernel-module packages have no module for the running kernel 7.3.6 yet; rebuild them, as root:
+  sbopkg -i foo" "$(summary)"
+assert_equal "modules, after: only foo, which still lacks its module" 0 "$(summary | grep -c 'sbopkg -i .*bar')"
+assert_equal "modules, after: no restart line" 0 "$(summary | grep -c 'A restart is needed')"
+assert_contains "modules, after: Next" \
+	"rebuild the SBo kernel-module packages as shown above" "$(next_lines)"
+assert_equal "modules, after: not the restart wording" 0 "$(next_lines | grep -c 'after the restart')"
+
+# --- kernel-module packages: after the restart, every package rebuilt ---
+new_upgrade
+advice_copy
+pkg_remove kernel-generic-7.3.4-x86_64-1
+pkg_add kernel-generic-7.3.6-x86_64-1 boot/vmlinuz-7.3.6 lib/modules/7.3.6/
+pkg_add foo-1.0-x86_64-1_SBo usr/bin/foo lib/modules/7.3.6/extra/foo.ko
+export FAKE_UNAME_R=7.3.6
+printf '7.3.6|foo\n' >"${FIXTURE}/seed-modules"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "modules, rebuilt: no block" 0 "$(summary | grep -c 'kernel-module packages')"
 
 # --- advice: a new finding in a _csb package only ---
 new_upgrade

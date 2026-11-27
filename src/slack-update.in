@@ -489,6 +489,31 @@ broken_plural() {
 	fi
 }
 
+# advice_block HEADER RESTART NAME... - print the rebuild advice for the _SBo
+# packages NAME (see sbo_advice; RESTART is 1 when a restart is pending): the
+# text of sbo_advice_text under HEADER, or, when the local copy of the
+# repository cannot be used, one line "No rebuild command: REASON". Print
+# nothing when there is neither a command nor a name without one. The advice
+# only reads files, and a failure in it is shown as a reason. The caller runs
+# this in a command substitution, as sbo_advice_source sets the SB_ variables
+# and broken_advice and modules_advice call cycle_config.
+advice_block() {
+	local header=$1 restart=$2 block
+	shift 2
+	if ! sbo_advice_source; then
+		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
+		return 0
+	fi
+	sbo_advice "${restart}" "$@"
+	block=$(sbo_advice_text "${header}")
+	[ -n "${block}" ] || return 0
+	if [ "${#SB_ADV_ORDER[@]}" -eq 0 ]; then
+		# Only "No command for:": the header would promise a command.
+		block=${block#*$'\n'}
+	fi
+	printf '%s\n' "${block}"
+}
+
 # broken_advice FINDINGS - print the rebuild advice for the _SBo packages of
 # the missing-lib and python-dir lines of the file FINDINGS (fields 1 and 2
 # of the --tsv form: the kind and the full package name), or nothing: when
@@ -515,21 +540,15 @@ broken_advice() {
 		names+=("$(broken_package_name "${full}")")
 	done <"$1"
 	[ "${#names[@]}" -gt 0 ] || return 0
-	if ! sbo_advice_source; then
-		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
-		return 0
-	fi
 	if [ "${2:-0}" = 1 ] || cycle_reboot_pending; then
 		restart=1
 	fi
-	sbo_advice "${restart}" "${names[@]}"
-	block=$(sbo_advice_text "To rebuild the broken SBo packages, run as root:")
+	block=$(advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" "${names[@]}")
 	[ -n "${block}" ] || return 0
-	if [ "${#SB_ADV_ORDER[@]}" -eq 0 ]; then
-		# Only "No command for:": the header would promise a command.
-		block=${block#*$'\n'}
-	fi
 	printf '%s\n' "${block}"
+	case "${block}" in
+	"No rebuild command: "*) return 0 ;;
+	esac
 	printf 'Then run slack-update broken again to see what remains.\n'
 	return 0
 }
@@ -2272,6 +2291,69 @@ upgrade_summary_blacklist() {
 	fi
 }
 
+# modules_advice - print the advice for the SBo kernel-module packages of the
+# record in run-state (RS_MODULES_KERNELS, RS_MODULES_PACKAGES), or nothing:
+# when sbopkg is not there, or the record is empty. While a restart is
+# pending (RS_RESTART_NEEDED is 1, or cycle_reboot_pending succeeds) it is
+# the header "After the restart, rebuild ..." with the command for all the
+# packages of the record. Otherwise, when the running kernel is one of
+# RS_MODULES_KERNELS, the header names it and only the packages that still
+# have no files for it are listed (sbo_modules_lacking); any other case prints
+# nothing. The advice is computed with RESTART 0, as the command is for after
+# the restart, and as broken_advice computes it (see advice_block); when the
+# copy of the repository cannot be used, the header is followed by one line
+# "No rebuild command: REASON". The caller runs this in a command
+# substitution, for cycle_config's sake.
+modules_advice() {
+	local running kernel found=0 header block
+	local -a names=() lacking=()
+	cycle_config
+	sbo_present || return 0
+	read -r -a names <<<"${RS_MODULES_PACKAGES}"
+	[ "${#names[@]}" -gt 0 ] || return 0
+	if [ "${RS_RESTART_NEEDED:-0}" = 1 ] || cycle_reboot_pending; then
+		header="After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:"
+	else
+		running=$("${CY_UNAME}" -r)
+		for kernel in ${RS_MODULES_KERNELS}; do
+			[ "${kernel}" != "${running}" ] || found=1
+		done
+		[ "${found}" -eq 1 ] || return 0
+		header="These SBo kernel-module packages have no module for the running kernel ${running} yet; rebuild them, as root:"
+		sbo_advice_source || {
+			printf '%s\nNo rebuild command: %s\n' "${header}" "${SB_ADV_ERROR}"
+			return 0
+		}
+		mapfile -t lacking < <(sbo_modules_lacking "${running}" "${names[@]}")
+		[ "${#lacking[@]}" -gt 0 ] || return 0
+		names=("${lacking[@]}")
+	fi
+	block=$(advice_block "${header}" 0 "${names[@]}")
+	case "${block}" in
+	"No rebuild command: "*) printf '%s\n' "${header}" ;;
+	esac
+	printf '%s\n' "${block}"
+}
+
+# upgrade_summary_modules - print the advice of modules_advice for the record
+# of the kernel-module packages, and set UPGRADE_MODULES to restart or after
+# when it holds a command (the form of its header), else to nothing.
+upgrade_summary_modules() {
+	local advice
+	UPGRADE_MODULES=""
+	advice=$(modules_advice)
+	[ -n "${advice}" ] || return 0
+	printf '\n%s\n' "${advice}"
+	case "${advice}" in
+	*$'\n  sbopkg -i '*) ;;
+	*) return 0 ;;
+	esac
+	case "${advice}" in
+	"After the restart"*) UPGRADE_MODULES=restart ;;
+	*) UPGRADE_MODULES=after ;;
+	esac
+}
+
 # upgrade_summary_advice - print the rebuild advice for the _SBo packages of
 # the new findings, UPGRADE_NEW, and set UPGRADE_ADVICE to 1 when it holds a
 # command. A restart that the run needs (RS_RESTART_NEEDED) is passed on, as
@@ -2457,7 +2539,9 @@ upgrade_sbo_next() {
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
 # of the run, BREAKAGE 1 when the breakage check gave a warning. When the
 # summary showed a rebuild command (UPGRADE_ADVICE is 1), the item for the
-# breakage points to it.
+# breakage points to it; so does the item for the kernel-module packages
+# (UPGRADE_MODULES, see upgrade_summary_modules), placed before the one for
+# the restart.
 upgrade_summary_next() {
 	local dir=${RS_JOURNAL%/*} item kernel_failed=0 where="" pending="" noun=installation
 	local -a next=()
@@ -2522,6 +2606,10 @@ upgrade_summary_next() {
 	case "${RS_DOTNEW}" in
 	"" | 0) ;;
 	*) next+=("merge or remove the .new files in ${CY_ETC}") ;;
+	esac
+	case "${UPGRADE_MODULES:-}" in
+	restart) next+=("after the restart, rebuild the SBo kernel-module packages as shown above") ;;
+	after) next+=("rebuild the SBo kernel-module packages as shown above") ;;
 	esac
 	if [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${kernel_failed}" -eq 0 ]; then
 		next+=("restart the machine to use the new kernel")
@@ -2605,6 +2693,7 @@ upgrade_summary() {
 	if [ "${RS_RESTART_NEEDED}" = 1 ]; then
 		printf '\nA restart is needed to use the new kernel.\n'
 	fi
+	upgrade_summary_modules
 	upgrade_summary_breakage
 	upgrade_summary_next "${state}" "${breakage}"
 	printf '\nJournal: %s\n' "${RS_JOURNAL:-none}"
