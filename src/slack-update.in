@@ -497,7 +497,9 @@ broken_plural() {
 # line "No rebuild command: REASON". The advice only reads files, and a
 # failure in it is shown as a reason, never as a failure of the check. The
 # package database is BROKEN_PKG_DB when broken_config has set it, else the
-# one of the cycle, so that this runs outside "broken" too.
+# one of the cycle, so that this runs outside "broken" too. The optional
+# second argument RESTART, 1, says that a restart is pending (the summary of
+# a run knows it from the run-state); otherwise cycle_reboot_pending decides.
 broken_advice() {
 	local kind full rest restart=0 block
 	local -a names=()
@@ -517,7 +519,7 @@ broken_advice() {
 		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
 		return 0
 	fi
-	if cycle_reboot_pending; then
+	if [ "${2:-0}" = 1 ] || cycle_reboot_pending; then
 		restart=1
 	fi
 	sbo_advice "${restart}" "${names[@]}"
@@ -2272,7 +2274,9 @@ upgrade_summary_blacklist() {
 
 # upgrade_summary_advice - print the rebuild advice for the _SBo packages of
 # the new findings, UPGRADE_NEW, and set UPGRADE_ADVICE to 1 when it holds a
-# command. The findings go to a temporary file, as the run directory belongs
+# command. A restart that the run needs (RS_RESTART_NEEDED) is passed on, as
+# a new kernel beside the running one is no pending restart for
+# cycle_reboot_pending. The findings go to a temporary file, as the run directory belongs
 # to root; broken_advice runs in a command substitution, so that its
 # cycle_config call leaves the CY_ variables of the front end alone.
 upgrade_summary_advice() {
@@ -2281,7 +2285,7 @@ upgrade_summary_advice() {
 	[ -n "${UPGRADE_NEW}" ] || return 0
 	file=$(mktemp "${TMPDIR:-/tmp}/${PROGRAM_NAME}-advice.XXXXXX") || return 0
 	printf '%s\n' "${UPGRADE_NEW}" >"${file}"
-	advice=$(broken_advice "${file}")
+	advice=$(broken_advice "${file}" "${RS_RESTART_NEEDED:-0}")
 	rm -f "${file}"
 	[ -n "${advice}" ] || return 0
 	printf '\n%s\n' "${advice}"

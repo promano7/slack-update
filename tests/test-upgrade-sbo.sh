@@ -77,7 +77,7 @@ new_upgrade() {
 	export SLACK_UPDATE_SBOPKG="${tests_dir}/fake-sbopkg.sh"
 	export FAKE_SBOPKG_DIR="${FIXTURE}/sbopkg"
 	mkdir -p "${FAKE_SBOPKG_DIR}"
-	rm -f "${FIXTURE}/seed-results"
+	rm -f "${FIXTURE}/seed-results" "${FIXTURE}/seed-restart"
 }
 
 # program SUB EXT CONTENT - write a file of the programmed fake slackpkg.
@@ -129,6 +129,9 @@ journal=\$(sed -n 's/^journal=//p' "\${state}")
 	printf 'result_sbo=%s\nreason_sbo=%s\nsbo_counts=%s\nsbo_skip=%s\n' "\${seed[2]}" "\${seed[3]}" "\${seed[4]}" "\${seed[5]}"
 } >"\${state}.new"
 mv "\${state}.new" "\${state}"
+if [ -f "${FIXTURE}/seed-restart" ]; then
+	sed -i 's/^restart_needed=.*/restart_needed=1/' "\${state}"
+fi
 if [ -f "${FIXTURE}/seed-results" ]; then
 	cp "${FIXTURE}/seed-results" "\${journal%/*}/sbo-results"
 fi
@@ -201,8 +204,22 @@ advice_copy
 printf '\tlibbar.so.2 => not found\n' >"$(ldd_key /usr/bin/foo).out"
 seed "" "" declined "declined at the question; the SBo updates stay pending" ""
 run_with "${ANSWERS_OK}" upgrade
+assert_equal "advice, known finding: exit 0" 0 "${STATUS}"
 assert_equal "advice, known finding: no block" 0 "$(summary | grep -c 'To rebuild the broken')"
 assert_equal "advice, known finding: no Next item about broken" 0 "$(next_lines | grep -c 'slack-update broken')"
+
+# --- advice: a restart of the run, with a kernel-module package ---
+new_upgrade
+advice_copy
+pkg_add foo-1.0-x86_64-1_SBo usr/bin/foo lib/modules/7.3.4/extra/foo.ko
+break_after foo
+: >"${FIXTURE}/seed-restart"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "advice, restart: exit 1" 1 "${STATUS}"
+assert_contains "advice, restart: no command" "No command for:
+  foo: has kernel modules and a restart is pending: rebuild it after the restart" "$(summary)"
+assert_equal "advice, restart: no sbopkg -i line" 0 "$(summary | grep -c 'sbopkg -i foo')"
 
 # --- advice: a new finding in a _csb package only ---
 new_upgrade
