@@ -7,7 +7,8 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project has closed its fourth milestone. The installed command can run the
+The project has closed milestones 0 to 6; milestone 7 (the rebuild advice, below)
+is in progress. The installed command can run the
 stock Slackware update cycle in a terminal with checks, guards and a summary
 (`slack-update upgrade` and `attach`, below), report third-party packages
 that an upgrade has broken (`slack-update broken`) and tell when new
@@ -823,7 +824,9 @@ running kernel, and the summary lists them under the restart line, "After the
 restart, rebuild these SBo kernel-module packages for the new kernel", with the
 command and the notes and reasons of the advice above; "Next" gets an item for
 it. The record covers every such package, whether or not it has an update. It
-needs sbopkg, and it is empty when no restart is pending.
+needs sbopkg. Packages in `/etc/sbopkg/blacklist` are left out. After the
+restart the record is carried while the running kernel is one of its kernels,
+and it keeps the packages that still have no module for it.
 
 Once the new kernel runs, `slack-update watch` (on each wake, not only when a
 check is due) or `check` sends one notification for that kernel, "SBo kernel
@@ -877,7 +880,7 @@ other keys appear when they have a value:
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
 | `upgrade_pending` | 1 from the moment a run brings new ChangeLog entries until a run ends `upgrade-all` as done or with nothing to do. It is kept from one run to the next. |
-| `modules_kernels`, `modules_packages` | The installed kernels other than the running one, and the `_SBo` kernel-module packages with no module for the running kernel, space separated; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
+| `modules_kernels`, `modules_packages` | The kernels of the record, and its `_SBo` kernel-module packages, space separated. While a restart is pending the kernels are the installed ones other than the running one and the packages have no module for at least one of them; after the restart the kernels are those recorded before, the running one among them, and the packages have no module for the running one; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |
 
 A state `in-progress` while no run holds the lock means that the run stopped at
@@ -1046,6 +1049,7 @@ and a line with its reason under "No command for:", when:
 - the repository has an older version or build than the installed one (a
   rebuild would downgrade it);
 - it is not in the repository;
+- its files cannot be read from the repository (`cannot read the repository`);
 - the version in the repository is not recognised;
 - it is in `/etc/sbopkg/blacklist`;
 - it has kernel modules (files under `lib/modules/`) and a restart is pending:

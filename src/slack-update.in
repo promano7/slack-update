@@ -489,29 +489,44 @@ broken_plural() {
 	fi
 }
 
-# advice_block HEADER RESTART NAME... - print the rebuild advice for the _SBo
-# packages NAME (see sbo_advice; RESTART is 1 when a restart is pending): the
-# text of sbo_advice_text under HEADER, or, when the local copy of the
+# advice_block HEADER RESTART KEEP NAME... - print the rebuild advice for the
+# _SBo packages NAME (see sbo_advice; RESTART is 1 when a restart is pending):
+# the text of sbo_advice_text under HEADER, or, when the local copy of the
 # repository cannot be used, one line "No rebuild command: REASON". Print
-# nothing when there is neither a command nor a name without one. The advice
+# nothing when there is neither a command nor a name without one. KEEP is 0
+# for broken, where the findings above give the context: with no command the
+# header is left out, and the reason stands alone. KEEP is 1 for the
+# kernel-module block, which has no such context: the header stays, and with
+# an unusable copy a line with the names (two spaces and the names) follows
+# it. The status says what was printed: 0 a command, 1 the reason for an
+# unusable copy, 2 no command (the names without one, or nothing). The advice
 # only reads files, and a failure in it is shown as a reason. The caller runs
-# this in a command substitution, as sbo_advice_source sets the SB_ variables
-# and broken_advice and modules_advice call cycle_config.
+# this in a command substitution and reads the status there, as
+# sbo_advice_source sets the SB_ variables and broken_advice and
+# modules_advice call cycle_config.
 advice_block() {
-	local header=$1 restart=$2 block
-	shift 2
+	local header=$1 restart=$2 keep=$3 block
+	shift 3
 	if ! sbo_advice_source; then
+		if [ "${keep}" = 1 ]; then
+			printf '%s\n  %s\n' "${header}" "$*"
+		fi
 		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
-		return 0
+		return 1
 	fi
 	sbo_advice "${restart}" "$@"
 	block=$(sbo_advice_text "${header}")
-	[ -n "${block}" ] || return 0
+	[ -n "${block}" ] || return 2
 	if [ "${#SB_ADV_ORDER[@]}" -eq 0 ]; then
-		# Only "No command for:": the header would promise a command.
-		block=${block#*$'\n'}
+		if [ "${keep}" != 1 ]; then
+			# Only "No command for:": the header would promise a command.
+			block=${block#*$'\n'}
+		fi
+		printf '%s\n' "${block}"
+		return 2
 	fi
 	printf '%s\n' "${block}"
+	return 0
 }
 
 # broken_advice FINDINGS - print the rebuild advice for the _SBo packages of
@@ -526,7 +541,7 @@ advice_block() {
 # second argument RESTART, 1, says that a restart is pending (the summary of
 # a run knows it from the run-state); otherwise cycle_reboot_pending decides.
 broken_advice() {
-	local kind full rest restart=0 block
+	local kind full rest restart=0 block rc
 	local -a names=()
 	cycle_config
 	CY_PKG_DB=${BROKEN_PKG_DB:-${CY_PKG_DB}}
@@ -543,12 +558,11 @@ broken_advice() {
 	if [ "${2:-0}" = 1 ] || cycle_reboot_pending; then
 		restart=1
 	fi
-	block=$(advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" "${names[@]}")
+	rc=0
+	block=$(advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" 0 "${names[@]}") || rc=$?
 	[ -n "${block}" ] || return 0
 	printf '%s\n' "${block}"
-	case "${block}" in
-	"No rebuild command: "*) return 0 ;;
-	esac
+	[ "${rc}" -ne 1 ] || return 0
 	printf 'Then run slack-update broken again to see what remains.\n'
 	return 0
 }
@@ -1078,6 +1092,8 @@ status_main() {
 		esac
 		printf 'State: unknown\n'
 		printf '  There is no check result: %s.\n' "${why}"
+		# The record of the kernel-module packages does not depend on the check.
+		update_modules_status_line
 		exit "${EXIT_UNKNOWN}"
 	fi
 
@@ -2513,12 +2529,15 @@ upgrade_summary_blacklist() {
 # RS_MODULES_KERNELS, the header names it and only the packages that still
 # have no files for it are listed (update_modules_pending, which holds the
 # rule); any other case prints nothing. The advice is computed with RESTART 0, as the command is for after
-# the restart, and as broken_advice computes it (see advice_block); when the
-# copy of the repository cannot be used, the header is followed by one line
-# "No rebuild command: REASON". The caller runs this in a command
-# substitution, for cycle_config's sake.
+# the restart, and as broken_advice computes it (see advice_block); the header
+# always stays, and when the copy of the repository cannot be used it is
+# followed by the names and one line "No rebuild command: REASON". The status
+# says what was printed: 10 a command under the header for after the restart,
+# 11 a command under the header for the running kernel, else 0. The caller
+# runs this in a command substitution and reads the status there, for
+# cycle_config's sake.
 modules_advice() {
-	local header block
+	local header block rc=0 form=10
 	local -a names=()
 	cycle_config
 	sbo_present || return 0
@@ -2529,32 +2548,30 @@ modules_advice() {
 	else
 		update_modules_pending || return 0
 		header="These SBo kernel-module packages have no module for the running kernel ${UPD_MODULES_KERNEL} yet; rebuild them, as root:"
+		form=11
 		names=("${UPD_MODULES[@]}")
 	fi
-	block=$(advice_block "${header}" 0 "${names[@]}")
-	case "${block}" in
-	"No rebuild command: "*) printf '%s\n' "${header}" ;;
-	esac
+	block=$(advice_block "${header}" 0 1 "${names[@]}") || rc=$?
+	[ -n "${block}" ] || return 0
 	printf '%s\n' "${block}"
+	[ "${rc}" -ne 0 ] || return "${form}"
+	return 0
 }
 
 # upgrade_summary_modules - print the advice of modules_advice for the record
 # of the kernel-module packages, and set UPGRADE_MODULES to restart or after
 # when it holds a command (the form of its header), else to nothing.
 upgrade_summary_modules() {
-	local advice
+	local advice rc=0
 	UPGRADE_MODULES=""
-	advice=$(modules_advice)
+	advice=$(modules_advice) || rc=$?
 	[ -n "${advice}" ] || return 0
 	printf '\n%s\n' "${advice}"
-	case "${advice}" in
-	*$'\n  sbopkg -i '*) ;;
-	*) return 0 ;;
+	case "${rc}" in
+	10) UPGRADE_MODULES=restart ;;
+	11) UPGRADE_MODULES=after ;;
 	esac
-	case "${advice}" in
-	"After the restart"*) UPGRADE_MODULES=restart ;;
-	*) UPGRADE_MODULES=after ;;
-	esac
+	return 0
 }
 
 # upgrade_summary_advice - print the rebuild advice for the _SBo packages of

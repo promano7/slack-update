@@ -208,8 +208,14 @@ assert_equal "modules: nothing created" "" \
 rm -f "${XDG_STATE_HOME}/slack-update/status"
 run_update status
 assert_equal "modules: unknown exits 3" 3 "${STATUS}"
-assert_equal "modules: no line when the state is unknown" "" \
-	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
+assert_contains "modules: the line when the state is unknown" "${MODULES_LINE}" "${OUT}"
+assert_equal "modules: unknown, no check result line first" "State|modules" \
+	"$(printf '%s\n' "${OUT}" | grep -E '^(State:|SBo kernel)' | sed -e 's/^State:.*/State/' -e 's/^SBo kernel.*/modules/' | paste -sd'|')"
+printf 'garbage\n' >"${XDG_STATE_HOME}/slack-update/status"
+run_update status
+assert_equal "modules: damaged status exits 3" 3 "${STATUS}"
+assert_contains "modules: the line when the status file is damaged" "${MODULES_LINE}" "${OUT}"
+rm -f "${XDG_STATE_HOME}/slack-update/status"
 
 # A package without a command is not in the line.
 status_seed state=no-new-updates

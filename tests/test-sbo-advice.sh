@@ -245,6 +245,23 @@ assert_equal "loop: order by name" "a b" "${SB_ADV_ORDER[*]}"
 assert_equal "loop: names" "a b" "${SB_ADV_LOOP}"
 assert_contains "loop: text" "a b" "$(sbo_advice_text HEAD)"
 
+# A loop whose other members are not in the command: a is broken, a needs c,
+# c and d need each other.
+fresh
+rp a 1.0 1 c
+rp c 1.0 1 d
+rp d 1.0 1 c
+sbo_pkg_add a 1.0 1 _SBo
+commit
+sbo_advice 0 a
+assert_equal "loop outside: order" "a" "${SB_ADV_ORDER[*]}"
+assert_equal "loop outside: no names" "" "${SB_ADV_LOOP}"
+text=$(sbo_advice_text HEAD)
+case "${text}" in
+*"need each other"*) assert_equal "loop outside: no line" "no line" "${text}" ;;
+*) assert_equal "loop outside: no line" "no line" "no line" ;;
+esac
+
 # Duplicates.
 fresh
 rp foo 1.0 1

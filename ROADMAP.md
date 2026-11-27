@@ -42,7 +42,9 @@ the package name while the rest of the run went on; facts 145 to 147, 149 and
 `docs/design/milestone-7-rebuild-advice.md`) has its code done on 2026-11-27:
 the advice in `slack-update broken` and in the summary of a run, and the
 notification for SBo kernel-module packages after a restart. It waits for its
-exit run and for `sudo make check-root`. Milestone 8 is not started;
+exit run and for `sudo make check-root`. The one-line command form
+`sbopkg -i "A B"` is provisional until the author has measured `sbopkg -i`
+with two packages (facts 155 and 156). Milestone 8 is not started;
 a few measurements for it were made early and are already ticked.
 
 ## How to read this file

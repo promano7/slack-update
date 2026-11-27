@@ -291,6 +291,28 @@ wait "${holder}" 2>/dev/null
 assert_equal "modules, check lock busy: exit 0" 0 "${STATUS}"
 assert_equal "modules, check lock busy: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 
+# A run holds the run lock on a wake with no check due: no notification and
+# no record; after the lock is released, the next wake sends.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+T0=$(clock_now)
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed checked=$((T0 + 60)) succeeded=$((T0 + 60))
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+run_lock_hold -x
+run_update watch
+run_lock_release
+assert_equal "modules, run lock held: exit 0" 0 "${STATUS}"
+assert_equal "modules, run lock held: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "modules, run lock held: no record" no \
+	"$([ -e "${XDG_STATE_HOME}/slack-update/modules-notified" ] && echo yes || echo no)"
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "modules, run lock free: the notification" \
+	"--app-name=slack-update|SBo kernel modules to rebuild|The kernel 7.3.6 is running. These SBo packages have modules for another kernel: foo. As root: sbopkg -i foo" \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "modules, run lock free: the record" 7.3.6 "$(cat "${XDG_STATE_HOME}/slack-update/modules-notified")"
+
 # The notification leaves nothing in the environment of the watch: a later
 # check still sees GIT_NO_LAZY_FETCH unset (its SBo query needs lazy fetching
 # on a git copy), and its SBo answer is not "failed".

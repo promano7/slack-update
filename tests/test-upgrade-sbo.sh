@@ -255,6 +255,22 @@ assert_contains "modules, no source: the header" \
 	"After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:" "$(summary)"
 assert_equal "modules, no source: a reason" 1 "$(summary | grep -c '^No rebuild command: ')"
 assert_equal "modules, no source: no command" 0 "$(summary | grep -c 'sbopkg -i foo')"
+assert_equal "modules, no source: header, the name, the reason" \
+	"After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:|  foo|No rebuild command: " \
+	"$(summary | grep -A2 -e '^After the restart, rebuild' | cut -c1-100 | sed '3s/\(No rebuild command: \).*/\1/' | paste -sd'|')"
+
+# --- kernel-module packages: the only package is not in the repository ---
+new_upgrade
+advice_copy
+pkg_add ghost-1.0-x86_64-1_SBo usr/bin/ghost lib/modules/7.3.4/extra/ghost.ko
+: >"${FIXTURE}/seed-restart"
+printf '7.3.6|ghost\n' >"${FIXTURE}/seed-modules"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "modules, no command: the header stays, then the list" \
+	"After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:|No command for:|  ghost: " \
+	"$(summary | grep -A2 -e '^After the restart, rebuild' | sed '3s/\(  ghost: \).*/\1/' | paste -sd'|')"
+assert_equal "modules, no command: no sbopkg line" 0 "$(summary | grep -c 'sbopkg -i')"
 
 # --- kernel-module packages: an empty record ---
 new_upgrade

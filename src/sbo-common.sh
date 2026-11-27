@@ -1278,7 +1278,8 @@ sbo_advice_visit() {
 # dependency order), SB_ADV_NOTE (NAME -> its note lines, separated by
 # newlines, for names with a command and a note), SB_ADV_NONE (NAME -> why
 # there is no command) and SB_ADV_LOOP (the names of a loop in the
-# dependencies, which is broken by name order, space-separated; else empty).
+# dependencies that are in the command, which is broken by name order,
+# space-separated; empty unless two or more are).
 # SB_INFO is reset, as sbo_set_load fills it. Always return 0.
 sbo_advice() {
 	local restart=$1 name record version build reason compare shown note
@@ -1356,9 +1357,10 @@ sbo_advice() {
 		for i in "${!SB_ADV_ORDER[@]}"; do
 			[ -z "${adv_loop[${SB_ADV_ORDER[${i}]}]+x}" ] || slots+=("${i}")
 		done
-		mapfile -t loop < <(printf '%s\n' "${!adv_loop[@]}" | LC_ALL=C sort)
-		SB_ADV_LOOP="${loop[*]}"
 		mapfile -t loop < <(for i in "${slots[@]}"; do printf '%s\n' "${SB_ADV_ORDER[${i}]}"; done | LC_ALL=C sort)
+		# Only the members that are in the command count: a loop of one
+		# listed name needs no line.
+		[ "${#loop[@]}" -lt 2 ] || SB_ADV_LOOP="${loop[*]}"
 		for i in "${!slots[@]}"; do
 			SB_ADV_ORDER[${slots[${i}]}]=${loop[${i}]}
 		done
