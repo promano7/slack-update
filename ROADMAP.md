@@ -38,9 +38,9 @@ Milestone 6 (SBo; D21 and D22 settled, design in
 check-root` passed (fact 143), and five real runs upgraded an SBo package
 (runs 21, 23, 25 and 26, and run 22, whose build failed and was reported with
 the package name while the rest of the run went on; facts 145 to 147, 149 and
-150). Milestones 7 and 8
-are not started; a few measurements for them were made early and are already
-ticked.
+150). Milestone 7 (rebuild advice) has started: D23 is settled and its design
+is in `docs/design/milestone-7-rebuild-advice.md`. Milestone 8 is not started;
+a few measurements for it were made early and are already ticked.
 
 ## How to read this file
 
@@ -518,7 +518,7 @@ and do not count (facts 144 and 148).
 Goal: when the breakage check reports a broken SBo package, tell the user the
 exact command that rebuilds it.
 
-- [ ] Settle D23
+- [x] Settle D23 (2026-11-27; design in `docs/design/milestone-7-rebuild-advice.md`)
 - [ ] After the cycle, list each broken package with the `_SBo` tag and the
       command that rebuilds it
 - [ ] Run the breakage check again when the user asks, and report what remains
@@ -598,7 +598,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D23 | M7 | Order of rebuilds relative to SBo upgrades; kernel-module rebuilds after a reboot |
 | D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild |
 
 ## Decision log
@@ -658,3 +657,4 @@ settled decision moves to the decision log.
 | 2026-11-24 | After real run 18 (fact 120): the tray shows the whole run in its tmux session as "Update in progress", not only the root phase. `upgrade --in-session` holds `upgrade.lock` in the user's state directory until `upgrade-exit` is written; a lock with no session is stale and is removed. Details in `docs/design/milestone-5-flatpak.md`, "The user phase in the tray". |
 | 2026-11-24 | D21: the update check reads SBo without root from a small copy in the user's cache (`~/.cache/slack-update/sbo/`), fetched the way sbopkg fetches: `git ls-remote` and a depth-1 partial clone for a git repository, rsync of single files for an rsync one. The repository is the one `REPO_NAME` and `REPO_BRANCH` of `/etc/sbopkg/sbopkg.conf` name, and must be `SBo-git current` (Ponce's) on -current or `SBo <release>` on a stable release. Only a newer version or build counts; a package installed newer than the repository is never an update. Any other repository leaves the state unchanged, `status` says why, and a notification of its own is sent each time the matching repository has new changes (every 7 days when sbopkg has no line for it). Details in `docs/design/milestone-6-sbo.md`. |
 | 2026-11-24 | D22: the run syncs with `sbopkg -r` as root, after the kernel check and before `flatpak-system`, then shows every package it will build and asks once. The tool orders the packages itself from `REQUIRES` and runs `sbopkg -B -e stop -d` then `-i` once per package, with an empty queue directory and with the terminal, so sbopkg's own questions are seen. The `_SBo` packages an upgraded package needs are rebuilt with it and missing ones are installed; a dependency from any other source, csb among them, is never touched and is named in the question and the summary; sqg is not used. A failed build skips only the packages that need it. Details in `docs/design/milestone-6-sbo.md`. |
+| 2026-11-27 | D23: SBo upgrades come first, then the breakage check, then the rebuild advice, the order the run already has; broken packages are not added to the build set of `sbo`. `broken` adds, for the broken `_SBo` packages, one `sbopkg -i` command in dependency order, read from sbopkg's local copy of the repository, and says why a package gets none (older in the repository, not in it, blacklisted, kernel modules with a restart pending); `--tsv` and the exit codes do not change. The run's summary shows the same advice for the new findings. After a run that leaves a restart pending, `run-state` records the `_SBo` kernel-module packages; the summary gives their command for after the restart, and once the new kernel runs `watch` sends one notification per kernel and `status` names them until they are rebuilt. No new kind of finding (D5). Details in `docs/design/milestone-7-rebuild-advice.md`. |
