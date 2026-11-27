@@ -285,6 +285,7 @@ directory as the files of `broken`.
 | `check.log` | One line per check: time, state, reason, slackpkg exit code, first output line, and the notification result (`sent`, `failed` or `-`). It is cut to its last 1000 lines when it passes 1100. |
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
+| `modules-notified` | The kernel for which `check` or `watch` last sent the notification about SBo kernel modules to rebuild (see "The summary" under "Upgrade"). |
 | `upgrade-exit`, `upgrade.lock`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
 
 The locks are released by the system when the process ends, so a killed check
@@ -808,6 +809,35 @@ download by hand (its URL and `SRCDIR`), a package that was not built because
 of another, and SBo updates left pending (declined, cancelled, every update
 blocked, or the configuration of sbopkg); and the path of the journal.
 
+When a new finding of the breakage check is in an `_SBo` package, the rebuild
+advice of `slack-update broken` follows it (see "Rebuild advice" under
+"Breakage check"), for the packages of the new findings only, and "Next" says
+to rebuild them with that command and then run `slack-update broken`. The
+advice changes neither the result nor the exit status of the run.
+
+**SBo kernel modules after a restart.** A package such as `virtualbox-kernel`
+is built for the running kernel, so a run that leaves a restart pending does
+not build it (see "SlackBuilds.org"). At the end of such a run the root phase
+records the installed `_SBo` packages that have kernel modules but none for the
+running kernel, and the summary lists them under the restart line, "After the
+restart, rebuild these SBo kernel-module packages for the new kernel", with the
+command and the notes and reasons of the advice above; "Next" gets an item for
+it. The record covers every such package, whether or not it has an update. It
+needs sbopkg, and it is empty when no restart is pending.
+
+Once the new kernel runs, `slack-update watch` (on each wake, not only when a
+check is due) or `check` sends one notification for that kernel, "SBo kernel
+modules to rebuild", with the packages and the command. It is never sent while
+a run is in progress, and not again for the same kernel; when it cannot be
+sent, the next wake tries again. `slack-update status` prints one more line
+with the packages that have a command, and a line for each note, until they are
+rebuilt for the running kernel. Packages that cannot be rebuilt with a command
+(not in the repository, older there) are named in the notification only.
+A package leaves the record when it is rebuilt for the running kernel, no
+longer installed with the tag `_SBo`, or no longer has kernel modules. Only the
+root phase of a run writes the record, so a kernel changed outside a run, with
+slackpkg by hand for example, is not covered.
+
 ### Files
 
 | Path | Owner | Content |
@@ -847,6 +877,7 @@ other keys appear when they have a value:
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
 | `upgrade_pending` | 1 from the moment a run brings new ChangeLog entries until a run ends `upgrade-all` as done or with nothing to do. It is kept from one run to the next. |
+| `modules_kernels`, `modules_packages` | The installed kernels other than the running one, and the `_SBo` kernel-module packages with no module for the running kernel, space separated; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |
 
 A state `in-progress` while no run holds the lock means that the run stopped at
@@ -892,6 +923,10 @@ When the directory of a run already exists, the next one is named
   configuration, blacklist, queue files or build options, and does not install
   an SBo package that is not installed, except a missing dependency of an
   update. slackpkg+, sbotools, sboui and slpkg are not used.
+- Rebuild advice: it is given for `_SBo` packages only, read from sbopkg's local
+  copy of the repository, and never run by the tool; there is no offer to run
+  it. Packages with other tags get none. The notification about kernel modules
+  after a restart does not cover a kernel changed outside a run.
 - Flatpak: only the default system installation and the invoking user's
   installation are updated. The tool itself asks for no install or removal
   beyond what `flatpak update` does, which can pull related or dependent refs.
@@ -973,6 +1008,59 @@ to see what the upgrade broke.
 These files only decide whether a finding is shown as new or known. They never
 change the exit status and never hide a finding. Deleting them is safe; the
 next run says there is no earlier check to compare with.
+
+### Rebuild advice
+
+A package built against a library that was replaced is repaired, most often,
+by building it again. When the people report of `broken` lists a `missing-lib`
+or `python-dir` finding in a package with the tag `_SBo`, and sbopkg is
+installed, a block follows the findings and tells how to rebuild those
+packages. The tool never runs the command: you read it and run it as root.
+
+```
+To rebuild the broken SBo packages, run as root:
+  sbopkg -i "libfoo foo"
+  foo: sbopkg asks Use (Q)ueuefile, (P)ackage, or (A)bort?: answer P
+No command for:
+  baz: not in the repository SBo-git current
+Then run slack-update broken again to see what remains.
+```
+
+The advice is read from files only. The repository is the one sbopkg is set to
+use (`SBo-git current` on -current, `SBo <release>` on a stable release, as
+under "SlackBuilds.org"), and the data comes from the copy that sbopkg keeps
+under `/var/lib/sbopkg` (or the `REPO_ROOT` of `/etc/sbopkg/sbopkg.conf`). The
+tool does not sync it and does not fetch anything, so the advice is as new as
+your last `sbopkg -r`. When the repository is not a supported one, or the copy
+is missing, the block is one line, `No rebuild command: REASON`, for example
+that the local copy is missing and `sbopkg -r` must be run as root. Packages
+with any other tag, and `--tsv`, are not touched: the advice is only in the
+report for people, and `broken` ends with the same exit status as without it.
+
+There is one command, `sbopkg -i "A B"`, with the packages in dependency order:
+a package that another one needs, directly or through the `REQUIRES` of other
+packages in the repository, comes first. A loop in the dependencies is broken
+by name order and named in one line. A package gets no place in the command,
+and a line with its reason under "No command for:", when:
+
+- the repository has an older version or build than the installed one (a
+  rebuild would downgrade it);
+- it is not in the repository;
+- the version in the repository is not recognised;
+- it is in `/etc/sbopkg/blacklist`;
+- it has kernel modules (files under `lib/modules/`) and a restart is pending:
+  rebuild it after the restart (see "The summary" under "Upgrade").
+
+A package with a command may have a note under it: the repository has a newer
+version, so the rebuild upgrades it; a queue file with its name exists, so
+sbopkg asks `Use (Q)ueuefile, (P)ackage, or (A)bort?` and you answer P; or its
+SlackBuild does not build the kernel module by default, so you read its README.
+A package whose own dependency has no command is still listed with its
+command, since its own rebuild may repair it.
+
+Only the packages that `broken` lists are rebuilt, never the packages that
+depend on them or that they depend on and that are not broken themselves. Run
+`slack-update broken` again after the rebuild: it shows what remains.
 
 ## Tray icon
 

@@ -38,8 +38,11 @@ Milestone 6 (SBo; D21 and D22 settled, design in
 check-root` passed (fact 143), and five real runs upgraded an SBo package
 (runs 21, 23, 25 and 26, and run 22, whose build failed and was reported with
 the package name while the rest of the run went on; facts 145 to 147, 149 and
-150). Milestone 7 (rebuild advice) has started: D23 is settled and its design
-is in `docs/design/milestone-7-rebuild-advice.md`. Milestone 8 is not started;
+150). Milestone 7 (rebuild advice; D23 settled, design in
+`docs/design/milestone-7-rebuild-advice.md`) has its code done on 2026-11-27:
+the advice in `slack-update broken` and in the summary of a run, and the
+notification for SBo kernel-module packages after a restart. It waits for its
+exit run and for `sudo make check-root`. Milestone 8 is not started;
 a few measurements for it were made early and are already ticked.
 
 ## How to read this file
@@ -519,11 +522,20 @@ Goal: when the breakage check reports a broken SBo package, tell the user the
 exact command that rebuilds it.
 
 - [x] Settle D23 (2026-11-27; design in `docs/design/milestone-7-rebuild-advice.md`)
-- [ ] After the cycle, list each broken package with the `_SBo` tag and the
-      command that rebuilds it
-- [ ] Run the breakage check again when the user asks, and report what remains
-- [ ] Add an offer to run the rebuild only if the breakage journal shows
-      repeated breakage
+- [x] After the cycle, list each broken package with the `_SBo` tag and the
+      command that rebuilds it (2026-11-27; the advice for `broken` in
+      5cd12a4, 80d989a and ad61a28, the summary of a run in b54b5e2 and
+      36a8625, the SBo kernel-module packages to rebuild after a restart in
+      dca9978 to 7010b3b)
+- [x] Run the breakage check again when the user asks, and report what remains
+      (2026-11-27; the command that the advice shows is followed by "run
+      slack-update broken again", in 80d989a and b54b5e2)
+- [x] Add an offer to run the rebuild only if the breakage journal shows
+      repeated breakage (2026-11-27; no offer built: the journal shows no
+      repeated breakage, as the design records in "The third task of the
+      roadmap": five real upgrades with none, the one made in Milestone 1c, and
+      the 12 real runs whose facts record the check, which found only the known
+      `bundled-lib` line)
 
 Exit criteria: one real breakage, or one made as in Milestone 1c,
 listed with a command that repaired it when the user ran it.
