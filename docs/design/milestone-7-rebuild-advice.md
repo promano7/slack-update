@@ -372,6 +372,13 @@ As root, on the test machine, after a snapshot:
    default) and what happens to the second package. The advice wording may
    need a line about it.
 
+Result (facts 155 and 156): the packages are built in the order given; the
+queue question is asked once for each name with a queue file, all before the
+pre-check, and the question to proceed once; a failed build stops on
+sbopkg's question to continue, abort or retry, and the next package is built
+when the user continues. The one quoted line is kept, with no line about a
+failed build (decision log of `ROADMAP.md`, 2026-11-27).
+
 ## Exit criteria
 
 From the roadmap: one real breakage, or one made as in Milestone 1c, listed
