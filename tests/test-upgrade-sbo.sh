@@ -29,6 +29,10 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "${tests_dir}/lib.sh"
 # shellcheck source=tests/cycle-fixture.sh
 . "${tests_dir}/cycle-fixture.sh"
+# shellcheck source=tests/sbo-fixture.sh
+. "${tests_dir}/sbo-fixture.sh"
+# Both fixture files set an EXIT trap; run both cleanups.
+trap 'run_lock_release; fixture_cleanup; sbo_fixture_cleanup' EXIT
 
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
@@ -144,6 +148,75 @@ result() {
 order() {
 	summary | grep -oE "^ +($1)" | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'
 }
+
+# ldd_key PATH - the file name prefix of the fake ldd for an installed file.
+ldd_key() {
+	local key="${R}$1"
+	printf '%s\n' "${FAKE_LDD_DIR}/${key//\//_}"
+}
+
+# advice_copy - give the fixture the files of sbopkg under the root and a local
+# copy of the repository (a git repository, SBo-git current) with foo and bar
+# in misc, so that the advice for the packages of new findings can be given.
+advice_copy() {
+	local copy="${R}/var/lib/sbopkg/SBo-git"
+	mkdir -p "${R}/etc/sbopkg/repos.d" "${copy}/misc"
+	: >"${R}/etc/sbopkg/blacklist"
+	printf 'REPO_NAME=${REPO_NAME:-SBo-git}\nREPO_BRANCH=${REPO_BRANCH:-current}\n' \
+		>"${R}/etc/sbopkg/sbopkg.conf"
+	printf '%s\n' 'SBo-git current "SBo git repository" _SBo git https://github.com/Ponce/slackbuilds.git@current ""' \
+		>"${R}/etc/sbopkg/repos.d/60-test.repo"
+	sbo_repo_pkg "${copy}" misc foo 1.0 1
+	sbo_repo_pkg "${copy}" misc bar 1.0 1
+	sbo_git_repo "${copy}" current
+}
+
+# break_after PKG - the upgrade of the run breaks the file of the package PKG
+# (an installed file /usr/bin/NAME).
+break_after() {
+	program upgrade-all run "printf '\\tlibbar.so.2 => not found\\n' >'$(ldd_key "/usr/bin/$1").out'"
+}
+
+# --- advice: a new finding in an _SBo package ---
+new_upgrade
+advice_copy
+break_after foo
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "advice: exit 1" 1 "${STATUS}"
+assert_contains "advice: the new finding" "New breakage since before the upgrade:" "$(summary)"
+assert_contains "advice: the header" "To rebuild the broken SBo packages, run as root:" "$(summary)"
+assert_contains "advice: the command" "  sbopkg -i foo" "$(summary)"
+assert_contains "advice: the closing line" "Then run slack-update broken again to see what remains." "$(summary)"
+assert_equal "advice: after the findings" "New breakage since before the upgrade:|To rebuild the broken SBo packages, run as root:|Next:" \
+	"$(summary | grep -E '^(New breakage since|To rebuild the broken|Next:)' | paste -sd'|')"
+assert_contains "advice: Next points to the command" \
+	"rebuild the broken SBo packages with the command above, then run slack-update broken to see what remains" "$(next_lines)"
+assert_equal "advice: the old Next wording is gone" 0 \
+	"$(next_lines | grep -c 'to see the broken packages, and rebuild them')"
+
+# --- advice: the finding existed before the run ---
+new_upgrade
+advice_copy
+printf '\tlibbar.so.2 => not found\n' >"$(ldd_key /usr/bin/foo).out"
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "advice, known finding: no block" 0 "$(summary | grep -c 'To rebuild the broken')"
+assert_equal "advice, known finding: no Next item about broken" 0 "$(next_lines | grep -c 'slack-update broken')"
+
+# --- advice: a new finding in a _csb package only ---
+new_upgrade
+advice_copy
+pkg_add baz-1.0-x86_64-1_csb usr/bin/baz
+printf '\177ELF fixture\n' >"${R}/usr/bin/baz"
+break_after baz
+seed "" "" declined "declined at the question; the SBo updates stay pending" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "advice, _csb: exit 1" 1 "${STATUS}"
+assert_contains "advice, _csb: the finding" "baz-1.0-x86_64-1_csb" "$(summary)"
+assert_equal "advice, _csb: no block" 0 "$(summary | grep -c 'To rebuild the broken')"
+assert_contains "advice, _csb: the old Next wording" \
+	"run slack-update broken to see the broken packages, and rebuild them" "$(next_lines)"
 
 # --- done: after kernel, before flatpak-system, one line per package ---
 new_upgrade

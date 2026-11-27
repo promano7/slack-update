@@ -2270,9 +2270,31 @@ upgrade_summary_blacklist() {
 	fi
 }
 
+# upgrade_summary_advice - print the rebuild advice for the _SBo packages of
+# the new findings, UPGRADE_NEW, and set UPGRADE_ADVICE to 1 when it holds a
+# command. The findings go to a temporary file, as the run directory belongs
+# to root; broken_advice runs in a command substitution, so that its
+# cycle_config call leaves the CY_ variables of the front end alone.
+upgrade_summary_advice() {
+	local file advice
+	UPGRADE_ADVICE=0
+	[ -n "${UPGRADE_NEW}" ] || return 0
+	file=$(mktemp "${TMPDIR:-/tmp}/${PROGRAM_NAME}-advice.XXXXXX") || return 0
+	printf '%s\n' "${UPGRADE_NEW}" >"${file}"
+	advice=$(broken_advice "${file}")
+	rm -f "${file}"
+	[ -n "${advice}" ] || return 0
+	printf '\n%s\n' "${advice}"
+	case "${advice}" in
+	*"To rebuild the broken SBo packages, run as root:"*) UPGRADE_ADVICE=1 ;;
+	esac
+}
+
 # upgrade_summary_breakage - the result of the breakage check after the run,
-# from UPGRADE_BREAKAGE (compared, uncompared or failed) and UPGRADE_NEW.
+# from UPGRADE_BREAKAGE (compared, uncompared or failed) and UPGRADE_NEW, then
+# the rebuild advice for the new findings (see upgrade_summary_advice).
 upgrade_summary_breakage() {
+	UPGRADE_ADVICE=0
 	printf '\n'
 	case "${UPGRADE_BREAKAGE}" in
 	compared)
@@ -2295,6 +2317,9 @@ upgrade_summary_breakage() {
 		printf 'The breakage check after the upgrade did not finish; run %s broken to see why.\n' \
 			"${PROGRAM_NAME}"
 		;;
+	esac
+	case "${UPGRADE_BREAKAGE}" in
+	compared | uncompared) upgrade_summary_advice ;;
 	esac
 }
 
@@ -2426,7 +2451,9 @@ upgrade_sbo_next() {
 }
 
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
-# of the run, BREAKAGE 1 when the breakage check gave a warning.
+# of the run, BREAKAGE 1 when the breakage check gave a warning. When the
+# summary showed a rebuild command (UPGRADE_ADVICE is 1), the item for the
+# breakage points to it.
 upgrade_summary_next() {
 	local dir=${RS_JOURNAL%/*} item kernel_failed=0 where="" pending="" noun=installation
 	local -a next=()
@@ -2449,8 +2476,13 @@ upgrade_summary_next() {
 		;;
 	*) next+=("read the journal and the logs in ${dir}, fix the cause, then run ${PROGRAM_NAME} upgrade again") ;;
 	esac
-	[ "$2" -eq 0 ] ||
-		next+=("run ${PROGRAM_NAME} broken to see the broken packages, and rebuild them")
+	if [ "$2" -ne 0 ]; then
+		if [ "${UPGRADE_ADVICE:-0}" -eq 1 ]; then
+			next+=("rebuild the broken SBo packages with the command above, then run ${PROGRAM_NAME} broken to see what remains")
+		else
+			next+=("run ${PROGRAM_NAME} broken to see the broken packages, and rebuild them")
+		fi
+	fi
 	upgrade_sbo_next "${dir}"
 	# The system step is the root phase's, with its log in the run
 	# directory; the user step's log is in the user's state directory.
