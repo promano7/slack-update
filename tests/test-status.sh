@@ -248,4 +248,16 @@ assert_equal "modules, queue file: the note line" \
 	"  foo: sbopkg asks Use (Q)ueuefile, (P)ackage, or (A)bort?: answer P" \
 	"$(printf '%s\n' "${OUT}" | grep -A1 '^SBo kernel modules' | tail -n 1)"
 
+# The advice dies (test-only seam): no line, and no complaint.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed state=no-new-updates
+: >"${FIXTURE}/advice-fail"
+SLACK_UPDATE_TEST_ADVICE_FAIL="${FIXTURE}/advice-fail" run_update status
+assert_equal "advice failed: status exits 0" 0 "${STATUS}"
+assert_equal "advice failed: no line" "" \
+	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
+assert_equal "advice failed: no standard error" "" "${ERR}"
+
 finish

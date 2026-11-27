@@ -228,4 +228,18 @@ assert_equal "KERNEL note: the body" \
 bar: its SlackBuild does not build the kernel module by default: see its README." \
 	"$(cat "${FAKE_NOTIFY_LOG}")"
 
+# The advice dies (test-only seam): nothing is sent or recorded, and the next
+# check, when it works, sends the notification.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+: >"${FIXTURE}/advice-fail"
+SLACK_UPDATE_TEST_ADVICE_FAIL="${FIXTURE}/advice-fail" run_update check
+assert_equal "advice failed: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "advice failed: no record" "no" "$([ -e "$(STATE_FILE)" ] && echo yes || echo no)"
+assert_equal "advice failed: no temporary file" "" \
+	"$(ls "${XDG_STATE_HOME}/slack-update" | grep 'modules-notified' || true)"
+run_update check
+assert_equal "advice works again: sent" "${LINE}" "$(cat "${FAKE_NOTIFY_LOG}")"
+
 finish

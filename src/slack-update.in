@@ -1696,13 +1696,20 @@ update_modules_pending() {
 # substitution or a command substitution and reads the lines with
 # update_modules_advice_load: sbo_advice_source exports GIT_NO_LAZY_FETCH and
 # sets the SB_ variables, which must not stay in a watch that goes on to
-# query SBo. It only reads files.
+# query SBo. The last line, E, says that the advice ran to the end: without
+# it the caller cannot tell the advice from one that died. It only reads
+# files. In test mode, SLACK_UPDATE_TEST_ADVICE_FAIL, the path of an existing
+# file, makes it end at once, without the E line.
 update_modules_advice() {
 	local name line command
+	if [ "${CY_TEST}" -ne 0 ] && [ -e "${SLACK_UPDATE_TEST_ADVICE_FAIL:-}" ]; then
+		exit 1
+	fi
 	if ! sbo_advice_source; then
 		for name in "${UPD_MODULES[@]}"; do
 			printf 'N\t%s: %s\n' "${name}" "${SB_ADV_ERROR}"
 		done
+		printf 'E\n'
 		return 0
 	fi
 	sbo_advice 0 "${UPD_MODULES[@]}"
@@ -1721,6 +1728,7 @@ update_modules_advice() {
 			printf 'T\t%s: %s\n' "${name}" "${line}"
 		done <<<"${SB_ADV_NOTE[${name}]}"
 	done
+	printf 'E\n'
 }
 
 # update_modules_advice_load - run update_modules_advice (in a process
@@ -1728,9 +1736,10 @@ update_modules_advice() {
 # UPD_MODULES_COMMAND (empty when no package has a command),
 # UPD_MODULES_FIXABLE (the packages that have one), UPD_MODULES_NONE (one
 # "NAME: REASON" for each of the others) and UPD_MODULES_NOTES (one
-# "NAME: NOTE" for each note).
+# "NAME: NOTE" for each note). Return 1 when the advice did not end with its
+# E line: the arrays are then not to be trusted.
 update_modules_advice_load() {
-	local line
+	local line ended=0
 	UPD_MODULES_COMMAND=""
 	UPD_MODULES_FIXABLE=()
 	UPD_MODULES_NONE=()
@@ -1741,8 +1750,10 @@ update_modules_advice_load() {
 		F$'\t'*) UPD_MODULES_FIXABLE+=("${line#F?}") ;;
 		N$'\t'*) UPD_MODULES_NONE+=("${line#N?}") ;;
 		T$'\t'*) UPD_MODULES_NOTES+=("${line#T?}") ;;
+		E) ended=1 ;;
 		esac
 	done < <(update_modules_advice)
+	[ "${ended}" -eq 1 ]
 }
 
 # update_user_run_live DIR - succeed when a run of the user is live: DIR/
@@ -1770,8 +1781,8 @@ update_user_run_live() {
 # hold on it long before), no run of the user is live, and DIR/modules-notified
 # does not hold the running kernel. The kernel goes to a temporary file before
 # anything is sent: a record that cannot be stored is not notified. A
-# notification that cannot be sent removes the file again, so the next wake
-# tries again.
+# notification that cannot be sent, or whose advice failed, removes the file
+# again, so the next wake tries again.
 update_modules_notify() {
 	local dir=$1 file=$1/modules-notified last="" err body name list=""
 	update_modules_pending || return 0
@@ -1788,7 +1799,11 @@ update_modules_notify() {
 		rm -f "${tmp}"
 		return 0
 	fi
-	update_modules_advice_load
+	if ! update_modules_advice_load; then
+		# The advice died: nothing is sent or recorded; the next wake tries.
+		rm -f "${tmp}"
+		return 0
+	fi
 	for name in "${UPD_MODULES[@]}"; do
 		list+=${list:+, }${name}
 	done
@@ -1835,7 +1850,7 @@ update_modules_once() {
 update_modules_status_line() {
 	local list="" name
 	update_modules_pending || return 0
-	update_modules_advice_load
+	update_modules_advice_load || return 0
 	[ -n "${UPD_MODULES_COMMAND}" ] || return 0
 	for name in "${UPD_MODULES_FIXABLE[@]}"; do
 		list+=${list:+, }${name}
