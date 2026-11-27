@@ -1102,3 +1102,266 @@ sbo_build_set() {
 	sbo_set_prune
 	return 0
 }
+
+# sbo_advice_source - find where the advice for broken SBo packages reads
+# from, as files only. Return 0 when it can be given: the local copy that
+# sbopkg keeps for the repository it is set to (REPO_ROOT/REPO_NAME, with
+# /REPO_BRANCH added unless the branch is current or master, in
+# /etc/sbopkg/sbopkg.conf, defaulting to sbopkg's /var/lib/sbopkg, with
+# CY_ROOT in front) is selected with sbo_source_set, SB_ADV_REPO is "NAME
+# BRANCH" and SB_ADV_QUEUEDIR is the QUEUEDIR of the file (default
+# /var/lib/sbopkg/queues, with CY_ROOT in front). Otherwise return 1 and set
+# SB_ADV_ERROR to the reason: why the repository is not the matching one, or
+# that the copy is missing or cannot be read. A git copy is read at HEAD
+# with GIT_NO_LAZY_FETCH=1, so that a missing blob is a failure, never a
+# download; SB_DEADLINE is set as sbo_query sets it.
+sbo_advice_source() {
+	local conf=${CY_SBO_ETC}/sbopkg.conf release root queue dir
+	SB_ADV_ERROR="" SB_ADV_REPO="" SB_ADV_QUEUEDIR=""
+	SB_DEADLINE=$(($(date +%s) + CY_SBO_DEADLINE))
+	export GIT_NO_LAZY_FETCH=1
+	release=$(cycle_installed_release)
+	sbo_repo_select "${release}"
+	if [ -n "${SB_UNSUPPORTED}" ]; then
+		SB_ADV_ERROR=$(sbo_unsupported_text "${SB_UNSUPPORTED}" \
+			"${SB_REPO_NAME}${SB_REPO_BRANCH:+ ${SB_REPO_BRANCH}}" "${release}")
+		return 1
+	fi
+	if ! root=$(sbo_conf_get "${conf}" REPO_ROOT) || ! queue=$(sbo_conf_get "${conf}" QUEUEDIR); then
+		SB_ADV_ERROR="REPO_ROOT or QUEUEDIR in /etc/sbopkg/sbopkg.conf is not in a form that is understood"
+		return 1
+	fi
+	[ -n "${root}" ] || root=/var/lib/sbopkg
+	[ -n "${queue}" ] || queue=/var/lib/sbopkg/queues
+	case "${root}" in
+	/*) ;;
+	*)
+		SB_ADV_ERROR="REPO_ROOT in /etc/sbopkg/sbopkg.conf is not an absolute path"
+		return 1
+		;;
+	esac
+	while [ "${root%/}" != "${root}" ]; do
+		root=${root%/}
+	done
+	dir=${CY_ROOT}${root}/${SB_REPO_NAME}
+	case "${SB_REPO_BRANCH}" in
+	current | master) ;;
+	*) dir+=/${SB_REPO_BRANCH} ;;
+	esac
+	if [ "${SB_TOOL}" = git ]; then
+		if [ ! -d "${dir}/.git" ] ||
+			! git --git-dir="${dir}/.git" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+			SB_ADV_ERROR="the local copy of the SBo repository is missing: run sbopkg -r as root"
+			return 1
+		fi
+		sbo_source_set git "${dir}"
+	else
+		if [ ! -d "${dir}" ] || [ ! -r "${dir}" ]; then
+			SB_ADV_ERROR="the local copy of the SBo repository is missing: run sbopkg -r as root"
+			return 1
+		fi
+		sbo_source_set dir "${dir}"
+	fi
+	SB_ADV_REPO="${SB_REPO_NAME} ${SB_REPO_BRANCH}"
+	SB_ADV_QUEUEDIR=${CY_ROOT}${queue}
+	return 0
+}
+
+# sbo_advice_kernel_default TEXT - succeed when the text of a .SlackBuild has
+# a line KERNEL=${KERNEL:-$(uname -r)}, with blanks around uname -r and with
+# or without double quotes around the value and around the command
+# substitution; the line may be indented and end in a comment.
+sbo_advice_kernel_default() {
+	local line
+	local re='^\$\{KERNEL:-\$\([[:space:]]*uname[[:space:]]+-r[[:space:]]*\)\}[[:space:]]*(#.*)?$'
+	while IFS= read -r line || [ -n "${line}" ]; do
+		line=${line#"${line%%[![:space:]]*}"}
+		case "${line}" in
+		KERNEL=*) ;;
+		*) continue ;;
+		esac
+		line=${line#KERNEL=}
+		line=${line//\"/}
+		[[ ${line} =~ ${re} ]] && return 0
+	done <<<"$1"
+	return 1
+}
+
+# sbo_advice_visit NAME - walk NAME and the REQUIRES of the repository, depth
+# first, and append the names with a command to SB_ADV_ORDER after their
+# dependencies. Uses the variables of sbo_advice (adv_cmd, adv_state,
+# adv_stack, adv_loop) and SB_INFO and SBS_SB of sbo_set_load. A name that
+# cannot be read is skipped; a name that is being walked again is a loop: its
+# members are put in adv_loop and the walk does not enter it again.
+sbo_advice_visit() {
+	local name=$1 dep member found=0
+	local -a deps=()
+	case "${adv_state[${name}]:-}" in
+	2) return 0 ;;
+	1)
+		for member in "${adv_stack[@]}"; do
+			[ "${member}" != "${name}" ] || found=1
+			[ "${found}" -eq 0 ] || adv_loop[${member}]=1
+		done
+		return 0
+		;;
+	esac
+	adv_state[${name}]=1
+	adv_stack+=("${name}")
+	if sbo_set_load "${name}"; then
+		read -r -a deps <<<"$(sbo_info_get "${SB_INFO[${name}]}" REQUIRES)"
+		for dep in "${deps[@]}"; do
+			[ "${dep}" != "%README%" ] || continue
+			sbo_advice_visit "${dep}"
+		done
+	fi
+	unset 'adv_stack[-1]'
+	adv_state[${name}]=2
+	[ -z "${adv_cmd[${name}]+x}" ] || SB_ADV_ORDER+=("${name}")
+	return 0
+}
+
+# sbo_advice RESTART NAME... - decide for each broken installed _SBo package
+# NAME (repeated names count once) whether sbopkg -i can rebuild it, in the
+# source that sbo_advice_source selected (call that first, and only go on
+# when it returned 0). RESTART is 1 when a restart is pending. The rows are
+# checked in the order of the table of the design, the first one without a
+# command deciding. Set SB_ADV_ORDER (the names with a command, each once, in
+# dependency order), SB_ADV_NOTE (NAME -> its note lines, separated by
+# newlines, for names with a command and a note), SB_ADV_NONE (NAME -> why
+# there is no command) and SB_ADV_LOOP (the names of a loop in the
+# dependencies, which is broken by name order, space-separated; else empty).
+# SB_INFO is reset, as sbo_set_load fills it. Always return 0.
+sbo_advice() {
+	local restart=$1 name record version build reason compare shown note rel
+	local info sb rc i modules new_version new_build
+	local -A SBS_SB=() adv_cmd=() adv_state=() adv_loop=()
+	local -a adv_stack=() names=() loop=() slots=()
+	declare -gA SB_INFO=()
+	SB_ADV_ORDER=()
+	declare -gA SB_ADV_NOTE=() SB_ADV_NONE=()
+	SB_ADV_LOOP=""
+	shift
+	sbo_blacklist_read
+	[ "$#" -eq 0 ] || mapfile -t names < <(printf '%s\n' "$@" | LC_ALL=C sort -u)
+	for name in "${names[@]}"; do
+		record=""
+		for rel in "${CY_PKG_DB}/${name}-"*; do
+			[ -f "${rel}" ] || continue
+			cycle_pkg_split "${rel##*/}"
+			if [ "${PK_NAME}" = "${name}" ] && [ "${PK_TAG}" = _SBo ]; then
+				record=${rel}
+				version=${PK_VERSION}
+				build=${PK_BUILD%"${PK_TAG}"}
+				break
+			fi
+		done
+		if [ -z "${record}" ]; then
+			SB_ADV_NONE[${name}]="not installed as an SBo package"
+			continue
+		fi
+		rc=0
+		sbo_set_load "${name}" || rc=$?
+		if [ "${rc}" -eq 1 ]; then
+			SB_ADV_NONE[${name}]="not in the repository ${SB_ADV_REPO}"
+			continue
+		elif [ "${rc}" -ne 0 ]; then
+			SB_ADV_NONE[${name}]="cannot read the repository"
+			continue
+		fi
+		info=${SB_INFO[${name}]}
+		sb=${SBS_SB[${name}]}
+		shown=$(sbo_compared_version "${version}" "${record}")
+		note=""
+		reason=""
+		compare=$(sbo_compare "${version}" "${build}" "${info}" "${sb}" "${record}")
+		new_version=$(sbo_info_get "${info}" VERSION)
+		new_build=$(sbo_slackbuild_build "${sb}") || new_build=""
+		case "${compare}" in
+		update) note="the repository has ${new_version}-${new_build}, newer than the installed ${shown}-${build}: this upgrades it" ;;
+		installed-newer) reason="the repository has ${new_version}-${new_build}, older than the installed ${shown}-${build}: a rebuild would downgrade it" ;;
+		not-compared) reason="the version in the repository is not recognised" ;;
+		esac
+		modules=0
+		if sed -n '/^FILE LIST:$/,$p' "${record}" | LC_ALL=C grep -q '^lib/modules/.'; then
+			modules=1
+		fi
+		if [ -n "${reason}" ]; then
+			:
+		elif [[ ${SB_BLACKLIST} == *$'\n'"${name}"$'\n'* ]]; then
+			reason="blacklisted in /etc/sbopkg/blacklist"
+		elif [ "${modules}" -eq 1 ] && [ "${restart}" = 1 ]; then
+			reason="has kernel modules and a restart is pending: rebuild it after the restart"
+		fi
+		if [ -n "${reason}" ]; then
+			SB_ADV_NONE[${name}]=${reason}
+			continue
+		fi
+		if [ "${modules}" -eq 1 ] && ! sbo_advice_kernel_default "${sb}"; then
+			note+=${note:+$'\n'}"its SlackBuild does not build the kernel module by default: see its README"
+		fi
+		if [ -e "${SB_ADV_QUEUEDIR}/${name}.sqf" ]; then
+			note+=${note:+$'\n'}"sbopkg asks Use (Q)ueuefile, (P)ackage, or (A)bort?: answer P"
+		fi
+		adv_cmd[${name}]=1
+		[ -z "${note}" ] || SB_ADV_NOTE[${name}]=${note}
+	done
+	for name in "${names[@]}"; do
+		[ -z "${adv_cmd[${name}]+x}" ] || sbo_advice_visit "${name}"
+	done
+	if [ "${#adv_loop[@]}" -gt 0 ]; then
+		# Break the loop by name order: the listed members of a loop take
+		# the places they have, sorted by name.
+		for i in "${!SB_ADV_ORDER[@]}"; do
+			[ -z "${adv_loop[${SB_ADV_ORDER[${i}]}]+x}" ] || slots+=("${i}")
+		done
+		mapfile -t loop < <(printf '%s\n' "${!adv_loop[@]}" | LC_ALL=C sort)
+		SB_ADV_LOOP="${loop[*]}"
+		mapfile -t loop < <(for i in "${slots[@]}"; do printf '%s\n' "${SB_ADV_ORDER[${i}]}"; done | LC_ALL=C sort)
+		for i in "${!slots[@]}"; do
+			SB_ADV_ORDER[${slots[${i}]}]=${loop[${i}]}
+		done
+	fi
+	return 0
+}
+
+# sbo_advice_command - print the command that rebuilds the names in
+# SB_ADV_ORDER, as one line to run as root: sbopkg -i NAME, or sbopkg -i "A B"
+# for several. Print nothing when there is none.
+sbo_advice_command() {
+	[ "${#SB_ADV_ORDER[@]}" -gt 0 ] || return 0
+	if [ "${#SB_ADV_ORDER[@]}" -eq 1 ]; then
+		printf 'sbopkg -i %s\n' "${SB_ADV_ORDER[0]}"
+	else
+		printf 'sbopkg -i "%s"\n' "${SB_ADV_ORDER[*]}"
+	fi
+}
+
+# sbo_advice_text HEADER - print the advice of sbo_advice for people: HEADER,
+# the command indented by two spaces, each note line as "  NAME: NOTE", then
+# "No command for:" with a line "  NAME: REASON" for each name without one
+# (sorted by name), and a line naming the loop, when there is one. Print
+# nothing when there is neither a command nor a name without one.
+sbo_advice_text() {
+	local name line
+	[ "${#SB_ADV_ORDER[@]}" -gt 0 ] || [ "${#SB_ADV_NONE[@]}" -gt 0 ] || return 0
+	printf '%s\n' "$1"
+	if [ "${#SB_ADV_ORDER[@]}" -gt 0 ]; then
+		printf '  %s\n' "$(sbo_advice_command)"
+		for name in "${SB_ADV_ORDER[@]}"; do
+			[ -n "${SB_ADV_NOTE[${name}]+x}" ] || continue
+			while IFS= read -r line; do
+				printf '  %s: %s\n' "${name}" "${line}"
+			done <<<"${SB_ADV_NOTE[${name}]}"
+		done
+	fi
+	if [ "${#SB_ADV_NONE[@]}" -gt 0 ]; then
+		printf 'No command for:\n'
+		while IFS= read -r name; do
+			printf '  %s: %s\n' "${name}" "${SB_ADV_NONE[${name}]}"
+		done < <(printf '%s\n' "${!SB_ADV_NONE[@]}" | LC_ALL=C sort)
+	fi
+	if [ -n "${SB_ADV_LOOP}" ]; then
+		printf 'These packages need each other, so they are listed in name order: %s\n' "${SB_ADV_LOOP}"
+	fi
+}
