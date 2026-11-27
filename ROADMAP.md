@@ -41,8 +41,8 @@ the package name while the rest of the run went on; facts 145 to 147, 149 and
 150). Milestone 7 (rebuild advice; D23 settled, design in
 `docs/design/milestone-7-rebuild-advice.md`) has its code done on 2026-11-27:
 the advice in `slack-update broken` and in the summary of a run, and the
-notification for SBo kernel-module packages after a restart. It waits for its
-exit run and for `sudo make check-root`. The one-line command form
+notification for SBo kernel-module packages after a restart. `sudo make
+check-root` passed (fact 157); it waits for its exit run. The one-line command form
 `sbopkg -i "A B"` was kept by the author after `sbopkg -i` was measured with
 two packages (facts 155 and 156). Milestone 8 is not started;
 a few measurements for it were made early and are already ticked.
