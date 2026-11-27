@@ -1686,59 +1686,96 @@ update_modules_pending() {
 	UPD_MODULES_KERNEL=${running}
 }
 
-# update_modules_advice - the advice for the packages of UPD_MODULES, the
-# running kernel being up: the restart has happened, so sbo_advice runs with
-# RESTART 0. Set UPD_MODULES_COMMAND (empty when no package has a command),
-# UPD_MODULES_FIXABLE (the packages that have one) and UPD_MODULES_NONE (one
-# "NAME: REASON" for each of the others; when the local copy of the
-# repository cannot be used, that is the reason of all). Not for a command
-# substitution: it sets the variables of the advice. It only reads files.
+# update_modules_advice - print the advice for the packages of UPD_MODULES,
+# the running kernel being up: the restart has happened, so sbo_advice runs
+# with RESTART 0. One line for each fact, a letter, a tab and the text: C the
+# command (only when some package has one), F a package that has a command, N
+# "NAME: REASON" for a package without one (when the local copy of the
+# repository cannot be used, that is the reason of all), T "NAME: NOTE" for a
+# note of the advice (one line each). The caller runs this in a process
+# substitution or a command substitution and reads the lines with
+# update_modules_advice_load: sbo_advice_source exports GIT_NO_LAZY_FETCH and
+# sets the SB_ variables, which must not stay in a watch that goes on to
+# query SBo. It only reads files.
 update_modules_advice() {
-	local name
-	UPD_MODULES_COMMAND=""
-	UPD_MODULES_FIXABLE=()
-	UPD_MODULES_NONE=()
+	local name line command
 	if ! sbo_advice_source; then
 		for name in "${UPD_MODULES[@]}"; do
-			UPD_MODULES_NONE+=("${name}: ${SB_ADV_ERROR}")
+			printf 'N\t%s: %s\n' "${name}" "${SB_ADV_ERROR}"
 		done
 		return 0
 	fi
 	sbo_advice 0 "${UPD_MODULES[@]}"
-	UPD_MODULES_COMMAND=$(sbo_advice_command)
+	command=$(sbo_advice_command)
+	[ -z "${command}" ] || printf 'C\t%s\n' "${command}"
 	for name in "${UPD_MODULES[@]}"; do
 		if [ -n "${SB_ADV_NONE[${name}]+x}" ]; then
-			UPD_MODULES_NONE+=("${name}: ${SB_ADV_NONE[${name}]}")
+			printf 'N\t%s: %s\n' "${name}" "${SB_ADV_NONE[${name}]}"
 		else
-			UPD_MODULES_FIXABLE+=("${name}")
+			printf 'F\t%s\n' "${name}"
 		fi
 	done
+	for name in "${SB_ADV_ORDER[@]}"; do
+		[ -n "${SB_ADV_NOTE[${name}]+x}" ] || continue
+		while IFS= read -r line; do
+			printf 'T\t%s: %s\n' "${name}" "${line}"
+		done <<<"${SB_ADV_NOTE[${name}]}"
+	done
+}
+
+# update_modules_advice_load - run update_modules_advice (in a process
+# substitution, so that nothing it sets stays in this shell) and set
+# UPD_MODULES_COMMAND (empty when no package has a command),
+# UPD_MODULES_FIXABLE (the packages that have one), UPD_MODULES_NONE (one
+# "NAME: REASON" for each of the others) and UPD_MODULES_NOTES (one
+# "NAME: NOTE" for each note).
+update_modules_advice_load() {
+	local line
+	UPD_MODULES_COMMAND=""
+	UPD_MODULES_FIXABLE=()
+	UPD_MODULES_NONE=()
+	UPD_MODULES_NOTES=()
+	while IFS= read -r line; do
+		case "${line}" in
+		C$'\t'*) UPD_MODULES_COMMAND=${line#C?} ;;
+		F$'\t'*) UPD_MODULES_FIXABLE+=("${line#F?}") ;;
+		N$'\t'*) UPD_MODULES_NONE+=("${line#N?}") ;;
+		T$'\t'*) UPD_MODULES_NOTES+=("${line#T?}") ;;
+		esac
+	done < <(update_modules_advice)
 }
 
 # update_user_run_live DIR - succeed when a run of the user is live: DIR/
 # upgrade.lock exists and a shared lock on it cannot be taken, as the run in
-# its tmux session holds it exclusive (upgrade_user_lock). The file is never
-# created. A file that cannot be opened counts as live: not known, so the
-# notification waits.
+# its tmux session holds it exclusive (upgrade_user_lock). The file is opened
+# read-only and never created. A file that cannot be opened counts as live:
+# not known, so the notification waits.
 update_user_run_live() {
-	local file=$1/upgrade.lock
+	local file=$1/upgrade.lock fd
 	[ -e "${file}" ] || [ -L "${file}" ] || return 1
-	flock -n -s "${file}" true 2>/dev/null && return 1
+	{ exec {fd}<"${file}"; } 2>/dev/null || return 0
+	if "${CY_FLOCK}" -n -s "${fd}" 2>/dev/null; then
+		exec {fd}>&-
+		return 1
+	fi
+	exec {fd}>&-
 	return 0
 }
 
 # update_modules_notify DIR - send the notification about the SBo
 # kernel-module packages to rebuild, once for each running kernel. The caller
-# holds the check lock (descriptor 9) and the run lock (descriptor 6), so a
-# check and a watch never both send it. It is due when update_modules_pending
-# succeeds, no run of the user is live, and DIR/modules-notified does not
-# hold the running kernel. The kernel goes to a temporary file before
+# holds the check lock (descriptor 9), so a check and a watch never both send
+# it. It is due when update_modules_pending succeeds, no run holds the run
+# lock (tested again here, read-only: update_check_once has let go of its own
+# hold on it long before), no run of the user is live, and DIR/modules-notified
+# does not hold the running kernel. The kernel goes to a temporary file before
 # anything is sent: a record that cannot be stored is not notified. A
 # notification that cannot be sent removes the file again, so the next wake
 # tries again.
 update_modules_notify() {
 	local dir=$1 file=$1/modules-notified last="" err body name list=""
 	update_modules_pending || return 0
+	cycle_lock_held && return 0
 	update_user_run_live "${dir}" && return 0
 	if [ -e "${file}" ] || [ -L "${file}" ]; then
 		# A record that cannot be replaced would repeat the notification.
@@ -1751,13 +1788,13 @@ update_modules_notify() {
 		rm -f "${tmp}"
 		return 0
 	fi
-	update_modules_advice
+	update_modules_advice_load
 	for name in "${UPD_MODULES[@]}"; do
 		list+=${list:+, }${name}
 	done
 	body="The kernel ${UPD_MODULES_KERNEL} is running. These SBo packages have modules for another kernel: ${list}."
 	[ -z "${UPD_MODULES_COMMAND}" ] || body+=" As root: ${UPD_MODULES_COMMAND}"
-	for name in "${UPD_MODULES_NONE[@]}"; do
+	for name in "${UPD_MODULES_NOTES[@]}" "${UPD_MODULES_NONE[@]}"; do
 		body+=$'\n'"${name}."
 	done
 	if ! err=$("${UPD_NOTIFY}" --app-name=slack-update "SBo kernel modules to rebuild" "${body}" 2>&1 >/dev/null); then
@@ -1793,17 +1830,21 @@ update_modules_once() {
 # update_modules_status_line - print the line of `status` about the SBo
 # kernel-module packages that have a command to rebuild for the running
 # kernel, when update_modules_pending succeeds; nothing otherwise. The
-# packages without a command are left to the notification.
+# packages without a command are left to the notification. One line follows
+# for each note of the advice.
 update_modules_status_line() {
 	local list="" name
 	update_modules_pending || return 0
-	update_modules_advice
+	update_modules_advice_load
 	[ -n "${UPD_MODULES_COMMAND}" ] || return 0
 	for name in "${UPD_MODULES_FIXABLE[@]}"; do
 		list+=${list:+, }${name}
 	done
 	printf 'SBo kernel modules to rebuild for the running kernel %s: %s (as root: %s)\n' \
 		"${UPD_MODULES_KERNEL}" "${list}" "${UPD_MODULES_COMMAND}"
+	for name in "${UPD_MODULES_NOTES[@]}"; do
+		printf '  %s\n' "${name}"
+	done
 }
 
 # update_check_once - one check: take the check lock and the run lock, read
@@ -2455,15 +2496,15 @@ upgrade_summary_blacklist() {
 # the header "After the restart, rebuild ..." with the command for all the
 # packages of the record. Otherwise, when the running kernel is one of
 # RS_MODULES_KERNELS, the header names it and only the packages that still
-# have no files for it are listed (sbo_modules_lacking); any other case prints
-# nothing. The advice is computed with RESTART 0, as the command is for after
+# have no files for it are listed (update_modules_pending, which holds the
+# rule); any other case prints nothing. The advice is computed with RESTART 0, as the command is for after
 # the restart, and as broken_advice computes it (see advice_block); when the
 # copy of the repository cannot be used, the header is followed by one line
 # "No rebuild command: REASON". The caller runs this in a command
 # substitution, for cycle_config's sake.
 modules_advice() {
-	local running kernel found=0 header block
-	local -a names=() lacking=()
+	local header block
+	local -a names=()
 	cycle_config
 	sbo_present || return 0
 	read -r -a names <<<"${RS_MODULES_PACKAGES}"
@@ -2471,19 +2512,9 @@ modules_advice() {
 	if [ "${RS_RESTART_NEEDED:-0}" = 1 ] || cycle_reboot_pending; then
 		header="After the restart, rebuild these SBo kernel-module packages for the new kernel, as root:"
 	else
-		running=$("${CY_UNAME}" -r)
-		for kernel in ${RS_MODULES_KERNELS}; do
-			[ "${kernel}" != "${running}" ] || found=1
-		done
-		[ "${found}" -eq 1 ] || return 0
-		header="These SBo kernel-module packages have no module for the running kernel ${running} yet; rebuild them, as root:"
-		sbo_advice_source || {
-			printf '%s\nNo rebuild command: %s\n' "${header}" "${SB_ADV_ERROR}"
-			return 0
-		}
-		mapfile -t lacking < <(sbo_modules_lacking "${running}" "${names[@]}")
-		[ "${#lacking[@]}" -gt 0 ] || return 0
-		names=("${lacking[@]}")
+		update_modules_pending || return 0
+		header="These SBo kernel-module packages have no module for the running kernel ${UPD_MODULES_KERNEL} yet; rebuild them, as root:"
+		names=("${UPD_MODULES[@]}")
 	fi
 	block=$(advice_block "${header}" 0 "${names[@]}")
 	case "${block}" in

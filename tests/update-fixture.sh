@@ -226,6 +226,9 @@ modules_env_new() {
 	mkdir -p "${copy}"
 	sbo_repo_pkg "${copy}" misc foo 1.0 1
 	sbo_repo_pkg "${copy}" misc bar 1.0 1
+	# foo builds its kernel module for the running kernel by default; bar
+	# does not say so (the note of the advice).
+	printf 'KERNEL=${KERNEL:-$(uname -r)}\n' >>"${copy}/misc/foo/foo.SlackBuild"
 	sbo_git_repo "${copy}" current
 	sbo_repos_line "SBo-git current \"SBo git repository\" _SBo git file://${copy}@current \"\""
 	export SLACK_UPDATE_SBO_TIMEOUT=10

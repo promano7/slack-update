@@ -176,4 +176,56 @@ run_update check
 assert_equal "no sbopkg: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 assert_equal "no sbopkg: no record" "no" "$([ -e "$(STATE_FILE)" ] && echo yes || echo no)"
 
+# The notes of the advice follow the command: foo has a queue file.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+mkdir -p "${SLACK_UPDATE_ROOT}/var/lib/sbopkg/queues"
+: >"${SLACK_UPDATE_ROOT}/var/lib/sbopkg/queues/foo.sqf"
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+run_update check
+assert_equal "queue file: the note follows the command" \
+	"${LINE}
+foo: sbopkg asks Use (Q)ueuefile, (P)ackage, or (A)bort?: answer P." \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+
+# A run takes the run lock after the slackpkg part of the check (during the
+# Flatpak query, when the check has let go of its own hold): none.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+export FAKE_FLATPAK_DIR="${FIXTURE}/flatpak"
+mkdir -p "${FAKE_FLATPAK_DIR}"
+printf '0\n' >"${FAKE_FLATPAK_DIR}/remote-ls.system.status"
+printf '0\n' >"${FAKE_FLATPAK_DIR}/remote-ls.user.status"
+export SLACK_UPDATE_FLATPAK="${FIXTURE}/flatpak-wrapper"
+export SLACK_UPDATE_FLATPAK_TIMEOUT=5
+cat >"${SLACK_UPDATE_FLATPAK}" <<WRAPPER
+#!/bin/bash
+if [ ! -e "${FIXTURE}/holder.pid" ]; then
+	( exec 8>>"${RUN_STATE_DIR}/run.lock"; /usr/bin/flock -x 8; exec sleep 30 ) >/dev/null 2>&1 &
+	echo \$! >"${FIXTURE}/holder.pid"
+	sleep 0.3
+fi
+exec "${tests_dir}/fake-flatpak.sh" "\$@"
+WRAPPER
+chmod +x "${SLACK_UPDATE_FLATPAK}"
+: >"${RUN_STATE_DIR}/run.lock"
+run_update check
+assert_equal "run lock taken during the check: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
+kill "$(cat "${FIXTURE}/holder.pid")" 2>/dev/null
+sleep 0.2
+run_update check
+assert_equal "run lock free again: sent" 1 "$(notified)"
+
+# The KERNEL note: the SlackBuild of bar does not build the module by default.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+sbo_pkg_add bar 1.0 1 _SBo lib/modules/7.3.5/kernel/bar.ko
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=bar
+run_update check
+assert_equal "KERNEL note: the body" \
+	"--app-name=slack-update|${SUMMARY}|The kernel 7.3.6 is running. These SBo packages have modules for another kernel: bar. As root: sbopkg -i bar
+bar: its SlackBuild does not build the kernel module by default: see its README." \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+
 finish

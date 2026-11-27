@@ -236,4 +236,16 @@ run_update status
 assert_equal "modules, other kernel: no line" "" \
 	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
 
+# A note of the advice follows the line, indented.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+mkdir -p "${SLACK_UPDATE_ROOT}/var/lib/sbopkg/queues"
+: >"${SLACK_UPDATE_ROOT}/var/lib/sbopkg/queues/foo.sqf"
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed state=no-new-updates
+run_update status
+assert_equal "modules, queue file: the note line" \
+	"  foo: sbopkg asks Use (Q)ueuefile, (P)ackage, or (A)bort?: answer P" \
+	"$(printf '%s\n' "${OUT}" | grep -A1 '^SBo kernel modules' | tail -n 1)"
+
 finish

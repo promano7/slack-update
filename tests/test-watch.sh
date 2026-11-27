@@ -291,6 +291,26 @@ wait "${holder}" 2>/dev/null
 assert_equal "modules, check lock busy: exit 0" 0 "${STATUS}"
 assert_equal "modules, check lock busy: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 
+# The notification leaves nothing in the environment of the watch: a later
+# check still sees GIT_NO_LAZY_FETCH unset (its SBo query needs lazy fetching
+# on a git copy), and its SBo answer is not "failed".
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+T0=$(clock_now)
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+slackpkg_unreachable 1
+slackpkg_no_updates
+mkdir -p "${FIXTURE}/bin"
+printf '#!/bin/bash\nprintf "%%s\\n" "${GIT_NO_LAZY_FETCH-unset}" >>"%s/lazy.log"\nexec "%s/fake-slackpkg.sh" "$@"\n' \
+	"${FIXTURE}" "${tests_dir}" >"${FIXTURE}/bin/slackpkg"
+chmod +x "${FIXTURE}/bin/slackpkg"
+printf '8\n' >"${FAKE_BUS_ANSWERS}"
+SLACK_UPDATE_SLACKPKG="${FIXTURE}/bin/slackpkg" run_update watch
+assert_equal "lazy fetch: the notification was sent" 1 "$(grep -c . "${FAKE_NOTIFY_LOG}")"
+assert_equal "lazy fetch: two checks ran" "120 1020 " "$(check_times)"
+assert_equal "lazy fetch: unset in every check" "unset unset" "$(paste -sd' ' "${FIXTURE}/lazy.log")"
+assert_equal "lazy fetch: the SBo answer of the last check" "none" "$(status_get sbo)"
+
 # Root is refused. A user namespace (unshare -r) gives an EUID of 0 without
 # real root.
 if unshare -r true 2>/dev/null; then
