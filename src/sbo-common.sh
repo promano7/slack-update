@@ -298,6 +298,33 @@ sbo_record_has_modules() {
 	sed -n '/^FILE LIST:$/,$p' "$1" | LC_ALL=C grep -q '^lib/modules/.'
 }
 
+# sbo_module_packages - print the names of the installed _SBo packages, not
+# blacklisted (as sbo_installed), whose record has files under lib/modules/,
+# one per line, sorted.
+sbo_module_packages() {
+	local name version build
+	while IFS=$'\t' read -r name version build; do
+		sbo_record_has_modules "$(sbo_installed_record "${name}")" && printf '%s\n' "${name}"
+	done < <(sbo_installed) | LC_ALL=C sort
+}
+
+# sbo_modules_lacking KERNEL NAME... - print each NAME that is installed with
+# the _SBo tag, has files under lib/modules/, and has none under
+# lib/modules/KERNEL/. KERNEL is a fixed string ("7.3.6" is not "7.3.6-smp").
+sbo_modules_lacking() {
+	local kernel=$1 name record
+	shift
+	for name in "$@"; do
+		record=$(sbo_installed_record "${name}")
+		sbo_record_has_modules "${record}" || continue
+		if ! sed -n '/^FILE LIST:$/,$p' "${record}" |
+			K=${kernel} awk 'BEGIN { p = "lib/modules/" ENVIRON["K"] "/" }
+				index($0, p) == 1 { found = 1 } END { exit !found }'; then
+			printf '%s\n' "${name}"
+		fi
+	done
+}
+
 # sbo_version_cmp V1 B1 V2 B2 - print "newer" when V2 with build B2 is newer
 # than V1 with build B1, "equal" or "older". The versions go by sort -V, the
 # builds are integers.

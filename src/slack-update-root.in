@@ -571,6 +571,8 @@ RUN_JOURNAL=""
 RUN_PACKAGE_STEPS=0
 RUN_GUARD_SKIPPED=0
 RUN_RESTART=0
+RUN_MODULES_KERNELS=
+RUN_MODULES_PACKAGES=
 RUN_LOST=""
 RUN_JOURNAL_FAILED=0
 RUN_KERNEL_OWED=""
@@ -768,7 +770,7 @@ root_run_begin() {
 	args+=("started=${now}")
 	for key in ${CY_RS_KEYS}; do
 		case "${key}" in
-		state | step | started | last_release_* | upgrade_pending) ;;
+		state | step | started | last_release_* | upgrade_pending | modules_*) ;;
 		*) args+=("${key}=") ;;
 		esac
 	done
@@ -2194,6 +2196,56 @@ root_prune() {
 	done < <(printf '%s\0' "${dirs[@]}" | LC_ALL=C sort -z)
 }
 
+# root_modules_record - set RUN_MODULES_KERNELS and RUN_MODULES_PACKAGES, the
+# record of the _SBo kernel-module packages to rebuild after a restart. While
+# a restart is pending: the kernels installed other than the running one, and
+# the module packages without files for at least one of them. Else, when the
+# running kernel is one of those of the previous record (RS_MODULES_*, read
+# before this run began): those kernels, and the packages of the record still
+# without files for the running kernel. Both are empty when no package is
+# left.
+root_modules_record() {
+	local running kernel name found list=""
+	local -a kernels=() packages=() lacking=()
+	RUN_MODULES_KERNELS=""
+	RUN_MODULES_PACKAGES=""
+	running=$("${CY_UNAME}" -r)
+	if [ "${RUN_RESTART}" -eq 1 ] || cycle_reboot_pending; then
+		while IFS= read -r kernel; do
+			[ -n "${kernel}" ] && [ "${kernel}" != "${running}" ] && kernels+=("${kernel}")
+		done < <(cycle_kernel_versions)
+		[ "${#kernels[@]}" -gt 0 ] || return 0
+		while IFS= read -r name; do
+			packages+=("${name}")
+		done < <(sbo_module_packages)
+		for name in "${packages[@]}"; do
+			for kernel in "${kernels[@]}"; do
+				found=$(sbo_modules_lacking "${kernel}" "${name}")
+				if [ -n "${found}" ]; then
+					list="${list:+${list} }${name}"
+					break
+				fi
+			done
+		done
+	else
+		read -r -a kernels <<<"${RS_MODULES_KERNELS}"
+		found=0
+		for kernel in "${kernels[@]}"; do
+			[ "${kernel}" = "${running}" ] && found=1
+		done
+		[ "${found}" -eq 1 ] || return 0
+		read -r -a packages <<<"${RS_MODULES_PACKAGES}"
+		[ "${#packages[@]}" -gt 0 ] || return 0
+		while IFS= read -r name; do
+			lacking+=("${name}")
+		done < <(sbo_modules_lacking "${running}" "${packages[@]}")
+		list=${lacking[*]:-}
+	fi
+	[ -n "${list}" ] || return 0
+	RUN_MODULES_KERNELS=${kernels[*]}
+	RUN_MODULES_PACKAGES=${list}
+}
+
 # root_run_finish - write the end of the run into run-state, print the
 # summary, prune the run directories and return the exit code: 0 completed,
 # 1 completed with warnings, 2 failed or cancelled.
@@ -2202,9 +2254,11 @@ root_run_finish() {
 	local -a args=()
 	END_DOTNEW=$(find "${CY_ETC}" -name '*.new' ! -type d 2>/dev/null | wc -l)
 	root_run_end_state
+	root_modules_record
 	printf -v ended '%(%s)T' -1
 	args=("state=${END_STATE}" "step=${END_STEP}" "ended=${ended}" "reason=${END_REASON}"
-		"restart_needed=${RUN_RESTART}" "dotnew=${END_DOTNEW}" "blacklist_lost=${RUN_LOST}")
+		"restart_needed=${RUN_RESTART}" "dotnew=${END_DOTNEW}" "blacklist_lost=${RUN_LOST}"
+		"modules_kernels=${RUN_MODULES_KERNELS}" "modules_packages=${RUN_MODULES_PACKAGES}")
 	case "${END_STATE}" in
 	completed | completed-with-warnings)
 		# Read again now: an aaa_base upgrade may have changed them (D16).

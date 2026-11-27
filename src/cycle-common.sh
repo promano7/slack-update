@@ -464,7 +464,8 @@ last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
 reason_clean_system result_kernel reason_kernel result_sbo reason_sbo
 sbo_counts sbo_skip result_flatpak_system reason_flatpak_system
-restart_needed dotnew blacklist_lost upgrade_pending"
+restart_needed dotnew blacklist_lost upgrade_pending modules_kernels
+modules_packages"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {
@@ -711,14 +712,13 @@ cycle_pf_blacklist_gap() {
 	fi
 }
 
-# cycle_reboot_pending - succeed when a reboot is pending: the running kernel
-# is none of the versions in the lib/modules entries of the installed packages
-# that ship boot/vmlinuz*, and there is at least one such version. Set
-# CY_KERNEL_RUNNING to the running kernel and CY_KERNEL_KNOWN to the versions
-# found (complete only when a reboot is pending).
-cycle_reboot_pending() {
-	local file line in_list
-	CY_KERNEL_RUNNING=$("${CY_UNAME}" -r)
+# cycle_kernel_scan [RUNNING] - set CY_KERNEL_KNOWN to the versions in the
+# lib/modules/VERSION/ entries of the installed packages that ship
+# boot/vmlinuz*, space-separated, in the order found. Return 1, with
+# CY_KERNEL_KNOWN incomplete, as soon as one of them is RUNNING; RUNNING empty
+# never stops the scan.
+cycle_kernel_scan() {
+	local running=${1:-} file line in_list
 	CY_KERNEL_KNOWN=""
 	while IFS= read -r file; do
 		in_list=0
@@ -733,12 +733,33 @@ cycle_reboot_pending() {
 				line=${line%/}
 				case "${line}" in */*) continue ;; esac
 				CY_KERNEL_KNOWN="${CY_KERNEL_KNOWN:+${CY_KERNEL_KNOWN} }${line}"
-				[ "${line}" = "${CY_KERNEL_RUNNING}" ] && return 1
+				[ -n "${running}" ] && [ "${line}" = "${running}" ] && return 1
 				;;
 			esac
 		done <"${file}"
 	done < <(LC_ALL=C grep -l -E '^boot/vmlinuz' "${CY_PKG_DB}"/* 2>/dev/null)
+	return 0
+}
+
+# cycle_reboot_pending - succeed when a reboot is pending: the running kernel
+# is none of the versions in the lib/modules entries of the installed packages
+# that ship boot/vmlinuz*, and there is at least one such version. Set
+# CY_KERNEL_RUNNING to the running kernel and CY_KERNEL_KNOWN to the versions
+# found (complete only when a reboot is pending).
+cycle_reboot_pending() {
+	CY_KERNEL_RUNNING=$("${CY_UNAME}" -r)
+	cycle_kernel_scan "${CY_KERNEL_RUNNING}" || return 1
 	[ -n "${CY_KERNEL_KNOWN}" ]
+}
+
+# cycle_kernel_versions - print every installed kernel version, one per line,
+# sorted, from the packages that ship boot/vmlinuz*; unlike
+# cycle_reboot_pending it does not stop at the running kernel. It sets
+# CY_KERNEL_KNOWN too, so call it in a command substitution to keep that.
+cycle_kernel_versions() {
+	cycle_kernel_scan ""
+	[ -n "${CY_KERNEL_KNOWN}" ] || return 0
+	printf '%s\n' ${CY_KERNEL_KNOWN} | LC_ALL=C sort -u
 }
 
 # cycle_pf_reboot - warn when a reboot is pending (cycle_reboot_pending).
