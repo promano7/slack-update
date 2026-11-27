@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-25):** Milestones 0 to 5 are closed. Milestone 1 closed
+**Status (2026-11-27):** Milestones 0 to 6 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -34,11 +34,11 @@ Run 18 brought a change to the tray, which now shows the whole run as in
 progress (facts 120 and 121). The blue icon of a running update has been seen
 on all six desktops, the last KDE Plasma under X11 in real run 20 (fact 144).
 Milestone 6 (SBo; D21 and D22 settled, design in
-`docs/design/milestone-6-sbo.md`): its code is done (2026-11-25), tested in
-`make check` with a fake sbopkg, and `sudo make check-root` passed (fact 143).
-Real run 20 ran the SBo step for the first time and found no SBo update
-(fact 144). Its exit criteria are open: five real runs with SBo upgrades, one
-of them with a failed build. Milestones 7 and 8
+`docs/design/milestone-6-sbo.md`) closed on 2026-11-27: `sudo make
+check-root` passed (fact 143), and five real runs upgraded an SBo package
+(runs 21, 23, 25 and 26, and run 22, whose build failed and was reported with
+the package name while the rest of the run went on; facts 145 to 147, 149 and
+150). Milestones 7 and 8
 are not started; a few measurements for them were made early and are already
 ticked.
 
@@ -500,6 +500,19 @@ in the update check.
 Exit criteria: five runs with real SBo upgrades, including one failed build that
 was reported with the package name and left the rest of the run intact.
 
+All met on 2026-11-27. The code was tested with a fake sbopkg in `make check`,
+and `sudo make check-root` passed (fact 143). Each real run had one SBo update
+pending, made on purpose: `fastfetch` taken back to 2.66.0, a build by hand
+with a `VERSION` override, outside a run. Runs 21, 23, 25 and 26 built and
+installed `fastfetch` 2.66.1 (facts 145, 147, 149 and 150). In run 22 the build
+failed (`CC=/bin/false` in `/root/.sbopkg.conf`): sbopkg exited 0, the package
+was judged `failed` from the package database, the summary named `fastfetch`
+under the sbo line and in "Next" with the path of its log (printed again from
+the run's files, as the author had not read it on the screen), the Flatpak
+steps still ran, and the next run built it (facts 146 and 147). None left a
+new root-owned file in the home. Real runs 20 and 24 had no SBo update pending
+and do not count (facts 144 and 148).
+
 ## Milestone 7 - Rebuild advice for broken packages
 
 Goal: when the breakage check reports a broken SBo package, tell the user the
@@ -564,16 +577,17 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27) |
 | -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21), 5 (2026-11-24) |
-| -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21) |
+| -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21), 6 (2026-11-27) |
 | -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
 | -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21), 5 (2026-11-24) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
-matters only for the tray; Milestone 5 is listed on the desktops of its real
-runs that have the desktop recorded (runs 16 to 19). Planned rows, not
+matters only for the tray; Milestones 5 and 6 are listed on the desktops of
+their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
+runs 21 and 26 for Milestone 6). Planned rows, not
 started: Slackware 16.0; slackpkg+.
 
 ## Open decisions
