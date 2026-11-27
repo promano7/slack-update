@@ -199,3 +199,36 @@ run_update() {
 	STATUS=$?
 	ERR=$(cat "${FIXTURE}/stderr")
 }
+
+# modules_env_new - a new update fixture with a separate root that has sbopkg
+# (a fake one that only has to be executable), a local git copy of the SBo
+# repository with foo and bar, the package foo installed with modules for
+# kernel 7.3.5 only, and a fake uname that says the running kernel is
+# FAKE_UNAME_R (set it). Needs lib.sh, cycle-common.sh, sbo-common.sh and
+# sbo-fixture.sh to be sourced, and the traps of both fixtures.
+modules_env_new() {
+	local copy
+	update_fixture_new
+	sbo_fixture_new
+	RUN_STATE_DIR="${SLACK_UPDATE_ROOT}/var/lib/slack-update"
+	mkdir -p "${RUN_STATE_DIR}"
+	export HOME=${FIXTURE}/home
+	export XDG_CACHE_HOME=${FIXTURE}/cache
+	mkdir -p "${HOME}"
+	export SLACK_UPDATE_SBOPKG=${FIXTURE}/sbopkg
+	printf '#!/bin/sh\nexit 0\n' >"${SLACK_UPDATE_SBOPKG}"
+	chmod +x "${SLACK_UPDATE_SBOPKG}"
+	export SLACK_UPDATE_UNAME="${UPDATE_FIXTURE_TESTS_DIR}/fake-uname.sh"
+	export FAKE_UNAME_R=7.3.5
+	export FAKE_NOTIFY_STATUS=0
+	export SLACK_UPDATE_FLATPAK="${FIXTURE}/no-such-flatpak"
+	copy=${SLACK_UPDATE_ROOT}/var/lib/sbopkg/SBo-git
+	mkdir -p "${copy}"
+	sbo_repo_pkg "${copy}" misc foo 1.0 1
+	sbo_repo_pkg "${copy}" misc bar 1.0 1
+	sbo_git_repo "${copy}" current
+	sbo_repos_line "SBo-git current \"SBo git repository\" _SBo git file://${copy}@current \"\""
+	export SLACK_UPDATE_SBO_TIMEOUT=10
+	sbo_pkg_add foo 1.0 1 _SBo lib/modules/7.3.5/kernel/foo.ko usr/bin/foo
+	slackpkg_no_updates
+}

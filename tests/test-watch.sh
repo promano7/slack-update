@@ -24,8 +24,15 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(dirname "${tests_dir}")
 # shellcheck source=tests/lib.sh
 . "${tests_dir}/lib.sh"
+# shellcheck source=src/cycle-common.sh
+. "${repo_dir}/src/cycle-common.sh"
+# shellcheck source=src/sbo-common.sh
+. "${repo_dir}/src/sbo-common.sh"
+# shellcheck source=tests/sbo-fixture.sh
+. "${tests_dir}/sbo-fixture.sh"
 # shellcheck source=tests/update-fixture.sh
 . "${tests_dir}/update-fixture.sh"
+trap 'run_lock_release; fixture_cleanup; sbo_fixture_cleanup' EXIT
 
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 
@@ -247,6 +254,42 @@ if [ "${checks}" -le 1 ]; then
 else
 	fail "SIGTERM: at most one check" "got ${checks}"
 fi
+
+# A wake on which no check is due sends the notification about the SBo
+# kernel-module packages to rebuild, once; a wake while another check holds
+# check.lock sends none.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+T0=$(clock_now)
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed checked=$((T0 + 60)) succeeded=$((T0 + 60))
+printf '4\n' >"${FAKE_BUS_ANSWERS}"
+run_update watch
+assert_equal "modules: exit 0" 0 "${STATUS}"
+assert_equal "modules: no check ran" "" "$(check_times)"
+assert_equal "modules: one notification" \
+	"--app-name=slack-update|SBo kernel modules to rebuild|The kernel 7.3.6 is running. These SBo packages have modules for another kernel: foo. As root: sbopkg -i foo" \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "modules: the record" 7.3.6 "$(cat "${XDG_STATE_HOME}/slack-update/modules-notified")"
+
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+T0=$(clock_now)
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed checked=$((T0 + 60)) succeeded=$((T0 + 60))
+printf '3\n' >"${FAKE_BUS_ANSWERS}"
+(
+	exec 7>>"${XDG_STATE_HOME}/slack-update/check.lock"
+	/usr/bin/flock -x 7
+	exec sleep 30
+) &
+holder=$!
+sleep 0.3
+run_update watch
+kill "${holder}" 2>/dev/null
+wait "${holder}" 2>/dev/null
+assert_equal "modules, check lock busy: exit 0" 0 "${STATUS}"
+assert_equal "modules, check lock busy: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 
 # Root is refused. A user namespace (unshare -r) gives an EUID of 0 without
 # real root.

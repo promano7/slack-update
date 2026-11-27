@@ -1087,6 +1087,7 @@ status_main() {
 		printf '  There are no new ChangeLog entries since the last `slackpkg update`.\n'
 		printf '  This does not mean that every package is up to date.\n'
 		update_sbo_status_lines
+		update_modules_status_line
 		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
 		exit "${EXIT_CLEAN}"
 		;;
@@ -1101,6 +1102,7 @@ status_main() {
 		fi
 		update_flatpak_status_line
 		update_sbo_status_lines
+		update_modules_status_line
 		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
 		exit "${EXIT_UPDATES}"
 		;;
@@ -1110,6 +1112,7 @@ status_main() {
 			"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
 		update_flatpak_status_line
 		update_sbo_status_lines
+		update_modules_status_line
 		printf 'Last check: %s, failed\n' "$(update_date "${ST_CHECKED}")"
 		if [ -n "${ST_FAILING_SINCE}" ]; then
 			printf 'Failing since: %s (%s in a row)\n' \
@@ -1657,8 +1660,155 @@ update_run_lock_take() {
 	return 1
 }
 
+# update_modules_pending - succeed when the SBo kernel-module packages of the
+# record in run-state (modules_kernels, modules_packages) need a rebuild for
+# the running kernel R: sbopkg is there, R is one of the recorded kernels, and
+# sbo_modules_lacking finds at least one recorded package with no files under
+# lib/modules/R/. Set UPD_MODULES_KERNEL to R and UPD_MODULES to those names.
+# Silent and false when run-state is missing, unreadable or without the keys.
+update_modules_pending() {
+	local running kernel found=0
+	UPD_MODULES_KERNEL=""
+	UPD_MODULES=()
+	sbo_present || return 1
+	cycle_state_read
+	[ -n "${RS_MODULES_KERNELS}" ] && [ -n "${RS_MODULES_PACKAGES}" ] || return 1
+	running=$("${CY_UNAME}" -r 2>/dev/null) || return 1
+	[ -n "${running}" ] || return 1
+	for kernel in ${RS_MODULES_KERNELS}; do
+		[ "${kernel}" != "${running}" ] || found=1
+	done
+	[ "${found}" -eq 1 ] || return 1
+	local -a names=()
+	read -r -a names <<<"${RS_MODULES_PACKAGES}"
+	mapfile -t UPD_MODULES < <(sbo_modules_lacking "${running}" "${names[@]}" 2>/dev/null)
+	[ "${#UPD_MODULES[@]}" -gt 0 ] || return 1
+	UPD_MODULES_KERNEL=${running}
+}
+
+# update_modules_advice - the advice for the packages of UPD_MODULES, the
+# running kernel being up: the restart has happened, so sbo_advice runs with
+# RESTART 0. Set UPD_MODULES_COMMAND (empty when no package has a command),
+# UPD_MODULES_FIXABLE (the packages that have one) and UPD_MODULES_NONE (one
+# "NAME: REASON" for each of the others; when the local copy of the
+# repository cannot be used, that is the reason of all). Not for a command
+# substitution: it sets the variables of the advice. It only reads files.
+update_modules_advice() {
+	local name
+	UPD_MODULES_COMMAND=""
+	UPD_MODULES_FIXABLE=()
+	UPD_MODULES_NONE=()
+	if ! sbo_advice_source; then
+		for name in "${UPD_MODULES[@]}"; do
+			UPD_MODULES_NONE+=("${name}: ${SB_ADV_ERROR}")
+		done
+		return 0
+	fi
+	sbo_advice 0 "${UPD_MODULES[@]}"
+	UPD_MODULES_COMMAND=$(sbo_advice_command)
+	for name in "${UPD_MODULES[@]}"; do
+		if [ -n "${SB_ADV_NONE[${name}]+x}" ]; then
+			UPD_MODULES_NONE+=("${name}: ${SB_ADV_NONE[${name}]}")
+		else
+			UPD_MODULES_FIXABLE+=("${name}")
+		fi
+	done
+}
+
+# update_user_run_live DIR - succeed when a run of the user is live: DIR/
+# upgrade.lock exists and a shared lock on it cannot be taken, as the run in
+# its tmux session holds it exclusive (upgrade_user_lock). The file is never
+# created. A file that cannot be opened counts as live: not known, so the
+# notification waits.
+update_user_run_live() {
+	local file=$1/upgrade.lock
+	[ -e "${file}" ] || [ -L "${file}" ] || return 1
+	flock -n -s "${file}" true 2>/dev/null && return 1
+	return 0
+}
+
+# update_modules_notify DIR - send the notification about the SBo
+# kernel-module packages to rebuild, once for each running kernel. The caller
+# holds the check lock (descriptor 9) and the run lock (descriptor 6), so a
+# check and a watch never both send it. It is due when update_modules_pending
+# succeeds, no run of the user is live, and DIR/modules-notified does not
+# hold the running kernel. The kernel goes to a temporary file before
+# anything is sent: a record that cannot be stored is not notified. A
+# notification that cannot be sent removes the file again, so the next wake
+# tries again.
+update_modules_notify() {
+	local dir=$1 file=$1/modules-notified last="" err body name list=""
+	update_modules_pending || return 0
+	update_user_run_live "${dir}" && return 0
+	if [ -e "${file}" ] || [ -L "${file}" ]; then
+		# A record that cannot be replaced would repeat the notification.
+		[ -f "${file}" ] || return 0
+		{ IFS= read -r last <"${file}"; } 2>/dev/null || true
+		[ "${last}" != "${UPD_MODULES_KERNEL}" ] || return 0
+	fi
+	local tmp=${file}.tmp.$$
+	if ! { printf '%s\n' "${UPD_MODULES_KERNEL}" >"${tmp}"; } 2>/dev/null; then
+		rm -f "${tmp}"
+		return 0
+	fi
+	update_modules_advice
+	for name in "${UPD_MODULES[@]}"; do
+		list+=${list:+, }${name}
+	done
+	body="The kernel ${UPD_MODULES_KERNEL} is running. These SBo packages have modules for another kernel: ${list}."
+	[ -z "${UPD_MODULES_COMMAND}" ] || body+=" As root: ${UPD_MODULES_COMMAND}"
+	for name in "${UPD_MODULES_NONE[@]}"; do
+		body+=$'\n'"${name}."
+	done
+	if ! err=$("${UPD_NOTIFY}" --app-name=slack-update "SBo kernel modules to rebuild" "${body}" 2>&1 >/dev/null); then
+		rm -f "${tmp}"
+		err=${err//$'\n'/ }
+		update_warn "cannot send the notification${err:+: ${err}}"
+		return 0
+	fi
+	mv -fT "${tmp}" "${file}" 2>/dev/null || rm -f "${tmp}"
+	return 0
+}
+
+# update_modules_once - the notification of update_modules_notify on a wake of
+# watch on which no check ran: take the check lock without waiting (a check
+# that runs sends it itself) and the run lock (update_run_lock_take; a run
+# holds it), then call update_modules_notify. When nothing is pending, no
+# lock is taken and nothing is created.
+update_modules_once() {
+	local dir
+	dir=$(update_state_dir) || return 0
+	[ -d "${dir}" ] || return 0
+	update_modules_pending || return 0
+	{ exec 9>>"${dir}/check.lock"; } 2>/dev/null || return 0
+	if ! flock -n 9 || ! update_run_lock_take; then
+		exec 9>&-
+		return 0
+	fi
+	update_modules_notify "${dir}"
+	exec 6>&- 9>&-
+	return 0
+}
+
+# update_modules_status_line - print the line of `status` about the SBo
+# kernel-module packages that have a command to rebuild for the running
+# kernel, when update_modules_pending succeeds; nothing otherwise. The
+# packages without a command are left to the notification.
+update_modules_status_line() {
+	local list="" name
+	update_modules_pending || return 0
+	update_modules_advice
+	[ -n "${UPD_MODULES_COMMAND}" ] || return 0
+	for name in "${UPD_MODULES_FIXABLE[@]}"; do
+		list+=${list:+, }${name}
+	done
+	printf 'SBo kernel modules to rebuild for the running kernel %s: %s (as root: %s)\n' \
+		"${UPD_MODULES_KERNEL}" "${list}" "${UPD_MODULES_COMMAND}"
+}
+
 # update_check_once - one check: take the check lock and the run lock, read
-# the status, run slackpkg, write the status. Prints nothing on standard
+# the status, run slackpkg, write the status, then send the notification about
+# the SBo kernel-module packages to rebuild, if it is due. Prints nothing on standard
 # output. Returns 0 no new updates, 1 updates available, 2 the check failed
 # or could not be saved, 3 a run holds the run lock and nothing was done.
 update_check_once() {
@@ -1721,6 +1871,7 @@ update_check_once() {
 		fi
 	fi
 	update_log_append "${now}"
+	update_modules_notify "${dir}"
 	exec 6>&- 9>&-
 
 	if [ "${saved}" -ne 0 ]; then
@@ -1824,8 +1975,10 @@ watch_stop() {
 	exit 0
 }
 
-# watch_main ARGS... - check now and then while the session lives. Exit 0
-# normal end or another watch runs, 2 refused, 64 wrong command line.
+# watch_main ARGS... - check now and then while the session lives; on each wake
+# on which it ran no check, send the notification about the SBo kernel-module
+# packages to rebuild, if it is due (update_modules_once). Exit 0 normal end
+# or another watch runs, 2 refused, 64 wrong command line.
 watch_main() {
 	if [ "$#" -ne 0 ]; then
 		printf '%s: watch takes no argument: %s\n' "${PROGRAM_NAME}" "$1" >&2
@@ -1886,6 +2039,10 @@ watch_main() {
 			rc=0
 			update_check_once 8>&- || rc=$?
 			[ "${rc}" -ne 3 ] || last=${previous}
+		else
+			# No check ran: the notification about the kernel modules
+			# does not wait for one.
+			update_modules_once 8>&-
 		fi
 		watch_pause 300
 	done

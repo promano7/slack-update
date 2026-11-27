@@ -24,8 +24,16 @@ set -u
 tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=tests/lib.sh
 . "${tests_dir}/lib.sh"
+repo_dir=$(dirname "${tests_dir}")
+# shellcheck source=src/cycle-common.sh
+. "${repo_dir}/src/cycle-common.sh"
+# shellcheck source=src/sbo-common.sh
+. "${repo_dir}/src/sbo-common.sh"
+# shellcheck source=tests/sbo-fixture.sh
+. "${tests_dir}/sbo-fixture.sh"
 # shellcheck source=tests/update-fixture.sh
 . "${tests_dir}/update-fixture.sh"
+trap 'run_lock_release; fixture_cleanup; sbo_fixture_cleanup' EXIT
 
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 
@@ -174,5 +182,58 @@ help_text=$("${SLACK_UPDATE}" --help)
 assert_contains "--help lists check" "  check" "${help_text}"
 assert_contains "--help lists status" "  status" "${help_text}"
 assert_contains "--help lists watch" "  watch" "${help_text}"
+
+# The SBo kernel-module packages to rebuild for the running kernel.
+MODULES_LINE="SBo kernel modules to rebuild for the running kernel 7.3.6: foo (as root: sbopkg -i foo)"
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed state=no-new-updates
+run_update status
+assert_equal "modules: no new updates exits 0" 0 "${STATUS}"
+assert_contains "modules: the line" "${MODULES_LINE}" "${OUT}"
+assert_equal "modules: between the state and Last check" \
+	"State|modules|Last check" \
+	"$(printf '%s\n' "${OUT}" | grep -E '^(State:|SBo kernel|Last check)' | sed -e 's/^State:.*/State/' -e 's/^SBo kernel.*/modules/' -e 's/^Last check.*/Last check/' | paste -sd'|')"
+status_seed state=updates-available
+run_update status
+assert_equal "modules: updates exits 1" 1 "${STATUS}"
+assert_contains "modules: the line with updates" "${MODULES_LINE}" "${OUT}"
+status_seed state=check-failed reason=mirror-unreachable failures=1 failing_since=1794484800
+run_update status
+assert_equal "modules: failed exits 2" 2 "${STATUS}"
+assert_contains "modules: the line when the check failed" "${MODULES_LINE}" "${OUT}"
+assert_equal "modules: nothing created" "" \
+	"$(ls "${XDG_STATE_HOME}/slack-update" | grep -v '^status$' || true)"
+rm -f "${XDG_STATE_HOME}/slack-update/status"
+run_update status
+assert_equal "modules: unknown exits 3" 3 "${STATUS}"
+assert_equal "modules: no line when the state is unknown" "" \
+	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
+
+# A package without a command is not in the line.
+status_seed state=no-new-updates
+sbo_pkg_add baz 2.0 1 _SBo lib/modules/7.3.5/kernel/baz.ko
+run_state_seed state=completed modules_kernels=7.3.6 "modules_packages=baz foo"
+run_update status
+assert_contains "modules, no command for baz: the line names foo only" "${MODULES_LINE}" "${OUT}"
+assert_equal "modules, no command for baz: baz is not named" "" \
+	"$(printf '%s\n' "${OUT}" | grep 'baz' || true)"
+rm -f "${CY_PKG_DB}"/foo-*
+run_update status
+assert_equal "modules, none with a command: no line" "" \
+	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
+
+# No record, or the running kernel not in it: no line.
+sbo_pkg_add foo 1.0 1 _SBo lib/modules/7.3.5/kernel/foo.ko
+rm -f "${RUN_STATE_DIR}/run-state"
+run_update status
+assert_equal "modules, no record: exits 0" 0 "${STATUS}"
+assert_equal "modules, no record: no line" "" \
+	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
+run_state_seed state=completed modules_kernels=7.3.5 modules_packages=foo
+run_update status
+assert_equal "modules, other kernel: no line" "" \
+	"$(printf '%s\n' "${OUT}" | grep 'SBo kernel modules' || true)"
 
 finish
