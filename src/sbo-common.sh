@@ -275,6 +275,29 @@ ${name}
 	done | LC_ALL=C sort -t "$(printf '\t')" -k1,1
 }
 
+# sbo_installed_record NAME - print the path of the package record of NAME
+# installed with the _SBo tag, or nothing. NAME is a fixed string.
+sbo_installed_record() {
+	local record
+	for record in "${CY_PKG_DB}/$1-"*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		if [ "${PK_NAME}" = "$1" ] && [ "${PK_TAG}" = _SBo ]; then
+			printf '%s\n' "${record}"
+			return 0
+		fi
+	done
+	return 0
+}
+
+# sbo_record_has_modules RECORD - succeed when the package record RECORD has
+# files under lib/modules/ in its file list; return 1 when RECORD is empty or
+# not a file.
+sbo_record_has_modules() {
+	[ -n "$1" ] && [ -f "$1" ] || return 1
+	sed -n '/^FILE LIST:$/,$p' "$1" | LC_ALL=C grep -q '^lib/modules/.'
+}
+
 # sbo_version_cmp V1 B1 V2 B2 - print "newer" when V2 with build B2 is newer
 # than V1 with build B1, "equal" or "older". The versions go by sort -V, the
 # builds are integers.
@@ -869,9 +892,7 @@ sbo_set_unsupported() {
 # sbo_set_modules NAME - succeed when the installed _SBo package NAME has
 # files under lib/modules/ in its file list.
 sbo_set_modules() {
-	local record=${SBS_INST_REC[$1]:-}
-	[ -n "${record}" ] && [ -f "${record}" ] || return 1
-	sed -n '/^FILE LIST:$/,$p' "${record}" | LC_ALL=C grep -q '^lib/modules/.'
+	sbo_record_has_modules "${SBS_INST_REC[$1]:-}"
 }
 
 # sbo_set_visit NAME WHY - enter NAME, which is loaded, for the build set:
@@ -1233,7 +1254,7 @@ sbo_advice_visit() {
 # dependencies, which is broken by name order, space-separated; else empty).
 # SB_INFO is reset, as sbo_set_load fills it. Always return 0.
 sbo_advice() {
-	local restart=$1 name record version build reason compare shown note rel
+	local restart=$1 name record version build reason compare shown note
 	local info sb rc i modules new_version new_build
 	local -A SBS_SB=() adv_cmd=() adv_state=() adv_loop=()
 	local -a adv_stack=() names=() loop=() slots=()
@@ -1245,17 +1266,12 @@ sbo_advice() {
 	sbo_blacklist_read
 	[ "$#" -eq 0 ] || mapfile -t names < <(printf '%s\n' "$@" | LC_ALL=C sort -u)
 	for name in "${names[@]}"; do
-		record=""
-		for rel in "${CY_PKG_DB}/${name}-"*; do
-			[ -f "${rel}" ] || continue
-			cycle_pkg_split "${rel##*/}"
-			if [ "${PK_NAME}" = "${name}" ] && [ "${PK_TAG}" = _SBo ]; then
-				record=${rel}
-				version=${PK_VERSION}
-				build=${PK_BUILD%"${PK_TAG}"}
-				break
-			fi
-		done
+		record=$(sbo_installed_record "${name}")
+		if [ -n "${record}" ]; then
+			cycle_pkg_split "${record##*/}"
+			version=${PK_VERSION}
+			build=${PK_BUILD%"${PK_TAG}"}
+		fi
 		if [ -z "${record}" ]; then
 			SB_ADV_NONE[${name}]="not installed as an SBo package"
 			continue
@@ -1283,9 +1299,7 @@ sbo_advice() {
 		not-compared) reason="the version in the repository is not recognised" ;;
 		esac
 		modules=0
-		if sed -n '/^FILE LIST:$/,$p' "${record}" | LC_ALL=C grep -q '^lib/modules/.'; then
-			modules=1
-		fi
+		! sbo_record_has_modules "${record}" || modules=1
 		if [ -n "${reason}" ]; then
 			:
 		elif [[ ${SB_BLACKLIST} == *$'\n'"${name}"$'\n'* ]]; then

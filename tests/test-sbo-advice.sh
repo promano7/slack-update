@@ -16,6 +16,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 set -u
 
@@ -163,6 +164,15 @@ sbo_pkg_add foo 1.0 1 _SBo usr/bin/foo
 commit
 sbo_advice 0 foo
 assert_equal "no modules: no kernel note" "" "${SB_ADV_NOTE[foo]-}"
+
+# Kernel modules and no KERNEL line at all: a command, with the note.
+fresh
+rp foo 1.0 1
+sbo_pkg_add foo 1.0 1 _SBo lib/modules/7.3.6/extra/foo.ko
+commit
+sbo_advice 0 foo
+assert_equal "no KERNEL line: command" "foo" "${SB_ADV_ORDER[*]-}"
+assert_equal "no KERNEL line: note" "${note}" "${SB_ADV_NOTE[foo]-}"
 
 # A kernel-module package named with its kernel is compared without it.
 fresh
