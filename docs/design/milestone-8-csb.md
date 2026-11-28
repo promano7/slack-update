@@ -227,7 +227,13 @@ closed, logs in the run directory.
   that brings a new dependency can complete. (Settled by the author,
   2026-11-28.) "Not in the recorded commit" keeps the step from installing a
   package the user left out or removed on purpose. *(designer's call)* With no
-  recorded commit (the first run), nothing is new.
+  recorded commit (the first run), a name of `BUILD_ORDER` is new when it is
+  not installed from any source and no package of that name was ever
+  removed or upgraded away (no file `NAME-*` in
+  `/var/lib/pkgtools/removed_packages` whose package name is exactly NAME):
+  a package the user removed on purpose stays out. On the test machine this
+  is `cinnamon-sounds`, added to csb on 2026-11-25. (Settled by the author,
+  2026-11-28.)
 - A package that is both an update and broken is listed once, as an update.
 
 A `_csb` package broken by this run's own upgrade is found only by the
