@@ -289,7 +289,10 @@ The packages are built in the order of `BUILD_ORDER`.
    with the same text-console line as step 1, and nothing is asked. A
    pseudo-terminal counts as not a console, whether it is a terminal of the
    desktop or an ssh login: the tool cannot tell them apart. *(designer's
-   call)* Once the user has answered yes, the step goes on even if a
+   call)* An empty list, nobody attached, skips the step too, with its own
+   reason: whoever attached later could answer from a terminal of the
+   desktop. *(controller's ruling after the review of the code, 2026-11-28)*
+   Once the user has answered yes, the step goes on even if a
    graphical terminal attaches later.
 7. **Build and install**, in order, each package:
    `TMP=… OUTPUT=… sh NAME.SlackBuild` in `/var/lib/slack-update/csb/NAME`,
