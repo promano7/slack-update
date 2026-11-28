@@ -51,11 +51,9 @@ run the command that `broken` printed repaired a broken `_SBo` package (fact
 check, the step `csb` of the run and the advice of `broken`, tested in `make check` with a fake csb repository, fake SlackBuilds and
 a fake `upgradepkg`. `sudo make check-root` passed with its two new csb runs
 (fact 168), and one SlackBuild was built as root with its own `TMP` and
-`OUTPUT` (facts 165 to 167). What is left is the author's: the two exit runs,
-from a text console, which also confirm the free-space limit and that no
-SlackBuild asks a question. csb
-`master` already has newer Cinnamon packages than the installed ones, which can
-serve as the upstream update of the exit criteria.
+`OUTPUT` (facts 165 to 167). Real run 27, from a text console, was the csb
+upstream update of the exit criteria: eight packages built and installed (fact
+170). What is left is the author's second exit run, a breakage made on purpose.
 
 ## How to read this file
 
