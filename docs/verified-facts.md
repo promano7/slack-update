@@ -333,6 +333,17 @@ snapshot; the installed files equal those in `build/`.
 | 157 | `sudo make check-root` at commit `77b2899`, 2026-11-27, run by the author after facts 155 and 156: 64 checks, 0 failed. The one check more than fact 143 is that run 1, with no kernel-module package in the separate root, records neither `modules_kernels` nor `modules_packages`. The script's check of the real system directories passed. Then `sudo make install` installed that build: `/usr/bin/slack-update` and `/usr/libexec/slack-update/slack-update-root` are the same as `build/`, checked with `cmp`. | run |
 | 158 | The exit run of Milestone 7, on 2026-11-27 on the test machine, in a Cinnamon session under X11 (started 20:47:09), with the build of fact 157 installed and the VirtualBox snapshot of facts 155 to 157. As root, the author copied `/usr/lib64/libtepl-6.so.4` to `/root/libtepl-6.so.4.orig` and ran `patchelf --replace-needed libicuuc.so.79 libicuuc.so.77 --replace-needed libicui18n.so.79 libicui18n.so.77` on it, so that `tepl-6.8.0-x86_64-1_SBo` looked built against an ICU whose sonames are gone (the system has ICU 78 and 79). At 21:29:32 `slack-update broken` reported "1 broken third-party package": `tepl-6.8.0-x86_64-1_SBo (tag _SBo) - new since the check of 2026-11-27 16:23`, `/usr/lib64/libtepl-6.so.4 needs libicui18n.so.77: not found` and the same for `libicuuc.so.77`, then "To rebuild the broken SBo packages, run as root:", `sbopkg -i tepl`, "Then run slack-update broken again to see what remains.", with the known `bundled-lib` line of `muffin` and "Checked: 60 third-party packages, 179 ELF files." The author ran `sbopkg -i tepl` as root (queue started 21:30:40): one `(P)roceed or (Q)uit?` question, no queue question (no `tepl.sqf`), meson found `icu-uc` and `icu-i18n` 79.1, and upgradepkg reinstalled the same version (21:31:04). By mistake the author ran it a second time under `script` (21:31:16 to 21:31:38), with the same result. At 21:32:18 `slack-update broken` printed "No breakage detected by these checks." with the same `bundled-lib` line and counts, and `readelf -d /usr/lib64/libtepl-6.so.4` names `libicuuc.so.79` and `libicui18n.so.79`. | run |
 
+## csb on the test machine
+
+| # | Fact | How |
+| --- | --- | --- |
+| 159 | `https://github.com/CinnamonSlackBuilds/csb` lists the branches `master`, `15.0`, `14.2` and `14.1` (`git ls-remote`, 2026-11-28, as a user); there is no `16.0` branch. Its README says: `master` for -current, otherwise the branch of the Slackware version. The head of `master` was `a2649e4813200fa6c06f8114447f543026d44d57`, dated 2026-11-25. | run |
+| 160 | The author builds csb today from a zip of `master` unpacked in `~/Descargas/csb-master` (owned by the user, files dated 2026-11-19, not a git checkout), with `build-cinnamon.sh` run as root. The script builds the 39 names of its list (the same as `BUILD_ORDER`) in that order, with `TMP=${TMP:-/tmp/csb}` and `OUTPUT=${OUTPUT:-/tmp}`, and installs each with `upgradepkg --install-new --reinstall`. It skips a package only when `/var/log/packages/NAME-VERSION-*-BUILD*csb` exists, and stops at the first failure (`|| exit 1`). `/tmp/csb` is root-owned, 115 directories, 3.7 GB, build trees kept since August 2026. (2026-11-28, as a user) | run |
+| 161 | Each `NAME/NAME.SlackBuild` of csb `master` sets `VERSION=${VERSION:-V}`, `BUILD=${BUILD:-N}`, `TAG=${TAG:-_csb}`, `TMP=${TMP:-/tmp/csb}` and `OUTPUT=${OUTPUT:-/tmp}`, all 39 in that same form. Each one downloads its own source with `wget -c` into its directory while it runs, and none checks an MD5 or SHA sum. There is no `.info` file and no `REQUIRES`: the only dependency information is the order of `BUILD_ORDER`. 37 of them default `PKGTYPE` to `txz`, and all name the package `$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE`. (2026-11-28, as a user) | run |
+| 162 | 37 `_csb` packages are installed on the test machine (2026-11-28): the 39 names of `BUILD_ORDER` minus `xapp` and `libgnomekbd`, which are installed with `_SBo` at the same version as csb (3.4.2 and 3.28.1). They were installed from SBo on 2026-11-26 at 17:41 with `xed` and `libpeas`; the author recalls running `sudo sqg -p xed`, whose queue holds every name of `REQUIRES`, installed or not. `build-cinnamon.sh` would build both again as `_csb`, because its skip test asks for the `csb` tag. Fact 49 no longer holds. | run |
+| 163 | A depth-1 clone of csb `master` was 2.7 MB and took 1.7 s; a blob-less clone (`--filter=blob:none`) was 200 KB and took 0.7 s (2026-11-28, as a user). | run |
+| 164 | `master` of csb at `a2649e4` (2026-11-25) adds `cinnamon-sounds` to `BUILD_ORDER`, and has newer versions of `cinnamon`, `cinnamon-control-center`, `muffin`, `nemo`, `python3-xapp`, `lightdm-slick-greeter` and `lightdm-settings` than the installed ones, and `xapp` 3.4.3 against the installed `_SBo` 3.4.2 (2026-11-28, as a user). | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -358,3 +369,12 @@ outside source. Each names the milestone of the roadmap that will check it.
   (The slackpkg+ row of the support matrix)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)
+- The root measurements of Milestone 8, to be made by the author on the test
+  machine as root, after a VirtualBox snapshot: that a csb SlackBuild run by
+  the tool as root builds and installs a package, and the time and space a
+  build takes. (Task 1 of Milestone 8, not run yet; the root check of
+  Milestone 8)
+- That `upgradepkg` of a csb package built by the tool, with the SlackBuild's
+  own `OUTPUT`, installs it over the installed `_csb` package as the author's
+  `build-cinnamon.sh` does. (Task 1 of Milestone 8, not run yet; the root
+  check of Milestone 8)
