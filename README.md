@@ -7,33 +7,29 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project has closed milestones 0 to 7. The code of milestone 8 (Cinnamon
-SlackBuilds, below) is written and tested in `make check`; its real runs are
-still to be made. The installed command can run the
+The project has closed milestones 0 to 8. The installed command can run the
 stock Slackware update cycle in a terminal with checks, guards and a summary
-(`slack-update upgrade` and `attach`, below), report third-party packages
-that an upgrade has broken (`slack-update broken`) and tell when new
-Slackware updates exist (`slack-update check`, `status` and `watch`).
-`upgrade` runs commands as root, so it runs only on the tested configuration:
-Slackware -current with GRUB on EFI and plain slackpkg. What has been tested
-so far: `make check`, with fakes for slackpkg, su, sudo, tmux and update-grub,
-and `make check-root`, which runs a test copy of the root phase as root with
-the real slackpkg and `script` on dummy packages in a separate root (first
-passed on 2026-11-14). The front end, `slack-update upgrade` with the real
-tmux, su and sudo, has done eleven real runs on the author's machine (facts 79
-to 88 and 98 in [docs/verified-facts.md](docs/verified-facts.md)). Flatpak
-updates are in the check and in the cycle, and are tested in `make check` with
-a fake Flatpak; no real run with Flatpak has been made yet, so they are not
-counted as tested on a configuration. SlackBuilds.org (SBo) updates are in
-the check and in the cycle, through sbopkg, and are tested in `make check` with
-a fake sbopkg; no real run with SBo has been made yet, so they are not counted
-as tested on a configuration either. Cinnamon SlackBuilds (csb) updates are in
-the check and in the cycle, and are tested in `make check` with a fake csb
-repository, fake SlackBuilds and a fake `upgradepkg`; no real run with csb has
-been made yet, so they are not counted as tested on a configuration either. The tray
-icon (`slack-update-tray`, see "Tray icon") is tested in `make check` and ran
-on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not part
-of `make install` yet.
+(`slack-update upgrade` and `attach`, below), report third-party packages that
+an upgrade has broken (`slack-update broken`) and tell when new Slackware
+updates exist (`slack-update check`, `status` and `watch`). `upgrade` runs
+commands as root, so it runs only on the tested configuration: Slackware
+-current with GRUB on EFI and plain slackpkg. What has been tested so far: `make
+check`, with fakes for slackpkg, su, sudo, tmux and update-grub, and `make
+check-root`, which runs a test copy of the root phase as root with the real
+slackpkg and `script` on dummy packages in a separate root (first passed on
+2026-11-14). The front end, `slack-update upgrade` with the real tmux, su and
+sudo, has done 28 real runs on the author's machine (recorded in
+[docs/verified-facts.md](docs/verified-facts.md)). Flatpak updates are in the
+check and in the cycle, and are tested in `make check` with a fake Flatpak and
+in five real runs (facts 115 and 118 to 121). SlackBuilds.org (SBo) updates are
+in the check and in the cycle, through sbopkg, and are tested in `make check`
+with a fake sbopkg and in real runs (facts 145 to 150). Cinnamon SlackBuilds
+(csb) updates are in the check and in the cycle, and are tested in `make check`
+with a fake csb repository, fake SlackBuilds and a fake `upgradepkg`; two real
+runs, from a text console, updated and rebuilt csb packages (facts 170 and 171).
+The tray icon (`slack-update-tray`, see "Tray icon") is tested in `make check`
+and ran on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not
+part of `make install` yet.
 
 [ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
 

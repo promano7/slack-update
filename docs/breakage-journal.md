@@ -359,3 +359,32 @@ in `/root`.
 
 What this entry shows: for a broken `_SBo` package the check gives the command
 that repairs it, and the command works as printed.
+
+### 2026-11-28 - a library needed under an unknown soname (Milestone 8)
+
+The second exit run of Milestone 8: with a snapshot taken, break a `_csb`
+package in a way that a rebuild of it repairs, run `slack-update upgrade` from a
+text console, and see the packages gone. Recorded as fact 171 of
+[verified-facts.md](verified-facts.md).
+
+Choice: `xdotool-4.20260303.1-x86_64-1_csb`, small and quick to build. Its
+library `/usr/lib64/libxdo.so.4` was made to need `libXinerama.so.99` in place
+of `libXinerama.so.1` with `patchelf --replace-needed`. The original file was
+kept in `/root`. It had been chosen as a library that only `xdotool` uses, which
+was wrong: `cinnamon` and `cinnamon-screensaver` are linked to it.
+
+- `slack-update broken` reported the three packages, eight files in all, each
+  needing `libXinerama.so.99`, and the line that says to run `slack-update
+  upgrade` from a text console.
+- The running Cinnamon fell into its fallback mode at the logout, and the
+  session was ended from outside.
+- `slack-update upgrade --sudo` from tty2 listed only `xdotool`,
+  `cinnamon-screensaver` and `cinnamon` in the step `csb`, as broken, in that
+  order. The three were rebuilt at the same version and installed.
+- `slack-update broken` printed "No breakage detected by these checks." with
+  the counts of before (61 third-party packages, 179 ELF files), and Cinnamon
+  started again.
+
+What this entry shows: one broken library is reported in every package that
+needs it, and the step `csb` repairs them with the library first, because
+`BUILD_ORDER` puts it first.

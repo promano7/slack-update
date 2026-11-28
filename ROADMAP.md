@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-28):** Milestones 0 to 7 are closed. Milestone 1 closed
+**Status (2026-11-28):** Milestones 0 to 8 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -47,13 +47,12 @@ SBo kernel-module packages after a restart. The one-line command form
 run the command that `broken` printed repaired a broken `_SBo` package (fact
 158). Milestone 8 (csb; D24 settled on 2026-11-28, design in
 `docs/design/milestone-8-csb.md`, plan in
-`docs/superpowers/plans/2026-11-28-csb.md`) has its code written: the csb
-check, the step `csb` of the run and the advice of `broken`, tested in `make check` with a fake csb repository, fake SlackBuilds and
-a fake `upgradepkg`. `sudo make check-root` passed with its two new csb runs
-(fact 168), and one SlackBuild was built as root with its own `TMP` and
-`OUTPUT` (facts 165 to 167). Real run 27, from a text console, was the csb
-upstream update of the exit criteria: eight packages built and installed (fact
-170). What is left is the author's second exit run, a breakage made on purpose.
+`docs/superpowers/plans/2026-11-28-csb.md`) closed on 2026-11-28: the csb
+check, the step `csb` of the run and the advice of `broken`. `sudo make
+check-root` passed with its two csb runs (fact 168), real run 27 updated eight
+csb packages (fact 170), and real run 28 rebuilt three that were broken on
+purpose (fact 171), both from a text console. What is left is the
+publication.
 
 ## How to read this file
 
@@ -588,17 +587,27 @@ are broken, and rebuild Cinnamon on request.
 - [x] Document the check, the step and its limits in `README.md`, and cover the
       step in `make check-root` (2026-11-28; the fixture is a local csb
       repository, fake SlackBuilds and the fake `upgradepkg`)
-- [ ] Author: the measurements of Task 1 of the plan (a depth-1 clone, the space
-      of the largest builds, that every SlackBuild honours `TMP` and `OUTPUT` and
-      asks no question). Done: the clone, the tmux clients and one SlackBuild as
-      root (facts 163 and 165 to 167). Left for the exit runs: the space of the
-      largest builds, and that nothing asks a question
+- [x] Author: the measurements of Task 1 of the plan (a depth-1 clone, the tmux
+      clients as root, one SlackBuild as root with its own `TMP` and `OUTPUT`,
+      no question of `makepkg`; facts 163 and 165 to 167, 2026-11-28). The
+      builds of run 27 took at most 228 MiB; the limit stays at 4 GiB, as the
+      largest builds were not among them
 - [x] Author: `sudo make check-root` passes with the csb runs (fact 168,
       2026-11-28)
 
 Exit criteria: one upstream csb update and one breakage-driven rebuild completed
 through the tool on the test machine, from a text console. A rebuild replaces
 the desktop, so it cannot run from a terminal inside that desktop.
+
+Met on 2026-11-28, both from a text console with Cinnamon logged out. In real
+run 27 the tool built and installed the eight packages csb had changed or added
+(fact 170). In real run 28 the library of `xdotool` was made to need a soname
+the system does not have; `slack-update broken` listed `xdotool` and the two
+packages linked to it, `cinnamon` and `cinnamon-screensaver`, the run rebuilt
+the three in `BUILD_ORDER` order, and `broken` then reported no breakage (fact
+171, and the entry of 2026-11-28 in the breakage journal). `sudo make
+check-root` passed (fact 168). The branch of a stable release is tested in
+`make check` only.
 
 ## Publication
 
@@ -630,7 +639,7 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27), 7 (2026-11-27) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27), 7 (2026-11-27), 8 (2026-11-28) |
 | -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21), 6 (2026-11-27) |
 | -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
@@ -638,10 +647,11 @@ to run commands as root on it.
 | -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21), 5 (2026-11-24) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
-matters only for the tray; Milestones 5 to 7 are listed on the desktops of
+matters only for the tray; Milestones 5 to 8 are listed on the desktops of
 their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
-runs 21 and 26 for Milestone 6, the exit run for Milestone 7). Planned rows, not
-started: Slackware 16.0; slackpkg+.
+runs 21 and 26 for Milestone 6, the exit run for Milestone 7; for Milestone 8
+the desktop that runs 27 and 28 rebuilt). Planned rows, not started: Slackware
+16.0; slackpkg+.
 
 ## Open decisions
 
