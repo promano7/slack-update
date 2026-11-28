@@ -1,10 +1,12 @@
 #!/bin/bash
 #
-# Tests of the csb step of the root phase run, up to its question: the skip
-# conditions, the branch, the free space, root's own checkout and its sync
-# against the remote head, the build set and its table, the check of the tmux
-# clients and the question. The csb repository is a local git repository
-# reached by file://; no SlackBuild and no upgradepkg is run.
+# Tests of the csb step of the root phase run: the skip conditions, the
+# branch, the free space, root's own checkout and its sync against the remote
+# head, the build set and its table, the check of the tmux clients, the
+# question, and the builds: install, judgement, results and csb-built. The
+# csb repository is a local git repository reached by file://; its
+# SlackBuilds are fakes (tests/csb-fixture.sh) and upgradepkg is
+# tests/fake-upgradepkg.sh: no real SlackBuild and no real upgradepkg is run.
 #
 # Copyright (C) 2026 promano7
 #
@@ -45,6 +47,7 @@ NEW_ENTRY="a/foo-1.1-x86_64-1.txz:  Upgraded."
 QUESTION="Build and install these packages? [y/n]"
 BASE_PATH=${PATH}
 REAL_GIT=$(command -v git)
+GIT_SPEED="-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60"
 
 # The fixture helpers below are copies of those of tests/test-cycle-sbo.sh.
 
@@ -124,7 +127,8 @@ both() {
 # (FIRST). Installed: cinnamon-desktop is current, muffin has an update, xapp
 # is from SBo, cinnamon is current and caribou is a _csb package csb dropped.
 # The fake tmux lists one client on /dev/tty2, no cinnamon process runs, and
-# git is a wrapper that logs every call to GIT_LOG.
+# git is a wrapper that logs every call to GIT_LOG; when a call has the word
+# FAKE_GIT_ON, it first evaluates FAKE_GIT_RUN.
 csb_new() {
 	new_run
 	cycle_config
@@ -138,11 +142,16 @@ csb_new() {
 	export SLACK_UPDATE_PGREP="${FIXTURE}/pgrep"
 	export FAKE_TMUX_CLIENTS=/dev/tty2
 	export FAKE_GIT_LOG=${GIT_LOG}
-	unset FAKE_TMUX_CLIENTS_STATUS FAKE_GIT_HEAD
+	unset FAKE_TMUX_CLIENTS_STATUS FAKE_GIT_HEAD FAKE_GIT_ON FAKE_GIT_RUN
 	pgrep_set 1
 	mkdir -p "${FIXTURE}/bin"
 	printf '#!/bin/bash
 printf "%%s\\n" "$*" >>"${FAKE_GIT_LOG:-/dev/null}"
+if [ -n "${FAKE_GIT_ON:-}" ]; then
+	case " $* " in
+	*" ${FAKE_GIT_ON} "*) eval "${FAKE_GIT_RUN:-}" ;;
+	esac
+fi
 if [ "${1:-}" = ls-remote ] && [ -n "${FAKE_GIT_HEAD:-}" ]; then
 	printf "%%s\\t%%s\\n" "${FAKE_GIT_HEAD}" "${3:-}"
 	exit 0
@@ -399,8 +408,8 @@ assert_equal "checkout: a clone at CY_CSB_DIR" "$(git -C "${CSB}" rev-parse HEAD
 	"$(git -C "${CY_CSB_DIR}" rev-parse HEAD)"
 assert_equal "checkout: owned by the user that ran the step, mode 755" "$(id -u) 755" \
 	"$(stat -c '%u %a' "${CY_CSB_DIR}")"
-assert_equal "checkout: cloned with the branch" 1 \
-	"$(git_calls | grep -cxF "clone -q --branch master file://${CSB} ${CY_CSB_DIR}")"
+assert_equal "checkout: cloned with the branch, with a low-speed limit" 1 \
+	"$(git_calls | grep -cxF -- "${GIT_SPEED} clone -q --branch master file://${CSB} ${CY_CSB_DIR}")"
 : >"${CY_CSB_DIR}/muffin/muffin-6.8.6.tar.xz.part"
 mkdir -p "${CY_CSB_DIR}/left-over"
 : >"${CY_CSB_DIR}/left-over/file"
@@ -408,6 +417,8 @@ csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 assert_equal "second sync: declined" declined "$(state_get result_csb)"
 assert_equal "second sync: no clone" "" "$(git_calls | grep clone)"
 assert_equal "second sync: a fetch" 1 "$(git_calls | grep -c fetch)"
+assert_equal "second sync: the fetch has the low-speed limit" 1 \
+	"$(git_calls | grep -cF -- "${GIT_SPEED} -C ${CY_CSB_DIR} fetch -q ")"
 assert_equal "second sync: the file left in the checkout is gone" no \
 	"$([ -e "${CY_CSB_DIR}/muffin/muffin-6.8.6.tar.xz.part" ] && echo yes || echo no)"
 assert_equal "second sync: the directory left in the checkout is gone" no \
@@ -534,12 +545,19 @@ csb_run $'y\nn\n'
 assert_equal "no --tmux-socket: skipped" skipped "$(state_get result_csb)"
 assert_equal "no --tmux-socket: csb_skip is graphical" graphical "$(state_get csb_skip)"
 assert_equal "no --tmux-socket: no question" 0 "$(asked)"
+assert_contains "no --tmux-socket: the reason of a client not on a text console" \
+	"a terminal attached to the run is not a text console" "$(state_get reason_csb)"
+assert_equal "no --tmux-socket: no git call" "" "$(git_calls)"
+assert_equal "no --tmux-socket: no checkout" no "$([ -e "${CY_CSB_DIR}" ] && echo yes || echo no)"
 
 csb_new
 export FAKE_TMUX_CLIENTS=""
 csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 assert_equal "no client: skipped, graphical" "skipped graphical" \
 	"$(state_get result_csb) $(state_get csb_skip)"
+assert_contains "no client: its own reason" "no terminal is attached to the run" "$(state_get reason_csb)"
+assert_equal "no client: not the reason of a pseudo-terminal" 0 \
+	"$(state_get reason_csb | grep -c 'not a text console')"
 
 csb_new
 pgrep_set 0
@@ -580,5 +598,297 @@ assert_equal "signal at the question: the journal says cancelled" cancelled \
 	"$(awk -F '\t' '$2 == "csb" { print $6 }' "$(run_dirs)/journal")"
 assert_equal "signal at the question: no upgradepkg call" no \
 	"$([ -e "${SLACK_UPDATE_FAKE_LOG}" ] && echo yes || echo no)"
+
+# --- the sync: reset and clean fail or are interrupted ---
+csb_new
+csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
+export FAKE_GIT_ON=reset FAKE_GIT_RUN="exit 5"
+csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
+unset FAKE_GIT_ON FAKE_GIT_RUN
+assert_equal "reset fails: failed" "failed completed-with-warnings" "$(cs_result)"
+assert_contains "reset fails: the reason names git reset and its code" \
+	"git reset in ${CY_CSB_DIR} exited with code 5" "$(state_get reason_csb)"
+assert_equal "reset fails: the journal records git reset and its code" "git reset 5 failed" \
+	"$(awk -F '\t' '$2 == "csb" { print $3, $4, $6 }' "$(run_dirs | tail -n 1)/journal")"
+export FAKE_GIT_ON=clean FAKE_GIT_RUN="$(signal_text)"
+csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
+unset FAKE_GIT_ON FAKE_GIT_RUN
+assert_equal "clean interrupted: cancelled" "cancelled completed-with-warnings" "$(cs_result)"
+assert_contains "clean interrupted: the cancel text names git clean" "during git clean" "$(state_get reason_csb)"
+assert_equal "clean interrupted: the journal records git clean" "git clean 0 cancelled" \
+	"$(awk -F '\t' '$2 == "csb" { print $3, $4, $6 }' "$(run_dirs | tail -n 1)/journal")"
+assert_equal "clean interrupted: no question" 0 "$(asked)"
+
+# --- the builds ---
+
+# slackbuild_add NAME TEXT - add the line TEXT to the fake SlackBuild of NAME
+# in CSB, just before its last line (exit 0). Nothing is committed.
+slackbuild_add() {
+	local file=${CSB}/$1/$1.SlackBuild
+	sed '$d' "${file}" >"${file}.new"
+	printf '%s\nexit 0\n' "$2" >>"${file}.new"
+	mv "${file}.new" "${file}"
+	chmod 0755 "${file}"
+}
+
+# res NAME - the fields after NAME of its package line in csb-results of the
+# last run, separated by "|".
+res() {
+	awk -F '\t' -v n="$1" '$1 == n && $5 != "note" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 "|" $7 }' \
+		"$(run_dirs | tail -n 1)/csb-results"
+}
+
+# pkgs NAME - the records of the package database for the package NAME, on
+# one line.
+pkgs() {
+	local record
+	for record in "${PKGS}/$1"-*; do
+		[ -f "${record}" ] || continue
+		record=${record##*/}
+		[ "${record%-*-*-*}" = "$1" ] && printf '%s\n' "${record}"
+	done | tr '\n' ' ' | sed 's/ $//'
+}
+
+# work_dirs - the entries of CY_CSB_WORK, one per line.
+work_dirs() {
+	[ -d "${CY_CSB_WORK}" ] || return 0
+	ls -A "${CY_CSB_WORK}"
+}
+
+# journal_pkg NAME - the command, exit code, result and changed fields of the
+# journal line csb:NAME of the last run.
+journal_pkg() {
+	awk -F '\t' -v s="csb:$1" '$2 == s { print $3 "|" $4 "|" $6 "|" $7 }' "$(run_dirs | tail -n 1)/journal"
+}
+
+# Every package builds.
+csb_new
+slackbuild_add cinnamon-sounds "cp \"\${TMP}/../calls\" '${FIXTURE}/calls'"
+csb_repo_commit "${CSB}" "Copy the calls"
+mkdir -p "${CY_CSB_WORK}/run-old/tmp"
+: >"${CY_CSB_WORK}/run-old/tmp/left"
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}" --csb-broken=cinnamon
+dir=$(run_dirs)
+work=${CY_CSB_WORK}/${dir##*/}
+assert_equal "all done: done, completed" "done completed" "$(cs_result)"
+assert_equal "all done: exit 0" 0 "${STATUS}"
+assert_equal "all done: the question was asked once" 1 "$(asked)"
+assert_equal "all done: muffin" "6.8.4-1|6.8.6-1|update|done|-|csb-muffin.log" "$(res muffin)"
+assert_equal "all done: cinnamon" "6.8.3-1|6.8.3-1|broken|done|-|csb-cinnamon.log" "$(res cinnamon)"
+assert_equal "all done: cinnamon-sounds" "-|1.9.2-1|new|done|-|csb-cinnamon-sounds.log" "$(res cinnamon-sounds)"
+assert_equal "all done: the package lines in build order" "muffin cinnamon cinnamon-sounds" \
+	"$(awk -F '\t' '$5 != "note" { print $1 }' "${dir}/csb-results" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: a note line for xapp" 1 \
+	"$(grep -cxF "xapp${TAB}-${TAB}-${TAB}-${TAB}note${TAB}installed from SBo (_SBo), not touched${TAB}-" "${dir}/csb-results")"
+assert_equal "all done: a note line for caribou" 1 \
+	"$(grep -cxF "caribou${TAB}-${TAB}-${TAB}-${TAB}note${TAB}not in csb${TAB}-" "${dir}/csb-results")"
+assert_equal "all done: no desktop note" 0 "$(grep -c "${TAB}desktop${TAB}" "${dir}/csb-results")"
+assert_equal "all done: every line has seven fields" 7 \
+	"$(awk -F '\t' '{ print NF }' "${dir}/csb-results" | sort -u)"
+assert_equal "all done: csb-results is mode 644" 644 "$(stat -c '%a' "${dir}/csb-results")"
+assert_equal "all done: muffin is in the package database" "muffin-6.8.6-x86_64-1_csb" "$(pkgs muffin)"
+assert_equal "all done: cinnamon is in the package database" "cinnamon-6.8.3-x86_64-1_csb" "$(pkgs cinnamon)"
+assert_equal "all done: cinnamon-sounds is in the package database" "cinnamon-sounds-1.9.2-x86_64-1_csb" \
+	"$(pkgs cinnamon-sounds)"
+assert_equal "all done: upgradepkg once per package, in BUILD_ORDER order" \
+	"--install-new --reinstall ${work}/out/muffin-6.8.6-x86_64-1_csb.txz
+--install-new --reinstall ${work}/out/cinnamon-6.8.3-x86_64-1_csb.txz
+--install-new --reinstall ${work}/out/cinnamon-sounds-1.9.2-x86_64-1_csb.txz" \
+	"$(cat "${SLACK_UPDATE_FAKE_LOG}")"
+assert_equal "all done: TMP of each SlackBuild is under CY_CSB_WORK" \
+	"TMP=${work}/tmp TMP=${work}/tmp TMP=${work}/tmp" \
+	"$(grep '^TMP=' "${FIXTURE}/calls" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: OUTPUT of each SlackBuild is under CY_CSB_WORK" \
+	"OUTPUT=${work}/out OUTPUT=${work}/out OUTPUT=${work}/out" \
+	"$(grep '^OUTPUT=' "${FIXTURE}/calls" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: TMP and OUTPUT are never the defaults under /tmp" 0 \
+	"$(grep -cE '^(TMP|OUTPUT)=/tmp(/csb)?$' "${FIXTURE}/calls")"
+assert_equal "all done: each SlackBuild ran in its directory of the checkout" \
+	"PWD=${CY_CSB_DIR}/muffin PWD=${CY_CSB_DIR}/cinnamon PWD=${CY_CSB_DIR}/cinnamon-sounds" \
+	"$(grep '^PWD=' "${FIXTURE}/calls" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: the version, build and tag of the SlackBuild are its own" \
+	"VERSION=6.8.6 BUILD=1 TAG=_csb" \
+	"$(grep -m 3 -E '^(VERSION|BUILD|TAG)=' "${FIXTURE}/calls" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: the work directories are removed" "" "$(work_dirs)"
+assert_equal "all done: the reason" "3 of 3 csb packages built" "$(state_get reason_csb)"
+assert_equal "all done: csb_counts" "3 0 0" "$(state_get csb_counts)"
+assert_equal "all done: csb-built has the synced head" "$(git -C "${CSB}" rev-parse HEAD)" \
+	"$(head -n 1 "${CY_CSB_BUILT}" | awk '{ print $1 }')"
+assert_equal "all done: csb-built has a time" 1 "$(head -n 1 "${CY_CSB_BUILT}" | grep -cE '^[0-9a-f]{40} [0-9]+$')"
+assert_equal "all done: csb-built has the BUILD_ORDER of the head" \
+	"cinnamon-desktop muffin xapp cinnamon cinnamon-sounds" \
+	"$(tail -n +2 "${CY_CSB_BUILT}" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: csb-built is mode 644" 644 "$(stat -c '%a' "${CY_CSB_BUILT}")"
+assert_equal "all done: no temporary file is left" "csb-built" \
+	"$(cd "${CY_STATE_DIR}" && ls -d csb-built* | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: the log of each package" "yes yes yes" \
+	"$(for n in muffin cinnamon cinnamon-sounds; do [ -f "${dir}/csb-${n}.log" ] && echo yes || echo no; done | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "all done: no part log is left" no "$([ -e "${dir}/csb-call.log" ] && echo yes || echo no)"
+assert_equal "all done: no stamp is left" no "$([ -e "${dir}/csb-stamp" ] && echo yes || echo no)"
+assert_equal "all done: the journal line of muffin" \
+	"upgradepkg --install-new --reinstall ${work}/out/muffin-6.8.6-x86_64-1_csb.txz|0|done|1" "$(journal_pkg muffin)"
+assert_equal "all done: the journal line of the step" "done 3" \
+	"$(awk -F '\t' '$2 == "csb" { print $6, $7 }' "${dir}/journal")"
+assert_equal "all done: the summary row" 1 \
+	"$(printf '%s\n' "${OUT}" | grep -cE '^  csb +done \(3 of 3 csb packages built\)$')"
+assert_contains "all done: the build of each package is announced" \
+	"csb: building and installing cinnamon-sounds" "${OUT}"
+# The next run: the recorded order now has cinnamon-sounds, and it is installed.
+csb_run $'y\n' --tmux-socket="${SOCKET}"
+assert_equal "after the builds: nothing" nothing "$(state_get result_csb)"
+
+# A Cinnamon session ran at the question.
+csb_new
+pgrep_set 0
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+assert_equal "desktop: done" "done completed" "$(cs_result)"
+assert_equal "desktop: one desktop note" 1 \
+	"$(grep -cxF -- "-${TAB}-${TAB}-${TAB}desktop${TAB}note${TAB}-${TAB}-" "$(run_dirs)/csb-results")"
+csb_new
+pgrep_set 0
+csb_repo_pkg "${CSB}" muffin 6.8.6 1 fail
+csb_repo_commit "${CSB}" "Break muffin"
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+assert_equal "desktop, nothing done: failed" "failed completed-with-warnings" "$(cs_result)"
+assert_equal "desktop, nothing done: no desktop note" 0 \
+	"$(grep -c "${TAB}desktop${TAB}" "$(run_dirs)/csb-results")"
+
+# The second package fails.
+csb_new
+csb_repo_pkg "${CSB}" cinnamon 6.8.3 1 fail
+csb_repo_commit "${CSB}" "Break cinnamon"
+built_before=$(cat "${CY_CSB_BUILT}")
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}" --csb-broken=cinnamon
+dir=$(run_dirs)
+work=${CY_CSB_WORK}/${dir##*/}
+assert_equal "second fails: incomplete, completed with warnings" "incomplete completed-with-warnings" "$(cs_result)"
+assert_equal "second fails: exit 1" 1 "${STATUS}"
+assert_equal "second fails: muffin done" "6.8.4-1|6.8.6-1|update|done|-|csb-muffin.log" "$(res muffin)"
+assert_equal "second fails: cinnamon failed with its log" \
+	"6.8.3-1|6.8.3-1|broken|failed|the SlackBuild exited with code 1|csb-cinnamon.log" "$(res cinnamon)"
+assert_equal "second fails: cinnamon-sounds skipped" \
+	"-|1.9.2-1|new|skipped|the build of cinnamon failed|-" "$(res cinnamon-sounds)"
+assert_equal "second fails: the log of cinnamon exists" yes \
+	"$([ -f "${dir}/csb-cinnamon.log" ] && echo yes || echo no)"
+assert_equal "second fails: upgradepkg only for muffin" 1 "$(wc -l <"${SLACK_UPDATE_FAKE_LOG}")"
+assert_equal "second fails: cinnamon-sounds is not installed" "" "$(pkgs cinnamon-sounds)"
+assert_equal "second fails: csb_counts" "1 1 1" "$(state_get csb_counts)"
+assert_equal "second fails: the work directory is kept" "${dir##*/}" "$(work_dirs)"
+assert_equal "second fails: the work directory is mode 700" 700 "$(stat -c '%a' "${work}")"
+assert_contains "second fails: the reason counts" "1 of 3 csb packages built, 1 failed, 1 skipped" \
+	"$(state_get reason_csb)"
+assert_contains "second fails: the reason names the work directory" "${work}" "$(state_get reason_csb)"
+assert_contains "second fails: the warning of the run" "the csb step was incomplete" "$(state_get reason)"
+assert_equal "second fails: TMP and OUTPUT under CY_CSB_WORK" \
+	"TMP=${work}/tmp OUTPUT=${work}/out TMP=${work}/tmp OUTPUT=${work}/out" \
+	"$(grep -E '^(TMP|OUTPUT)=' "${work}/calls" | tr '\n' ' ' | sed 's/ $//')"
+assert_equal "second fails: the journal line of cinnamon" "sh ./cinnamon.SlackBuild|1|failed|0" \
+	"$(journal_pkg cinnamon)"
+assert_equal "second fails: no journal line for cinnamon-sounds" "" "$(journal_pkg cinnamon-sounds)"
+assert_equal "second fails: the journal line of the step" "incomplete 1" \
+	"$(awk -F '\t' '$2 == "csb" { print $6, $7 }' "${dir}/journal")"
+assert_equal "second fails: csb-built has the synced head" "$(git -C "${CSB}" rev-parse HEAD)" \
+	"$(head -n 1 "${CY_CSB_BUILT}" | awk '{ print $1 }')"
+assert_equal "second fails: csb-built changed" 1 \
+	"$([ "$(cat "${CY_CSB_BUILT}")" != "${built_before}" ] && echo 1)"
+# The next step csb removes the work directory it kept. csb-built now names
+# the BUILD_ORDER of the head (Ruling R4), so cinnamon-sounds, skipped, is no
+# longer new in csb.
+csb_run $'y\nn\n' --tmux-socket="${SOCKET}" --csb-broken=cinnamon
+assert_equal "after a failure: declined" declined "$(state_get result_csb)"
+assert_contains "after a failure: cinnamon-sounds is no longer new" "cinnamon-sounds: not installed" "$(table)"
+assert_equal "after a failure: the next step removed the kept work directory" "" "$(work_dirs)"
+
+# Review Focus 3: the SlackBuild exits 0 but writes no package, or one of
+# another version; or it fails. The first package fails, so nothing is built.
+for kind in nopkg wrongver fail; do
+	csb_new
+	csb_repo_pkg "${CSB}" muffin 6.8.6 1 "${kind}"
+	csb_repo_commit "${CSB}" "Break muffin"
+	built_before=$(cat "${CY_CSB_BUILT}")
+	csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+	dir=$(run_dirs)
+	work=${CY_CSB_WORK}/${dir##*/}
+	assert_equal "${kind}: the step failed" "failed completed-with-warnings" "$(cs_result)"
+	assert_equal "${kind}: exit 1" 1 "${STATUS}"
+	case "${kind}" in
+	fail) why="the SlackBuild exited with code 1" ;;
+	*) why="no package muffin-6.8.6-*-1_csb in ${work}/out" ;;
+	esac
+	assert_equal "${kind}: muffin failed" "6.8.4-1|6.8.6-1|update|failed|${why}|csb-muffin.log" "$(res muffin)"
+	assert_equal "${kind}: cinnamon-sounds skipped" "-|1.9.2-1|new|skipped|the build of muffin failed|-" \
+		"$(res cinnamon-sounds)"
+	assert_equal "${kind}: no upgradepkg call" no "$([ -e "${SLACK_UPDATE_FAKE_LOG}" ] && echo yes || echo no)"
+	assert_equal "${kind}: muffin is still the old one" "muffin-6.8.4-x86_64-1_csb" "$(pkgs muffin)"
+	assert_equal "${kind}: csb-built unchanged" "${built_before}" "$(cat "${CY_CSB_BUILT}")"
+	assert_equal "${kind}: csb_counts" "0 1 1" "$(state_get csb_counts)"
+	assert_equal "${kind}: the work directory is kept" "${dir##*/}" "$(work_dirs)"
+	assert_contains "${kind}: the warning of the run" "the csb step failed" "$(state_get reason)"
+done
+
+# upgradepkg fails.
+csb_new
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>%q\nexit 3\n' "${SLACK_UPDATE_FAKE_LOG}" >"${FIXTURE}/upgradepkg"
+chmod +x "${FIXTURE}/upgradepkg"
+SLACK_UPDATE_UPGRADEPKG="${FIXTURE}/upgradepkg" csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+dir=$(run_dirs)
+assert_equal "upgradepkg fails: failed" "failed completed-with-warnings" "$(cs_result)"
+assert_equal "upgradepkg fails: muffin failed" \
+	"6.8.4-1|6.8.6-1|update|failed|upgradepkg exited with code 3|csb-muffin.log" "$(res muffin)"
+assert_equal "upgradepkg fails: called once" 1 "$(wc -l <"${SLACK_UPDATE_FAKE_LOG}")"
+assert_equal "upgradepkg fails: the journal line" \
+	"upgradepkg --install-new --reinstall ${CY_CSB_WORK}/${dir##*/}/out/muffin-6.8.6-x86_64-1_csb.txz|3|failed|0" \
+	"$(journal_pkg muffin)"
+
+# A signal during upgradepkg: the package is judged from the database.
+csb_new
+printf '#!/bin/bash\n%q "$@"\nrc=$?\n%s\nexit "${rc}"\n' "${tests_dir}/fake-upgradepkg.sh" "$(signal_text)" \
+	>"${FIXTURE}/upgradepkg"
+chmod +x "${FIXTURE}/upgradepkg"
+SLACK_UPDATE_UPGRADEPKG="${FIXTURE}/upgradepkg" csb_run $'y\ny\n' --tmux-socket="${SOCKET}" --csb-broken=cinnamon
+assert_equal "signal in upgradepkg: cancelled" "cancelled completed-with-warnings" "$(cs_result)"
+assert_equal "signal in upgradepkg: exit 1" 1 "${STATUS}"
+assert_equal "signal in upgradepkg: muffin, installed, is done" "6.8.4-1|6.8.6-1|update|done|-|csb-muffin.log" \
+	"$(res muffin)"
+assert_equal "signal in upgradepkg: cinnamon skipped" "6.8.3-1|6.8.3-1|broken|skipped|stopped by a signal|-" \
+	"$(res cinnamon)"
+assert_equal "signal in upgradepkg: cinnamon-sounds skipped" "-|1.9.2-1|new|skipped|stopped by a signal|-" \
+	"$(res cinnamon-sounds)"
+assert_equal "signal in upgradepkg: one upgradepkg call" 1 "$(wc -l <"${SLACK_UPDATE_FAKE_LOG}")"
+assert_contains "signal in upgradepkg: the reason" "stopped by a signal during the build of muffin" \
+	"$(state_get reason_csb)"
+assert_contains "signal in upgradepkg: the warning" "the csb step was cancelled" "$(state_get reason)"
+assert_equal "signal in upgradepkg: csb-built has the synced head" "$(git -C "${CSB}" rev-parse HEAD)" \
+	"$(head -n 1 "${CY_CSB_BUILT}" | awk '{ print $1 }')"
+assert_equal "signal in upgradepkg: the journal line of muffin says done" "0|done|1" \
+	"$(journal_pkg muffin | cut -d '|' -f 2-)"
+
+# A signal during the SlackBuild: no upgradepkg, the package is skipped.
+csb_new
+slackbuild_add muffin "$(signal_text)"
+csb_repo_commit "${CSB}" "Signal in muffin"
+built_before=$(cat "${CY_CSB_BUILT}")
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+assert_equal "signal in the SlackBuild: cancelled" "cancelled completed-with-warnings" "$(cs_result)"
+assert_equal "signal in the SlackBuild: muffin skipped" \
+	"6.8.4-1|6.8.6-1|update|skipped|stopped by a signal|csb-muffin.log" "$(res muffin)"
+assert_equal "signal in the SlackBuild: cinnamon-sounds skipped" "-|1.9.2-1|new|skipped|stopped by a signal|-" \
+	"$(res cinnamon-sounds)"
+assert_equal "signal in the SlackBuild: no upgradepkg call" no \
+	"$([ -e "${SLACK_UPDATE_FAKE_LOG}" ] && echo yes || echo no)"
+assert_equal "signal in the SlackBuild: csb-built unchanged" "${built_before}" "$(cat "${CY_CSB_BUILT}")"
+assert_equal "signal in the SlackBuild: the journal line of muffin" "sh ./muffin.SlackBuild|0|cancelled|-" \
+	"$(journal_pkg muffin)"
+assert_equal "signal in the SlackBuild: csb_counts" "0 0 2" "$(state_get csb_counts)"
+
+# A name of BUILD_ORDER that starts with "-" stays inside paths.
+csb_new
+printf -- '-dash\n' >>"${CSB}/BUILD_ORDER"
+csb_repo_pkg "${CSB}" -dash 1.0 1
+csb_repo_commit "${CSB}" "Add -dash"
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+assert_equal "a name with a dash: done" "done completed" "$(cs_result)"
+assert_equal "a name with a dash: built and installed" "-|1.0-1|new|done|-|csb--dash.log" "$(res -dash)"
+assert_equal "a name with a dash: in the package database" "-dash-1.0-x86_64-1_csb" "$(pkgs -dash)"
 
 finish
