@@ -10,7 +10,17 @@
 # duration so that a "slack-update watch" skips its checks: the slackpkg lock
 # in /var/lock is shared with the real system (fact 25d).
 #
-# Besides the two whole cycles it checks that the normal build refuses to run
+# Two more runs, in the same separate root, check the step csb: one started
+# with --graphical, which must never sync the csb checkout, and one from a
+# fake text console with two _csb packages, a local csb repository, fake
+# SlackBuilds and the fake upgradepkg of tests/. The step runs as root there:
+# the checkout is root-owned, the work directory mode 700, and nothing is
+# written to the real /var/lib/slack-update/csb or /tmp/csb. The test copy of
+# the root phase reads no SLACK_UPDATE_* variable as root, so the csb URL,
+# upgradepkg, tmux and pgrep of the fixture are filled into the defaults of
+# the copy (cr_build_copy).
+#
+# Besides the whole cycles it checks that the normal build refuses to run
 # as root (the front end) and refuses test mode as root (the root phase), and
 # that the test copy, started directly, refuses each case of the gate.
 #
@@ -42,6 +52,8 @@ unset TMUX TMUX_PANE
 CR_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=tests/lib.sh
 . "${CR_REPO}/tests/lib.sh"
+# shellcheck source=tests/csb-fixture.sh
+. "${CR_REPO}/tests/csb-fixture.sh"
 
 # The values make fills in; the Makefile passes them.
 CR_VERSION=${CHECK_ROOT_VERSION:-}
@@ -58,9 +70,11 @@ CR_TIMEOUT=180
 CR_ACCEPTED=checkgpg-off,reboot-pending,space-warn,blacklist-gap
 # The real paths whose listing must not change. /var/log/pkgtools holds
 # removed_packages and removed_scripts, which /var/lib/pkgtools only links to;
-# /var/cache/packages is the real TEMP of slackpkg.
+# /var/cache/packages is the real TEMP of slackpkg; /var/lib/slack-update
+# holds the real csb checkout, work directory and csb-built, and /tmp/csb is
+# where build-cinnamon.sh builds.
 CR_WATCHED=(/var/lib/pkgtools /var/log/pkgtools /var/lib/slackpkg /etc/slackpkg /boot
-	/var/cache/packages /var/lib/slack-update /var/log/slack-update)
+	/var/cache/packages /var/lib/slack-update /var/log/slack-update /tmp/csb)
 
 # Set by cr_setup_dir and the fixture.
 CR_DIR=""
@@ -72,6 +86,12 @@ CR_GRUB_MARK=""
 CR_SP_VERSION=""
 CR_TMUX=()
 CR_SESSIONS=()
+# The csb fixture: the repository, and the fake tmux and upgradepkg that the
+# test copy runs; and what cr_start_run adds after "run".
+CR_CSB=""
+CR_FAKE_TMUX=""
+CR_FAKE_UPGRADEPKG=""
+CR_RUN_ARGS=()
 CR_CODE=""
 declare -A CR_SEEN=()
 
@@ -101,7 +121,7 @@ cr_require_build() {
 	[ -f "${built}" ] ||
 		cr_refuse "${built} is missing: run make as your user first"
 	for source in src/slack-update-root.in src/cycle-common.sh src/sbo-common.sh \
-		Makefile; do
+		src/csb-common.sh Makefile; do
 		if [ "${CR_REPO}/${source}" -nt "${built}" ]; then
 			cr_refuse "${built} is older than ${source}: run make as your user first"
 		fi
@@ -189,6 +209,9 @@ cr_setup_dir() {
 	CR_COPY=${CR_DIR}/bin/slack-update-root
 	CR_GRUB=${CR_DIR}/bin/update-grub
 	CR_GRUB_MARK=${CR_DIR}/update-grub-ran
+	CR_CSB=${CR_DIR}/csb-repo
+	CR_FAKE_TMUX=${CR_DIR}/bin/tmux
+	CR_FAKE_UPGRADEPKG=${CR_DIR}/bin/upgradepkg
 	CR_TMUX=(env "TMUX_TMPDIR=${CR_DIR}" /usr/bin/tmux -L "${CR_TMUX_NAME}" -f /dev/null)
 	mkdir -p "${CR_DIR}/bin" "${CR_DIR}/build" "${CR_DIR}/pkgtools-lock" "${CR_DIR}/out" \
 		"${CR_DIR}/snapshot"
@@ -524,19 +547,51 @@ EOF
 	} >"${CR_GRUB}" && chmod 0755 "${CR_GRUB}"
 }
 
+# cr_fake_tools - the tmux and the upgradepkg of the test copy: wrappers of the
+# fakes of tests/ that carry their own settings, because the root phase
+# clears its environment when it starts. The tmux lists one client, on the
+# text console /dev/tty2; upgradepkg logs its calls in out/upgradepkg.log.
+cr_fake_tools() {
+	{
+		printf '#!/bin/bash\n'
+		printf 'export FAKE_TMUX_CLIENTS=/dev/tty2\n'
+		printf 'exec %q "$@"\n' "${CR_REPO}/tests/fake-tmux.sh"
+	} >"${CR_FAKE_TMUX}" || return 1
+	{
+		printf '#!/bin/bash\n'
+		printf 'export SLACK_UPDATE_FAKE_LOG=%q\n' "${CR_DIR}/out/upgradepkg.log"
+		printf 'exec %q "$@"\n' "${CR_REPO}/tests/fake-upgradepkg.sh"
+	} >"${CR_FAKE_UPGRADEPKG}" || return 1
+	chmod 0755 "${CR_FAKE_TMUX}" "${CR_FAKE_UPGRADEPKG}"
+}
+
 # cr_build_copy - build the root phase as the Makefile does, from src/, with
 # the separate root and the fake update-grub filled in as the build-time
-# constants of cycle-common.sh. Fail unless each was filled in exactly once.
+# constants of cycle-common.sh. As root the copy reads no SLACK_UPDATE_*
+# override, so the csb repository, upgradepkg, tmux and pgrep of the fixture
+# replace the defaults of those four in the copy: the repository is the local
+# one of cr_csb_fixture, upgradepkg and tmux are the wrappers of cr_fake_tools,
+# and pgrep is false (no desktop runs). Fail unless each was filled in exactly
+# once.
 cr_build_copy() {
 	local common=${CR_DIR}/build/cycle-common.sh
 	sed -e "s|^CY_BUILT_TEST_ROOT=\"\"\$|CY_BUILT_TEST_ROOT=\"${CR_SEP}\"|" \
 		-e "s|^CY_BUILT_UPDATE_GRUB=\"\"\$|CY_BUILT_UPDATE_GRUB=\"${CR_GRUB}\"|" \
+		-e "s|^\([[:space:]]*\)CY_CSB_URL=https://github.com/CinnamonSlackBuilds/csb\$|\1CY_CSB_URL=file://${CR_CSB}|" \
+		-e "s|^\([[:space:]]*\)CY_UPGRADEPKG=/sbin/upgradepkg\$|\1CY_UPGRADEPKG=${CR_FAKE_UPGRADEPKG}|" \
+		-e "s|^\([[:space:]]*\)CY_TMUX=/usr/bin/tmux\$|\1CY_TMUX=${CR_FAKE_TMUX}|" \
+		-e "s|^\([[:space:]]*\)CY_PGREP=/usr/bin/pgrep\$|\1CY_PGREP=/bin/false|" \
 		"${CR_REPO}/src/cycle-common.sh" >"${common}" || return 1
 	[ "$(grep -cxF "CY_BUILT_TEST_ROOT=\"${CR_SEP}\"" "${common}")" = 1 ] || return 1
 	[ "$(grep -cxF "CY_BUILT_UPDATE_GRUB=\"${CR_GRUB}\"" "${common}")" = 1 ] || return 1
+	[ "$(grep -cE "^[[:space:]]*CY_CSB_URL=file://${CR_CSB}\$" "${common}")" = 1 ] || return 1
+	[ "$(grep -cE "^[[:space:]]*CY_UPGRADEPKG=${CR_FAKE_UPGRADEPKG}\$" "${common}")" = 1 ] || return 1
+	[ "$(grep -cE "^[[:space:]]*CY_TMUX=${CR_FAKE_TMUX}\$" "${common}")" = 1 ] || return 1
+	[ "$(grep -cE "^[[:space:]]*CY_PGREP=/bin/false\$" "${common}")" = 1 ] || return 1
 	sed -e "s|@VERSION@|${CR_VERSION}|g" -e "s|@LIBEXECDIR@|${CR_LIBEXECDIR}|g" \
 		-e "/^# @CYCLE_COMMON@\$/{r ${common}" -e 'd;}' \
 		-e "/^# @SBO_COMMON@\$/{r ${CR_REPO}/src/sbo-common.sh" -e 'd;}' \
+		-e "/^# @CSB_COMMON@\$/{r ${CR_REPO}/src/csb-common.sh" -e 'd;}' \
 		"${CR_REPO}/src/slack-update-root.in" >"${CR_COPY}" || return 1
 	chmod 0755 "${CR_COPY}"
 }
@@ -564,22 +619,30 @@ cr_check_copy() {
 		*) return 1 ;;
 		esac
 	done
-	[ "$(printf '%s\n' "${config}" | sed -n 's/^CY_UPDATE_GRUB=//p')" = "${CR_GRUB}" ]
+	[ "$(printf '%s\n' "${config}" | sed -n 's/^CY_UPDATE_GRUB=//p')" = "${CR_GRUB}" ] &&
+		[ "$(printf '%s\n' "${config}" | sed -n 's/^CY_CSB_URL=//p')" = "file://${CR_CSB}" ] &&
+		[ "$(printf '%s\n' "${config}" | sed -n 's/^CY_UPGRADEPKG=//p')" = "${CR_FAKE_UPGRADEPKG}" ] &&
+		[ "$(printf '%s\n' "${config}" | sed -n 's/^CY_TMUX=//p')" = "${CR_FAKE_TMUX}" ]
 }
 
 # --- driving a run in the private tmux server ---
 
 # cr_start_run NAME - start the test copy in a new session NAME, in a pane
-# script that records its exit code and keeps the pane open.
+# script that records its exit code and keeps the pane open. The words of
+# CR_RUN_ARGS go after "run".
 cr_start_run() {
-	local name=$1 script=${CR_DIR}/bin/pane-$1 command
+	local name=$1 script=${CR_DIR}/bin/pane-$1 command args="" word
 	cr_copy_words
 	printf -v command '%q ' "${CR_WORDS[@]}"
+	for word in "${CR_RUN_ARGS[@]}"; do
+		printf -v word ' %q' "${word}"
+		args+=${word}
+	done
 	# shellcheck disable=SC2016 # ${TERM} and ${code} expand in the pane script.
 	{
 		printf '#!/bin/bash\n'
-		printf '%s TERM="${TERM:-vt100}" %q run %q\n' "${command}" "${CR_COPY}" \
-			"--accepted=${CR_ACCEPTED}"
+		printf '%s TERM="${TERM:-vt100}" %q run %q%s\n' "${command}" "${CR_COPY}" \
+			"--accepted=${CR_ACCEPTED}" "${args}"
 		printf 'code=$?\n'
 		printf 'printf "%%s\\n" "${code}" >%q && mv -f %q %q\n' \
 			"${CR_DIR}/out/exit-${name}.tmp" "${CR_DIR}/out/exit-${name}.tmp" \
@@ -810,6 +873,128 @@ cr_run_second() {
 	cr_no_slackpkg_lock "${n}"
 }
 
+# --- the csb runs ---
+
+# cr_csb_fixture - the csb repository (cinnamon-desktop and muffin, 6.8.0 and
+# 6.8.6; the SlackBuild of muffin fails) and the two _csb packages, both
+# 6.7.0, installed in the separate root. Succeed when all is made.
+cr_csb_fixture() {
+	local name
+	{
+		csb_repo_new "${CR_CSB}" master cinnamon-desktop muffin &&
+			csb_repo_pkg "${CR_CSB}" cinnamon-desktop 6.8.0 1 &&
+			csb_repo_pkg "${CR_CSB}" muffin 6.8.6 1 fail &&
+			csb_repo_commit "${CR_CSB}" "check-root"
+	} >>"${CR_DIR}/out/fixture.log" 2>&1 || return 1
+	cr_pkg cinnamon-desktop 6.7.0 1_csb && cr_pkg muffin 6.7.0 1_csb || return 1
+	for name in cinnamon-desktop muffin; do
+		INSTLOCKDIR=${CR_DIR}/pkgtools-lock installpkg --root "${CR_SEP}" \
+			"${CR_DIR}/pkgs/${name}-6.7.0-noarch-1_csb.txz" >>"${CR_DIR}/out/fixture.log" 2>&1 || return 1
+	done
+}
+
+# cr_csb_packages - the _csb packages of the separate root, on one line.
+cr_csb_packages() {
+	cr_packages | tr ' ' '\n' | grep '_csb$' | tr '\n' ' ' | sed 's/ $//'
+}
+
+# cr_csb_run NAME ARGS... - a run like the second one (no change at the
+# mirror, so the same two questions), without clean-system, with the socket of
+# a tmux server that has one client, on the text console /dev/tty2 (the fake
+# tmux of cr_fake_tools; the socket is never opened). The arguments go after
+# run. The two questions before the step csb are answered; the question of
+# the step is not.
+cr_csb_run() {
+	local n=$1
+	shift
+	CR_RUN_ARGS=(--no-clean-system "--tmux-socket=${CR_DIR}/tmux.socket" "$@")
+	if ! cr_start_run "${n}"; then
+		fail "${n}: the run starts in tmux" "tmux new-session failed"
+		return 1
+	fi
+	cr_answer "${n}" "${n}: slackpkg update finds no change and asks; no" \
+		"Do you really want to download all other files (y/N)?" n &&
+		cr_answer "${n}" "${n}: the root phase asks to continue" \
+			"Continue with the upgrade? [y/n]" y
+}
+
+# cr_csb_graphical - a run with --graphical: the step csb is skipped before
+# anything is synced.
+cr_csb_graphical() {
+	local n=run-3
+	cr_csb_run "${n}" --graphical || cr_stop_runs
+	cr_finish_run "${n}"
+	assert_equal "${n}: exit 0 (completed)" 0 "${CR_CODE}"
+	assert_equal "${n}: run-state" completed "$(cr_state state)"
+	assert_equal "${n}: csb is skipped" skipped "$(cr_state result_csb)"
+	assert_equal "${n}: csb is skipped for the graphical session" graphical "$(cr_state csb_skip)"
+	assert_contains "${n}: the reason says text console" "text console" "$(cr_state reason_csb)"
+	assert_equal "${n}: csb was never synced: no checkout" no \
+		"$([ -e "${CR_SEP}/var/lib/slack-update/csb" ] && echo yes || echo no)"
+	assert_equal "${n}: csb was never synced: no work directory" no \
+		"$([ -e "${CR_SEP}/var/lib/slack-update/csb-work" ] && echo yes || echo no)"
+	assert_equal "${n}: csb-built is not written" no \
+		"$([ -e "${CR_SEP}/var/lib/slack-update/csb-built" ] && echo yes || echo no)"
+	assert_equal "${n}: no upgradepkg call" no \
+		"$([ -e "${CR_DIR}/out/upgradepkg.log" ] && echo yes || echo no)"
+	assert_equal "${n}: the _csb packages are as they were" \
+		"cinnamon-desktop-6.7.0-noarch-1_csb muffin-6.7.0-noarch-1_csb" "$(cr_csb_packages)"
+	assert_contains "${n}: the summary shows the skipped row" "skipped (" \
+		"$(grep -E '^  csb ' "${CR_DIR}/out/pane-${n}")"
+	cr_no_slackpkg_lock "${n}"
+}
+
+# cr_csb_build - a run from a text console: the step syncs root's checkout,
+# shows the two packages, asks, builds cinnamon-desktop, installs it with the
+# fake upgradepkg, and fails at muffin.
+cr_csb_build() {
+	local n=run-4 state=${CR_SEP}/var/lib/slack-update work calls bad head
+	cr_csb_run "${n}" &&
+		cr_answer "${n}" "${n}: the step csb asks to build the two packages" \
+			"Build and install these packages? [y/n]" y ||
+		cr_stop_runs
+	cr_finish_run "${n}"
+	assert_equal "${n}: exit 1 (completed with warnings)" 1 "${CR_CODE}"
+	assert_equal "${n}: run-state" completed-with-warnings "$(cr_state state)"
+	assert_equal "${n}: csb is incomplete" incomplete "$(cr_state result_csb)"
+	assert_equal "${n}: one package done, one failed, none skipped" "1 1 0" "$(cr_state csb_counts)"
+	assert_contains "${n}: the reason names the work directory that is kept" \
+		"is kept until the next csb step" "$(cr_state reason_csb)"
+	assert_equal "${n}: only cinnamon-desktop was installed, by the fake upgradepkg" \
+		"cinnamon-desktop-6.8.0-x86_64-1_csb muffin-6.7.0-noarch-1_csb" "$(cr_csb_packages)"
+	assert_equal "${n}: upgradepkg was called once" 1 \
+		"$(grep -c . "${CR_DIR}/out/upgradepkg.log" 2>/dev/null)"
+	assert_contains "${n}: upgradepkg installed the package of the work directory" \
+		"--install-new --reinstall ${state}/csb-work/" "$(cat "${CR_DIR}/out/upgradepkg.log" 2>/dev/null)"
+
+	assert_equal "${n}: the checkout is under the separate root" yes \
+		"$([ -d "${state}/csb/.git" ] && echo yes || echo no)"
+	bad=$(find "${state}/csb" ! -user root 2>/dev/null | head -n 3 | tr '\n' ' ')
+	assert_equal "${n}: the checkout is owned by root throughout" "" "${bad}"
+	head=$(git -C "${CR_CSB}" rev-parse HEAD 2>/dev/null)
+	assert_equal "${n}: the checkout is at the head of the csb repository" "${head}" \
+		"$(git -C "${state}/csb" rev-parse HEAD 2>/dev/null)"
+	assert_equal "${n}: csb-built records that head" "${head}" \
+		"$(sed -n '1s/ .*//p' "${state}/csb-built" 2>/dev/null)"
+	work=$(ls -d "${state}"/csb-work/run-* 2>/dev/null | head -n 1)
+	assert_equal "${n}: the work directory is kept, one" 1 \
+		"$(ls -d "${state}"/csb-work/run-* 2>/dev/null | grep -c .)"
+	assert_equal "${n}: the work directory is mode 700, owned by root" "700 root" \
+		"$([ -n "${work}" ] && stat -c '%a %U' "${work}")"
+	calls=$([ -n "${work}" ] && cat -- "${work}/calls" 2>/dev/null)
+	assert_contains "${n}: the SlackBuild of cinnamon-desktop ran in its directory of the checkout" \
+		"PWD=${state}/csb/cinnamon-desktop" "${calls}"
+	assert_contains "${n}: the SlackBuilds built in the work directory, not in /tmp/csb" \
+		"TMP=${work}/tmp" "${calls}"
+	assert_contains "${n}: the SlackBuilds wrote their packages in the work directory" \
+		"OUTPUT=${work}/out" "${calls}"
+	assert_equal "${n}: both SlackBuilds ran, in BUILD_ORDER order" "cinnamon-desktop muffin" \
+		"$(printf '%s\n' "${calls}" | sed -n 's/^PRGNAM=//p' | tr '\n' ' ' | sed 's/ $//')"
+	assert_contains "${n}: the summary shows the incomplete row" "incomplete (" \
+		"$(grep -E '^  csb ' "${CR_DIR}/out/pane-${n}")"
+	cr_no_slackpkg_lock "${n}"
+}
+
 # cr_check_installed_refusal - the normal build, run as root with test mode
 # and an override asked for in the environment, refuses with exit 3.
 # --print-config is used so that nothing would happen even if it did not.
@@ -924,7 +1109,7 @@ main() {
 
 	if ! cr_fixture; then
 		fail "the fixture is built" "see fixture.log in the log"
-	elif ! cr_fake_update_grub || ! cr_build_copy; then
+	elif ! cr_fake_update_grub || ! cr_fake_tools || ! cr_build_copy; then
 		fail "the test copy of the root phase is built" "sed or chmod failed in ${CR_DIR}"
 	elif ! cr_check_copy; then
 		fail "the test copy resolves its paths into the separate root" \
@@ -935,6 +1120,12 @@ main() {
 		if [ "${CR_CODE}" = 1 ]; then
 			cr_run_second
 			cr_check_gate
+			if cr_csb_fixture; then
+				cr_csb_graphical
+				cr_csb_build
+			else
+				fail "the csb fixture is built" "see fixture.log in the log"
+			fi
 		else
 			fail "run-2: the second run" "not started, because run-1 did not end as expected"
 		fi

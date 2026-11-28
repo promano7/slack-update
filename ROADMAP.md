@@ -8,7 +8,7 @@ it.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-27):** Milestones 0 to 7 are closed. Milestone 1 closed
+**Status (2026-11-28):** Milestones 0 to 7 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -45,11 +45,17 @@ SBo kernel-module packages after a restart. The one-line command form
 `sbopkg -i "A B"` was kept after `sbopkg -i` was measured with two packages
 (facts 155 and 156), `sudo make check-root` passed (fact 157), and in the exit
 run the command that `broken` printed repaired a broken `_SBo` package (fact
-158). Milestone 8 (csb) has started: D24 was settled on 2026-11-28 (design in
+158). Milestone 8 (csb; D24 settled on 2026-11-28, design in
 `docs/design/milestone-8-csb.md`, plan in
-`docs/superpowers/plans/2026-11-28-csb.md`). csb `master` already has newer
-Cinnamon packages than the installed ones, which can serve as the upstream
-update of its exit criteria.
+`docs/superpowers/plans/2026-11-28-csb.md`) has its code written on the branch
+`milestone-8`: the csb check, the step `csb` of the run and the advice of
+`broken`, tested in `make check` with a fake csb repository, fake SlackBuilds and
+a fake `upgradepkg`. What is left is the author's: the measurements of Task 1
+of the plan (they confirm the free-space limit and that no SlackBuild asks a
+question), `sudo make check-root`
+with its two new csb runs, and the two exit runs, from a text console. csb
+`master` already has newer Cinnamon packages than the installed ones, which can
+serve as the upstream update of the exit criteria.
 
 ## How to read this file
 
@@ -562,14 +568,33 @@ Goal: tell the user when csb has newer packages or when installed csb packages
 are broken, and rebuild Cinnamon on request.
 
 - [x] Settle D24 (2026-11-28, design in `docs/design/milestone-8-csb.md`)
-- [ ] Keep a root-owned checkout of the csb repository in a fixed location, and
-      record the commit that was last built
-- [ ] Detect upstream changes by comparing package versions and build numbers,
-      not commits
-- [ ] Show the upstream changes and ask for confirmation before building
-- [ ] Offer a rebuild when the breakage check reports csb packages
-- [ ] Report a conflict, without changing anything: a package installed with one
-      tag that another source ships at a different version
+- [x] Count installed `_csb` packages that have a newer version or build in csb,
+      comparing versions and build numbers and not commits, as a normal user
+      with a cache and no root sync; the branch is `master` on -current and the
+      release's branch on a stable release, and csb is not supported when it has
+      none (2026-11-28; a99d784 to 92ef404)
+- [x] Put csb in `check`, `status`, `watch` and the tray: the state, the
+      notification, the reasons `csb-failed` and `csb-timeout`, and the report of
+      a conflict, a package installed with one tag that another source ships at a
+      different version, without changing anything (2026-11-28; 332b9a2)
+- [x] Keep a root-owned checkout of the csb repository in
+      `/var/lib/slack-update/csb`, show the packages to build and why, and ask for
+      confirmation before building (2026-11-28; 3be21b5 and 6bf3a96)
+- [x] Build and install the packages that csb changed, that the breakage check
+      found broken, or that csb added, one at a time in the order of
+      `BUILD_ORDER`, stop at the first failure, and record the commit last
+      built (2026-11-28; 1e1a1e8, 9850133 and d457d06)
+- [x] Skip the step in a run started from a graphical session, and say so in the
+      summary and in "Next"; offer the rebuild of broken csb packages in the
+      advice of `slack-update broken` (2026-11-28; 3be21b5 and d2ec4f6)
+- [x] Document the check, the step and its limits in `README.md`, and cover the
+      step in `make check-root` (2026-11-28; the fixture is a local csb
+      repository, fake SlackBuilds and the fake `upgradepkg`)
+- [ ] Author: the measurements of Task 1 of the plan (a depth-1 clone, the space
+      of the largest builds, that every SlackBuild honours `TMP` and `OUTPUT` and
+      asks no question)
+- [ ] Author: `sudo make check-root` passes with the csb runs (fact for
+      `docs/verified-facts.md`)
 
 Exit criteria: one upstream csb update and one breakage-driven rebuild completed
 through the tool on the test machine, from a text console. A rebuild replaces

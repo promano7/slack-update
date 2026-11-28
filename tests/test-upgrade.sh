@@ -35,7 +35,7 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 holder=""
 # The root phase gets --graphical and --tmux-socket from these: the tests below
 # count its arguments.
-unset TMUX DISPLAY WAYLAND_DISPLAY
+unset TMUX
 
 # new_upgrade - a fresh fixture in which "upgrade" with the answers of
 # ANSWERS_OK ends completed: update is confirmed by check-updates, every

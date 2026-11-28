@@ -15,6 +15,11 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# No test may see the graphical session of the developer who runs it: the front
+# end passes --graphical to the root phase when either variable is set. A test
+# that wants a graphical session sets one for its own run.
+unset DISPLAY WAYLAND_DISPLAY
+
 TESTS_RUN=0
 TESTS_FAILED=0
 

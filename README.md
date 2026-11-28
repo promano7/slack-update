@@ -7,8 +7,9 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project has closed milestones 0 to 6; milestone 7 (the rebuild advice, below)
-is in progress. The installed command can run the
+The project has closed milestones 0 to 7. The code of milestone 8 (Cinnamon
+SlackBuilds, below) is written and tested in `make check`; its real runs are
+still to be made. The installed command can run the
 stock Slackware update cycle in a terminal with checks, guards and a summary
 (`slack-update upgrade` and `attach`, below), report third-party packages
 that an upgrade has broken (`slack-update broken`) and tell when new
@@ -26,8 +27,10 @@ a fake Flatpak; no real run with Flatpak has been made yet, so they are not
 counted as tested on a configuration. SlackBuilds.org (SBo) updates are in
 the check and in the cycle, through sbopkg, and are tested in `make check` with
 a fake sbopkg; no real run with SBo has been made yet, so they are not counted
-as tested on a configuration either. Cinnamon SlackBuilds updates are not
-covered yet. The tray
+as tested on a configuration either. Cinnamon SlackBuilds (csb) updates are in
+the check and in the cycle, and are tested in `make check` with a fake csb
+repository, fake SlackBuilds and a fake `upgradepkg`; no real run with csb has
+been made yet, so they are not counted as tested on a configuration either. The tray
 icon (`slack-update-tray`, see "Tray icon") is tested in `make check` and ran
 on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not part
 of `make install` yet.
@@ -101,6 +104,11 @@ version in the repository sbopkg is set to use. See "SlackBuilds.org" below.
 Without sbopkg, or with no `_SBo` package, slack-update prints nothing about
 SBo.
 
+When at least one installed package has the tag `_csb` (Cinnamon SlackBuilds),
+the check counts the csb packages that have a newer version or build in the csb
+repository. See "Cinnamon SlackBuilds (csb)" below. With no `_csb` package,
+slack-update prints nothing about csb.
+
 `check` and `watch` never run as root: they refuse and exit with 2. Run them as
 a normal user. They run `slackpkg` as `/usr/sbin/slackpkg`, so `/usr/sbin`
 need not be in your `PATH`.
@@ -110,9 +118,9 @@ need not be in your `PATH`.
 | State | Meaning |
 | --- | --- |
 | `unknown` | No valid result is stored: no check has run yet, or the file is missing, damaged or of a newer format. A check never ends in this state. |
-| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled, and Flatpak and SBo have no pending update (or are not installed, or SBo is not checked, see below). |
-| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet, or Flatpak or SBo has a pending update. |
-| `check-failed` | The check did not get a recognised answer from `slackpkg`, or from Flatpak or SBo when slackpkg has nothing. The reason is stored with it. |
+| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled, and Flatpak, SBo and csb have no pending update (or are not installed, or SBo or csb is not checked, see below). |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet, or Flatpak, SBo or csb has a pending update. |
+| `check-failed` | The check did not get a recognised answer from `slackpkg`, or from Flatpak, SBo or csb when slackpkg has nothing. The reason is stored with it. |
 
 "No new updates" does **not** mean that every package is up to date. It means
 that the ChangeLog has not changed since the last `slackpkg update`. If you ran
@@ -122,23 +130,24 @@ always `check-failed`, never "no new updates".
 
 There is one state for the whole machine, and it is decided in this order:
 
-| slackpkg | Flatpak or SBo | State |
+| slackpkg | Flatpak, SBo or csb | State |
 | --- | --- | --- |
 | failed | any | `check-failed`, with slackpkg's reason |
-| updates | any | `updates-available`; when Flatpak or SBo failed, `status` says that its query failed |
+| updates | any | `updates-available`; when Flatpak, SBo or csb failed, `status` says that its query failed |
 | nothing | any has updates | `updates-available` |
-| nothing | none, not installed, or SBo not checked | `no-new-updates` |
-| nothing | one failed, none has updates | `check-failed`, with the reason `flatpak-failed`, `flatpak-timeout`, `sbo-failed` or `sbo-timeout` (Flatpak's first when both failed) |
+| nothing | none, not installed, or SBo or csb not checked | `no-new-updates` |
+| nothing | one failed, none has updates | `check-failed`, with the reason `flatpak-failed`, `flatpak-timeout`, `sbo-failed`, `sbo-timeout`, `csb-failed` or `csb-timeout` (Flatpak's first, then SBo's, when several failed) |
 
 A failure of slackpkg always wins: the run could not get past it, so offering
-an update that fails every time would be wrong. A failed Flatpak or SBo query is
+an update that fails every time would be wrong. A failed Flatpak, SBo or csb query is
 never shown as green. When an update hides a failed query, the status file
-names it in `partial`, with both reasons separated by a comma when both
+names it in `partial`, with the reasons separated by commas when several
 failed. `status` also prints lines such as `Flatpak: 3 updates pending` and
-`SBo: 2 updates pending (SBo-git current)`, and the notification says, for
-example, "Slackware updates available", "SBo updates available" or "Slackware,
-SBo and Flatpak updates available", according to where the updates are. A
-Flatpak or SBo update that appears while updates are already available sends
+`SBo: 2 updates pending (SBo-git current)` and `csb: 1 update pending
+(master)`, and the notification says, for example, "Slackware updates
+available", "SBo updates available", "Slackware and csb updates available" or
+"Slackware, SBo and Flatpak updates available", according to where the updates
+are. A Flatpak, SBo or csb update that appears while updates are already available sends
 no second notification.
 
 The reasons of a failed check are: `slackpkg-running` (another slackpkg is
@@ -149,10 +158,13 @@ after 120 seconds), `no-slackpkg`, `unrecognised` (the first line of the
 output is kept with it), `flatpak-failed` (Flatpak exited with an error, or
 printed a line that is not a ref), `flatpak-timeout` (no answer after 120
 seconds), `sbo-failed` (a git or rsync command failed, printed something that
-is not recognised, or is missing) and `sbo-timeout` (a command was stopped by
-its limit, or by the 300-second limit of the whole SBo query). The last four
+is not recognised, or is missing), `sbo-timeout` (a command was stopped by
+its limit, or by the 300-second limit of the whole SBo query), `csb-failed`
+(a git command failed, printed something that is not recognised, or is missing)
+and `csb-timeout` (a command was stopped by its limit, or by the 120-second
+limit of the whole csb query). The last six
 are the reason of a failed check only when slackpkg had nothing; otherwise they
-are only noted as the Flatpak or SBo part of an available update.
+are only noted as the Flatpak, SBo or csb part of an available update.
 
 ### SlackBuilds.org
 
@@ -219,6 +231,68 @@ home. A cache that cannot be written, or a network that does not answer, gives
 `failed`, never the cached answer. A damaged cache is removed and fetched
 again. The rsync repository's GPG signatures are not checked here: the check
 only decides whether to notify, and what is built comes from sbopkg's own copy.
+
+### Cinnamon SlackBuilds (csb)
+
+The check asks which installed `_csb` packages have a newer version or build in
+the csb repository, `https://github.com/CinnamonSlackBuilds/csb`, without root.
+csb has no package index: it has a file `BUILD_ORDER` (the names it builds, in
+the order to build them) and one `NAME/NAME.SlackBuild` for each, whose
+`VERSION` and `BUILD` lines are read as text and never run.
+
+**Which branch.** The branch follows the installed release:
+
+| Installed release | Branch of csb |
+| --- | --- |
+| Slackware -current | `master` |
+| Slackware 15.0, 16.0, ... | the branch of that name |
+
+When the repository has no such branch (today there is none for 16.0), or the
+installed release is not known, csb is `unsupported`: it does not count, the
+state is not changed, no notification is sent, and `status` says why (`csb: not
+checked; csb has no branch for Slackware 16.0`). The run skips the csb step for
+the same reason.
+
+**What counts as an update.** Only installed packages whose build field ends
+exactly in `_csb`. A package is an update when its SlackBuild in csb has a newer
+version (compared with `sort -V`) or, at the same version, a newer build. Never
+a downgrade, so `status` lists and never counts: a package installed newer than
+csb (`Installed newer than csb`), a package that csb no longer builds, because
+it is not in `BUILD_ORDER` (`Not in csb`), and a package whose version cannot
+be read (`Not compared`). A name that csb has added since the last build also
+counts as an update, and `status` lists it under `New in csb`; see "Cinnamon
+SlackBuilds (csb)" under "Upgrade" for when a name is new.
+
+**Other sources and conflicts.** A name of `BUILD_ORDER` that is installed with
+another tag, or with no tag, is not an update and is never built; `status` lists
+it under `Installed from another source`, for example `xapp (_SBo)`. When it
+is installed at a version different from csb's, it is reported as a conflict:
+
+```
+  Conflict: xapp 3.4.0 (_SBo) and 3.4.2 (csb)
+```
+
+The same line, the other way round, is shown for an installed `_csb` package
+that Slackware itself, or SlackBuilds.org, ships at a different version (the
+stock version is read from the package list of the mirror in
+`/var/lib/slackpkg/pkglist`; the SBo version from the cache of the SBo check).
+A conflict changes no state, sends nothing and changes nothing on the system:
+it is shown for you to decide.
+
+**Where the data comes from.** A small copy in your own cache,
+`~/.cache/slack-update/csb/BRANCH/` (or under `$XDG_CACHE_HOME`; it must be an
+absolute path, mode 700). The check runs `git ls-remote` for the head of the
+branch and, when it changed, a depth-1 fetch; when nothing changed it reuses its
+last answer. Every network command runs with `LC_ALL=C` and a limit of 60
+seconds, and the whole csb query has a limit of 120 seconds; the check never
+writes outside your home and never runs a SlackBuild. A cache that cannot be
+written, or a network that does not answer, gives `failed`, never the cached
+answer. A damaged cache is removed and fetched again. A `BUILD_ORDER` with a
+name that is not a package name (it has a `/`, or starts with a dot) ignores
+that name.
+
+The check is not given the packages that the breakage check finds broken: those
+are reported by `slack-update broken` and by the run.
 
 ### Exit status
 
@@ -291,8 +365,8 @@ directory as the files of `broken`.
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
-until the next check. The SBo cache is in `~/.cache/slack-update/sbo/`, not
-here; it can be deleted too.
+until the next check. The SBo cache is in `~/.cache/slack-update/sbo/` and the csb cache in
+`~/.cache/slack-update/csb/`, not here; they can be deleted too.
 
 ## Upgrade
 
@@ -300,10 +374,11 @@ here; it can be deleted too.
 with checks before it and a summary after it: `slackpkg update`,
 `install-new`, `upgrade-all`, `clean-system`, then a check of the kernel and
 of the boot loader, then the installed SlackBuilds.org packages when sbopkg is
-installed, then the Flatpak installations when Flatpak is installed.
-slackpkg, sbopkg and Flatpak keep their own dialogs: every package change is
-still confirmed by you, in their own prompts and in one question of the tool's
-own for SBo.
+installed, then the Flatpak installations when Flatpak is installed, and last
+the installed Cinnamon SlackBuilds packages when a run is started from a text
+console. slackpkg, sbopkg and Flatpak keep their own dialogs: every package
+change is still confirmed by you, in their own prompts and in one question of
+the tool's own for SBo and one for csb.
 
 ```sh
 slack-update upgrade [--sudo] [--no-clean-system]
@@ -360,8 +435,11 @@ The steps of the root phase, in order:
 5. The kernel and boot loader check, also when an earlier step failed.
 6. `sbo`: the SBo packages that have an update, through sbopkg. See
    "SlackBuilds.org (sbopkg)" below.
-7. `flatpak-system`: `flatpak update --system`, the last step of the root
-   phase. See "Flatpak" below.
+7. `flatpak-system`: `flatpak update --system`. See "Flatpak" below.
+8. `csb`: the installed `_csb` packages that csb has changed or that the
+   breakage check found broken, built from source one at a time, the last step
+   of the root phase. See "Cinnamon SlackBuilds (csb)" below. It runs only from
+   a text console.
 
 After the root phase, as you, comes `flatpak-user`: `flatpak update --user`.
 
@@ -388,11 +466,15 @@ keep a terminal while its output is recorded.
 | `sbopkg -B -e stop -d NAME` | Step `sbo`, once for each package in the build set: downloads its sources. |
 | `sbopkg -B -e stop -i NAME` | Step `sbo`, once for each package in the build set: builds and installs it. |
 | `flatpak update --system` | Step `flatpak-system`, only when Flatpak has pending updates for the system installation. Flatpak asks its own question (see "Flatpak"). |
+| `git clone`, `git fetch`, `git reset --hard`, `git clean -dfx`, `git ls-remote` | Step `csb`: bring root's own copy of csb, `/var/lib/slack-update/csb`, to the head of its branch, and read that head. They run as root with `LC_ALL=C`, and a transfer slower than 1000 bytes a second for 60 seconds is given up. |
+| `sh ./NAME.SlackBuild` | Step `csb`, once for each package in the build set, in its directory of that copy. The SlackBuild downloads its source itself, as root (see "Cinnamon SlackBuilds (csb)"). |
+| `upgradepkg --install-new --reinstall FILE` | Step `csb`, once for each package built, with the one package its SlackBuild wrote. |
 | `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). |
 
 The root phase also reads `df`, `uname -r` and `find` to check the free space,
 the running kernel and the `.new` files, and asks Flatpak which refs are pending
-and which are installed. `flatpak update --user` does not run as root: it runs
+and which are installed. In the step `csb` it also runs `tmux list-clients` on
+the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read. `flatpak update --user` does not run as root: it runs
 in the third part, as you.
 
 What the root phase writes itself: `/var/lib/slack-update/run.lock` and
@@ -425,6 +507,7 @@ missing.
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
 | `Build and install these packages? [y/n]` | root phase | In `sbo`, after the table of the packages, when at least one can be built | With `n`, the step is "declined" and the SBo updates stay pending. There is no default: anything but `y` or `n` asks again. |
 | sbopkg's own questions | sbopkg | In `sbo`, rarely: see "SlackBuilds.org (sbopkg)" | See sbopkg's message. |
+| `Build and install these packages? [y/n]` | root phase | In `csb`, after the table of the packages, when at least one can be built and every terminal attached to the run is a text console | With `n`, the step is "declined" and the csb updates stay pending. There is no default: anything but `y` or `n` asks again. |
 | `Proceed with these changes to the system installation? [Y/n]` (and `... to the user installation? [Y/n]`) | Flatpak | In `flatpak-system` and `flatpak-user`, when updates are pending | No (or end of input) leaves the updates pending; the step is "declined". **Enter means yes.** |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
 | `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
@@ -592,6 +675,117 @@ over. After the run, the update check counts SBo again.
 The step has a line in the journal, and one `sbo:NAME` line for each package;
 `sbo-results` in the run directory holds the result of each package and note.
 
+### Cinnamon SlackBuilds (csb)
+
+The csb packages are rebuilt last, after everything else in the run, because a
+rebuild of Cinnamon replaces the files of the desktop that may be running. The
+step is meant for a run started from a **text console** (`Ctrl+Alt+F3`, log in,
+`slack-update upgrade`). Without an installed `_csb` package, slack-update
+prints nothing about csb: no step, no question and no line in the summary.
+
+**When the step is skipped,** and says why in the summary:
+
+- The run was started from a graphical session (`DISPLAY` or `WAYLAND_DISPLAY`
+  is set), and so always when it was started from the tray icon: everything
+  else is done, and "Next" says "csb updates are pending: run slack-update
+  upgrade from a text console".
+- A terminal that is not a text console is attached to the run's tmux session
+  at the question, for example `slack-update attach` from a terminal of the
+  desktop, or from an ssh login: the tool cannot tell those apart, and any
+  pseudo-terminal counts as not a console. When nobody is attached it is skipped
+  too, because someone could attach from the desktop and answer. Once you have
+  answered yes, the step goes on even if a terminal attaches later.
+- csb has no branch for the installed release (see "Cinnamon SlackBuilds (csb)"
+  under "Update check"), or there is less than 4 GiB free in
+  `/var/lib/slack-update`.
+- The run stopped or a slackpkg step failed or was cancelled, the kernel check
+  failed or was declined, or you stopped the SBo or Flatpak step.
+- On a separate root without a csb repository of its own (tests only).
+
+**What the step does:**
+
+1. **Sync.** Root keeps its own copy of csb in `/var/lib/slack-update/csb`, a
+   `git clone` made and owned by root. The step clones it, or fetches the branch,
+   resets it to the fetched head and runs `git clean -dfx`, so that nothing left
+   by an earlier build stays. It goes on only when the head of the copy equals
+   the head that `git ls-remote` reports in the same step. Everything that is
+   built comes from that copy, never from a download in your home or in `/tmp`.
+2. **The build set,** worked out again from that copy, in the order of
+   `BUILD_ORDER`:
+   - each installed `_csb` package that csb has newer (an update);
+   - each `_csb` package that the breakage check before the run found broken (a
+     `missing-lib` or `python-dir` finding in `upgrade-broken-before`), rebuilt
+     at the version csb has when that is the installed one; a package that is
+     both an update and broken is listed once, as an update;
+   - each name that csb has added: a name of `BUILD_ORDER` that was not in the
+     `BUILD_ORDER` of the last build (recorded in
+     `/var/lib/slack-update/csb-built`) and is not installed from any source, so
+     that an update that brings a new dependency can complete. On the first
+     run, with no record, a name is new when it is not installed and no package
+     of that name was ever removed or upgraded away (a package you removed on
+     purpose stays out).
+3. **Table and question.** A table lists each package with its installed and new
+   version-build and why (update, broken or new), then a "Not built" list, then
+   the commits of csb since the last build when they are known, then one
+   question, `Build and install these packages? [y/n]`, with no default. When a
+   Cinnamon session is running, the table says to close it first: the build
+   replaces its files. It does not refuse. Input typed before the question is
+   discarded.
+4. **Build and install.** For each package, in order: `sh ./NAME.SlackBuild`
+   in its directory of the copy, with `TMP` and `OUTPUT` in a work directory of
+   the run, `/var/lib/slack-update/csb-work/run-<time>/`, owned by root, mode
+   700; then `upgradepkg --install-new --reinstall` of the one package
+   `NAME-VERSION-ARCH-BUILD_csb` that the SlackBuild wrote there. The tool runs
+   the SlackBuilds itself, not csb's `build-cinnamon.sh`. Nothing is built in
+   `/tmp` or in a home directory.
+5. **Judge.** A package is `done` only when `/var/log/packages` holds
+   `NAME-VERSION-ARCH-BUILD_csb`, written by this invocation, at the version and
+   build of csb; the exit code of the SlackBuild is not used. A SlackBuild that
+   exits 0 and writes no package, or one with another version, is `failed`
+   (its log is `csb-NAME.log` in the run directory).
+6. **Stop at the first failure.** csb has no list of what a package needs, so
+   the tool cannot tell which later packages need the failed one: every later
+   package is `skipped`, with the name of the failed one, as `build-cinnamon.sh`
+   does.
+
+After a step with at least one package `done`, the head is recorded in
+`/var/lib/slack-update/csb-built`: the commit and the time, then the names of
+`BUILD_ORDER` at that head, less the new names that were not built, so that a
+new package left out by a failure stays new for the next run. The work
+directory is removed when every package was `done`; after a failure it is kept
+until the next csb step, and "Next" names it.
+
+**What is never built.** Only a package installed with the tag `_csb` is built
+over. A name of `BUILD_ORDER` installed with another tag (`xapp` and
+`libgnomekbd` from SBo, on the test machine), or from stock Slackware, is not
+touched: the table names it under "Not built" with its source. So are a package
+installed newer than csb, a package csb no longer builds, a package that
+`broken` named that is not an installed `_csb` package, and a name of
+`BUILD_ORDER` that is not installed and is not new. Never a downgrade.
+
+**The sources are downloaded as root, without a checksum.** Each csb SlackBuild
+downloads its own source with `wget` while it runs, as root, and csb gives no
+MD5 or SHA sum to check it against: the source is trusted as downloaded.
+This is the one place where slack-update runs something fetched from the
+network as root: the SlackBuilds come from the csb head that the step synced,
+and the sources from the URLs they name. Read
+`https://github.com/CinnamonSlackBuilds/csb` and decide whether you trust it
+before you answer yes.
+
+The results of a package are `done`, `failed` and `skipped`. The results of the
+step are those of the table under "SlackBuilds.org (sbopkg)" (`nothing`: no
+csb package needs a build), with `incomplete` when some packages are `done`
+and others are not, and the same effect on the run. A failed csb step does not
+turn the run into a failed one, does not hide the result of the kernel check,
+and leaves the breakage check after the run as it is. `declined` leaves the
+csb updates pending. A package broken by this very run's slackpkg upgrade is
+found only by the breakage check after the root phase: "Next" then says to run
+`slack-update upgrade` again from a text console, and that run's check before it
+finds the package and the step rebuilds it.
+
+The step has a line in the journal, and one `csb:NAME` line for each package;
+`csb-results` in the run directory holds the result of each package and note.
+
 ### Pre-flight checks
 
 Each check is a **block** (the run does not start), a **warn** (you are asked)
@@ -750,7 +944,7 @@ that runs as root. This is the same as typing `su` in your own terminal.
 | 64 | Wrong command line | Wrong command line |
 
 A run is **completed with warnings** when `clean-system` was skipped by its
-guard, the SBo step ended `incomplete`, `failed` or `cancelled`, a Flatpak step
+guard, the SBo or csb step ended `incomplete`, `failed` or `cancelled`, a Flatpak step
 failed or was cancelled, `.new` files are left in `/etc`, a restart is needed
 for a new kernel, blacklist lines were lost, the journal could not be written,
 or the breakage check after the upgrade found a new problem or did not finish.
@@ -779,16 +973,19 @@ With sbopkg and at least one `_SBo` package installed, a line `sbo` follows
 line for each dependency that was not touched (`skipped NAME: ...`) and each
 README to read (`note: ...`). With Flatpak installed, two more lines follow,
 `flatpak-system` and `flatpak-user`. The names are aligned one column further
-in both cases.
+in both cases. With at least one `_csb` package installed, a line `csb` follows
+`flatpak-system`, with one line under it for each package, such as `muffin
+6.8.4-1 -> 6.8.6-1  done`, and for each package not touched (`skipped NAME:
+...`).
 
 | Result of a step | Meaning |
 | --- | --- |
 | `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
 | `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
-| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak and `sbo`: you answered no to the question. |
+| `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak, `sbo` and `csb`: you answered no to the question. |
 | `unchanged` | Flatpak only: it exited with 0 and changed nothing. The refs still pending are named. |
-| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The `sbo` or a Flatpak step was not run: an earlier step failed, the kernel check failed, there is no sbopkg or Flatpak, the configuration of sbopkg does not fit, or (for `sbo`) every update is blocked. The reason says which. |
-| `incomplete` | `sbo` only: some packages were built, others were not. |
+| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The `sbo`, a Flatpak or the `csb` step was not run: an earlier step failed, the kernel check failed, there is no sbopkg or Flatpak, the configuration of sbopkg does not fit, or (for `sbo`) every update is blocked, or (for `csb`) the run was started from a graphical session or a terminal that is not a text console is attached. The reason says which. |
+| `incomplete` | `sbo` and `csb` only: some packages were built, others were not. |
 | `failed` | Anything else; the reason gives the exit code or what was missing. |
 | `cancelled` | You cancelled, or a signal came. |
 | `interrupted` | The root phase stopped at this step without recording its end, for example because it was killed. |
@@ -808,13 +1005,21 @@ by its guard says what to do with the packages it named, and after the SBo step
 names a package that did not build (with the path of its log), a source to
 download by hand (its URL and `SRCDIR`), a package that was not built because
 of another, and SBo updates left pending (declined, cancelled, every update
-blocked, or the configuration of sbopkg); and the path of the journal.
+blocked, or the configuration of sbopkg), and after the csb step a package
+that did not build (with the path of its log and the work directory kept),
+"csb updates are pending: run slack-update upgrade from a text console" when
+the step was skipped for a graphical session, "log out and log in again" when a
+running Cinnamon was replaced, and a rebuild from a text console for `_csb`
+packages broken after the upgrade; and the path of the journal.
 
 When a new finding of the breakage check is in an `_SBo` package, the rebuild
 advice of `slack-update broken` follows it (see "Rebuild advice" under
 "Breakage check"), for the packages of the new findings only, and "Next" says
 to rebuild them with that command and then run `slack-update broken`. The
-advice changes neither the result nor the exit status of the run.
+advice changes neither the result nor the exit status of the run. For a
+new finding in a `_csb` package it is one line, "To rebuild the broken csb
+packages, run slack-update upgrade from a text console", as the step `csb`
+builds them.
 
 **SBo kernel modules after a restart.** A package such as `virtualbox-kernel`
 is built for the running kernel, so a run that leaves a restart pending does
@@ -852,6 +1057,9 @@ slackpkg by hand for example, is not covered.
 | `~/.local/state/slack-update/upgrade.lock` | you | Held by your run in its tmux session from the breakage check before the upgrade until the summary is printed; the tray reads it. |
 | `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
 | `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |
+| `/var/lib/slack-update/csb/` | root, 0755 | Root's own copy of the csb repository, made by the step `csb`; nothing in it is yours to change, and each step resets it. |
+| `/var/lib/slack-update/csb-work/run-<time>/` | root, 0700 | The build and output directories of one csb step. Removed when every package was built; kept after a failure until the next csb step. |
+| `/var/lib/slack-update/csb-built` | root, 0644 | The commit of the last csb step that built something, the time, and the names of `BUILD_ORDER` at that commit, less the new names that were not built. Read by the check, as you, to tell which names are new. |
 | `~/.local/state/slack-update/upgrade-broken-before` and `-after` | you | The breakage check before and after the last run, tab-separated, as `broken --tsv` prints it. They are rewritten by each run. |
 
 `check` and `watch` try to take the run lock without waiting. While a run holds
@@ -873,9 +1081,11 @@ other keys appear when they have a value:
 | `started`, `ended` | Seconds since 1970 (`date +%s`). |
 | `journal` | The path of the journal of the run. |
 | `reason` | Why the run ended as it did. |
-| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system`, `kernel`, `sbo` or `flatpak_system`. |
+| `result_STEP`, `reason_STEP` | The result and the reason of each step; STEP is `update`, `install_new`, `upgrade_all`, `clean_system`, `kernel`, `sbo`, `flatpak_system` or `csb`. |
 | `sbo_counts` | The packages of the SBo step by result: done, failed, source-missing, skipped, comma separated. |
 | `sbo_skip` | `config` when the configuration of sbopkg skipped the SBo step, `blocked` when every update was blocked; the summary uses it to tell these skips apart. |
+| `csb_counts` | The packages of the csb step by result: done, failed, skipped, space separated. |
+| `csb_skip` | `graphical` when the step csb was skipped because the run was not started from, or is not attached to, a text console only; `config` when csb has no branch for the release. The summary uses it to tell these skips apart. |
 | `restart_needed` | 1 when a restart is needed to use an installed kernel: a kernel changed in the run, or a kernel checked again after an earlier run is not the running one. |
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
@@ -904,6 +1114,7 @@ The directory of a run holds, as far as the run got:
 | `ChangeLog-first-line`, `changelog-new` | The first line of the local ChangeLog before `update`, and the new entries shown after it. |
 | `update.log`, `update.log.check`, `install-new.log`, `upgrade-all.log`, `upgrade-all-2.log`, `clean-system-list.log`, `clean-system.log` | What slackpkg printed in each call, as `script` recorded it. |
 | `sbopkg-sync.log`, `sbo-check.log`, `sbo-NAME.log`, `sbo-results` | The SBo step: what `sbopkg -r` printed; what the check of the remote marker printed; what each sbopkg call printed for a package, as `script` recorded it; and the result of each package and note, tab-separated, which the summary reads. |
+| `csb-git-clone.log`, `csb-git-fetch.log`, `csb-git-reset.log`, `csb-git-clean.log`, `csb-check.log`, `csb-NAME.log`, `csb-results` | The csb step: what each git command printed; what the read of the remote head printed; what the SlackBuild and `upgradepkg` printed for a package, as `script` recorded it; and the result of each package and note, tab-separated, which the summary reads. |
 | `flatpak-system.log` | What `flatpak update --system` printed, as `script` recorded it. |
 | `blacklist-lost` | The blacklist lines lost during the run. |
 
@@ -912,8 +1123,8 @@ When the directory of a run already exists, the next one is named
 
 ### Limits
 
-- The cycle covers stock packages, SlackBuilds.org packages and Flatpak.
-  Cinnamon SlackBuilds is a later milestone.
+- The cycle covers stock packages, SlackBuilds.org packages, Flatpak and
+  Cinnamon SlackBuilds.
 - SBo: only packages with the tag `_SBo` are read, compared or built; a package
   with any other tag, and every stock package, is never passed to sbopkg. Only
   two repositories are supported, `SBo-git current` on -current and `SBo
@@ -926,9 +1137,21 @@ When the directory of a run already exists, the next one is named
   configuration, blacklist, queue files or build options, and does not install
   an SBo package that is not installed, except a missing dependency of an
   update. slackpkg+, sbotools, sboui and slpkg are not used.
+- csb: only packages with the tag `_csb` are read, compared or built. Only the
+  packages that csb changed, that were found broken, or that csb has added are
+  built, one at a time; the whole set is never rebuilt, and a package that
+  depends on a rebuilt one is not rebuilt (the breakage check names it). A
+  package that csb has dropped is not removed; `status` lists it. A name
+  installed from another source is never moved to csb, or back. The step runs
+  only from a text console, never from a terminal in a graphical session. csb
+  has no 16.0 branch yet, so on 16.0 csb is not supported. The sources are
+  downloaded as root with no checksum (see "Cinnamon SlackBuilds (csb)" under
+  "Upgrade"). The binary packages of slackware.uk and the `extra/` directory of
+  csb are not used.
 - Rebuild advice: it is given for `_SBo` packages only, read from sbopkg's local
   copy of the repository, and never run by the tool; there is no offer to run
-  it. Packages with other tags get none. The notification about kernel modules
+  it. A broken `_csb` package gets one line of advice, with no command; other
+  tags get none. The notification about kernel modules
   after a restart does not cover a kernel changed outside a run.
 - Flatpak: only the default system installation and the invoking user's
   installation are updated. The tool itself asks for no install or removal
@@ -1065,6 +1288,13 @@ command, since its own rebuild may repair it.
 Only the packages that `broken` lists are rebuilt, never the packages that
 depend on them or that they depend on and that are not broken themselves. Run
 `slack-update broken` again after the rebuild: it shows what remains.
+
+For a `missing-lib` or `python-dir` finding in a package with the tag `_csb`, the
+report has one line instead of a command: "To rebuild the broken csb packages,
+run slack-update upgrade from a text console." The run builds them in its step
+`csb` (see "Cinnamon SlackBuilds (csb)" under "Upgrade"); the tool gives no
+command because it is the run that builds. `--tsv` and the exit status do not
+change.
 
 ## Tray icon
 

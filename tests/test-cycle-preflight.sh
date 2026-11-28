@@ -31,7 +31,6 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
 # The tests set the session variables themselves.
-unset DISPLAY WAYLAND_DISPLAY
 
 TAB=$'\t'
 holder=""

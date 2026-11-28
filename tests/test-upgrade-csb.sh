@@ -39,7 +39,7 @@ trap 'run_lock_release; fixture_cleanup; sbo_fixture_cleanup' EXIT
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
-unset TMUX DISPLAY WAYLAND_DISPLAY
+unset TMUX
 
 ANSWERS_OK=$'y\n\n'
 
