@@ -569,11 +569,30 @@ broken_advice() {
 	return 0
 }
 
+# broken_csb_advice FINDINGS - print the advice for the _csb packages of the
+# missing-lib and python-dir lines of the file FINDINGS (as broken_advice
+# reads them), one line however many there are, or nothing when there is none.
+# The step csb of the run rebuilds them, from a text console; no command is
+# given, as the front end builds nothing.
+broken_csb_advice() {
+	local kind full rest
+	while IFS=$'\t' read -r kind full rest; do
+		case "${kind}" in
+		missing-lib | python-dir) ;;
+		*) continue ;;
+		esac
+		[ "$(broken_tag "${full}")" = "_csb" ] || continue
+		printf 'To rebuild the broken csb packages, run %s upgrade from a text console.\n' "${PROGRAM_NAME}"
+		return 0
+	done <"$1"
+	return 0
+}
+
 # broken_report_text ENRICHED - the report for people.
 broken_report_text() {
 	local enriched=$1 broken="${BROKEN_TMP}/broken-lines"
 	local kind full path detail origin mark current="" tag label
-	local origin_name origin_date origin_kind count=0 bundled advice
+	local origin_name origin_date origin_kind count=0 bundled advice csb_advice
 	local -A package_mark=()
 
 	{ grep -E '^(missing-lib|python-dir)'$'\t' "${enriched}" || true; } |
@@ -630,6 +649,8 @@ broken_report_text() {
 	done <"${broken}"
 
 	advice=$(broken_advice "${broken}")
+	csb_advice=$(broken_csb_advice "${broken}")
+	[ -z "${csb_advice}" ] || advice+=${advice:+$'\n'}${csb_advice}
 	if [ -n "${advice}" ]; then
 		printf '\n%s\n' "${advice}"
 	fi
@@ -2575,6 +2596,21 @@ upgrade_findings() {
 	done <"$1"
 }
 
+# upgrade_csb_broken FILE - print the names of the _csb packages of the
+# missing-lib and python-dir findings of FILE (a broken --tsv result), sorted
+# and unique, separated by commas; nothing when there are none.
+upgrade_csb_broken() {
+	local kind full rest
+	while IFS=$'\t' read -r kind full rest; do
+		case "${kind}" in
+		missing-lib | python-dir) ;;
+		*) continue ;;
+		esac
+		[ "$(broken_tag "${full}")" = "_csb" ] || continue
+		broken_package_name "${full}"
+	done <"$1" | LC_ALL=C sort -u | paste -sd,
+}
+
 # upgrade_new_findings BEFORE AFTER - print the findings of AFTER (as
 # upgrade_findings does) whose first four fields are on no line of BEFORE.
 upgrade_new_findings() {
@@ -2935,6 +2971,114 @@ upgrade_sbo_next() {
 	esac
 }
 
+# upgrade_csb_shown - succeed when the summary has a csb line: a _csb package
+# is installed. A machine without one keeps the summary it had before csb
+# (the root phase skips the step with no output in that case).
+upgrade_csb_shown() {
+	[ -n "$(csb_installed)" ]
+}
+
+# upgrade_csb_results_read - read RUN_DIR/csb-results (the directory of the
+# journal) into CSB_ROWS, one tab separated line per element, as the csb step
+# wrote them: NAME OLD NEW WHY RESULT REASON LOG. Succeed when the file was
+# read; fail when it is missing or unreadable.
+upgrade_csb_results_read() {
+	local file=${RS_JOURNAL%/*}/csb-results line
+	CSB_ROWS=()
+	[ -n "${RS_JOURNAL}" ] && [ -f "${file}" ] && [ -r "${file}" ] || return 1
+	while IFS= read -r line || [ -n "${line}" ]; do
+		CSB_ROWS+=("${line}")
+	done <"${file}"
+	return 0
+}
+
+# upgrade_summary_csb - under the csb line: one line for each package of
+# csb-results with its versions and result, then one for each note. The note
+# about a replaced desktop (WHY desktop) is for Next only. A file that is
+# missing or unreadable gives one line saying so, where the step has results
+# to show.
+upgrade_summary_csb() {
+	local row name old new why res reason log
+	local -a notes=()
+	if ! upgrade_csb_results_read; then
+		if [ "${RS_RESULT_CSB}" = done ] || [ "${RS_RESULT_CSB}" = incomplete ] || [ -n "${RS_CSB_COUNTS}" ]; then
+			printf '    (csb-results cannot be read: %s/csb-results)\n' "${RS_JOURNAL%/*}"
+		fi
+		return 0
+	fi
+	for row in "${CSB_ROWS[@]}"; do
+		IFS=$'\t' read -r name old new why res reason log <<<"${row}"
+		case "${res}" in
+		note)
+			[ "${why}" != desktop ] || continue
+			if [ "${name}" = - ]; then
+				notes+=("    note: ${reason}")
+			else
+				notes+=("    skipped ${name}: ${reason}")
+			fi
+			;;
+		done | failed | skipped)
+			printf '    %s %s -> %s  %s' "${name}" "${old}" "${new}" "${res}"
+			if [ -n "${reason}" ] && [ "${reason}" != - ]; then
+				printf ' (%s)' "${reason}"
+			fi
+			printf '\n'
+			;;
+		esac
+	done
+	for row in "${notes[@]}"; do
+		printf '%s\n' "${row}"
+	done
+}
+
+# upgrade_csb_new_broken - succeed when UPGRADE_NEW, the new findings after
+# the run, has a missing-lib or python-dir finding in a _csb package.
+upgrade_csb_new_broken() {
+	local kind full rest
+	while IFS=$'\t' read -r kind full rest; do
+		case "${kind}" in
+		missing-lib | python-dir) ;;
+		*) continue ;;
+		esac
+		[ "$(broken_tag "${full}")" = "_csb" ] && return 0
+	done <<<"${UPGRADE_NEW:-}"
+	return 1
+}
+
+# upgrade_csb_next DIR - add the Next items for the csb step to the array
+# "next" of upgrade_summary_next, which calls it. DIR is the run directory.
+# csb_skip in run-state, written by the root step, says that the step was
+# skipped for a graphical session or a terminal that is no text console
+# (graphical): the updates are pending when the update check after the run
+# found some (ST_CSB, read by upgrade_session).
+upgrade_csb_next() {
+	local dir=$1 row name old new why res reason log failed="" desktop=0
+	upgrade_csb_shown || return 0
+	if [ "${RS_CSB_SKIP}" = graphical ] && [ "${ST_CSB:-absent}" = available ]; then
+		next+=("csb updates are pending: run ${PROGRAM_NAME} upgrade from a text console")
+	fi
+	if upgrade_csb_results_read; then
+		for row in "${CSB_ROWS[@]}"; do
+			IFS=$'\t' read -r name old new why res reason log <<<"${row}"
+			if [ "${res}" = failed ] && [ -z "${failed}" ]; then
+				if [ -n "${log}" ] && [ "${log}" != - ]; then
+					failed="${name} failed to build: see ${dir}/${log}"
+				else
+					failed="${name} failed to build: see the logs in ${dir}"
+				fi
+			fi
+			[ "${res}|${why}" != "note|desktop" ] || desktop=1
+		done
+	fi
+	if [ -n "${failed}" ]; then
+		next+=("${failed}" "the csb build files are kept in ${CY_CSB_WORK}")
+	fi
+	[ "${desktop}" -eq 0 ] || next+=("log out and log in again: Cinnamon was replaced")
+	if upgrade_csb_new_broken; then
+		next+=("csb packages are broken after the upgrade: run ${PROGRAM_NAME} upgrade again from a text console")
+	fi
+}
+
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
 # of the run, BREAKAGE 1 when the breakage check gave a warning. When the
 # summary showed a rebuild command (UPGRADE_ADVICE is 1), the item for the
@@ -2971,6 +3115,7 @@ upgrade_summary_next() {
 		fi
 	fi
 	upgrade_sbo_next "${dir}"
+	upgrade_csb_next "${dir}"
 	# The system step is the root phase's, with its log in the run
 	# directory; the user step's log is in the user's state directory.
 	[ "${RS_RESULT_FLATPAK_SYSTEM}" != failed ] || where="the logs in ${dir}"
@@ -3028,7 +3173,7 @@ upgrade_summary_next() {
 # phase's result only.
 upgrade_summary() {
 	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
-	local state=${RS_STATE} reason=${RS_REASON} breakage=0 sbo=0 step key result why warning width=13
+	local state=${RS_STATE} reason=${RS_REASON} breakage=0 sbo=0 csb=0 step key result why warning width=13
 	local -a warnings=()
 	case "${UPGRADE_BREAKAGE}" in
 	compared | uncompared) [ -z "${UPGRADE_NEW}" ] || breakage=1 ;;
@@ -3064,9 +3209,11 @@ upgrade_summary() {
 	*) printf 'The result of the run cannot be read from %s.\n' "${CY_STATE_DIR}/run-state" ;;
 	esac
 	upgrade_sbo_shown && sbo=1
-	for step in update install-new upgrade-all clean-system kernel sbo flatpak-system; do
+	upgrade_csb_shown && csb=1
+	for step in update install-new upgrade-all clean-system kernel sbo flatpak-system csb; do
 		[ "${step}" != flatpak-system ] || [ "${width}" -eq 14 ] || continue
 		[ "${step}" != sbo ] || [ "${sbo}" -eq 1 ] || continue
+		[ "${step}" != csb ] || [ "${csb}" -eq 1 ] || continue
 		key=${step//-/_}
 		result=RS_RESULT_${key^^}
 		why=RS_REASON_${key^^}
@@ -3076,6 +3223,7 @@ upgrade_summary() {
 			upgrade_result_line "${step}" "${!result}" "${!why}" "${width}"
 		fi
 		[ "${step}" != sbo ] || upgrade_summary_sbo
+		[ "${step}" != csb ] || upgrade_summary_csb
 	done
 	[ "${width}" -ne 14 ] || upgrade_result_line flatpak-user "${UPGRADE_FP_RESULT}" "${UPGRADE_FP_REASON}" "${width}"
 	upgrade_summary_kernel
@@ -3278,7 +3426,7 @@ upgrade_flatpak_user() {
 # upgrade_session SUDO DIR ROOT_ARGS... - the three phases of a run inside the
 # tmux session; DIR is the state directory. Return the exit code of the run.
 upgrade_session() {
-	local sudo=$1 dir=$2 rc compared=1 existing
+	local sudo=$1 dir=$2 rc compared=1 existing broken
 	shift 2
 	printf 'This run is in the tmux session "%s". If this terminal closes, the run goes on;\n' \
 		"${UPGRADE_SESSION}"
@@ -3306,7 +3454,19 @@ upgrade_session() {
 		fi
 	fi
 
-	# Phase 2: the root phase.
+	# Phase 2: the root phase, with what only the user's side knows for the
+	# step csb: a graphical session, the socket of the run's tmux server, and
+	# the _csb packages the breakage check found broken.
+	if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+		set -- "$@" --graphical
+	fi
+	if [ -n "${TMUX:-}" ]; then
+		set -- "$@" "--tmux-socket=${TMUX%%,*}"
+	fi
+	if [ "${compared}" -eq 1 ]; then
+		broken=$(upgrade_csb_broken "${dir}/upgrade-broken-before")
+		[ -z "${broken}" ] || set -- "$@" "--csb-broken=${broken}"
+	fi
 	upgrade_root "${sudo}" "$@" || return "${EXIT_REFUSED}"
 	[ "${RS_STATE}" != in-progress ] || upgrade_wait_slackpkg
 
@@ -3330,6 +3490,8 @@ upgrade_session() {
 	upgrade_after_line
 	printf '\n==> Update check\n'
 	(check_main) || true
+	# The check ran in a subshell: read what it saved, for the csb line of Next.
+	update_status_read "${dir}/status" || true
 	upgrade_summary
 	return "${UPGRADE_CODE}"
 }

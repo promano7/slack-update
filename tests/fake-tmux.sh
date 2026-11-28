@@ -54,6 +54,8 @@ new-session)
 		esac
 	done
 	[ "$#" -gt 0 ] || exit 0
+	# Real tmux sets TMUX in the session; FAKE_TMUX_SESSION_TMUX is its value.
+	[ -z "${FAKE_TMUX_SESSION_TMUX:-}" ] || export TMUX=${FAKE_TMUX_SESSION_TMUX}
 	[ "$#" -gt 1 ] || exec bash -c "$1"
 	exec "$@"
 	;;

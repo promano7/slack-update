@@ -145,15 +145,64 @@ assert_equal "tsv: same output" "${OUT}" "${with}"
 assert_equal "tsv: same exit" "${STATUS}" "${with_status}"
 assert_equal "tsv: exit 1" 1 "${with_status}"
 
-# Only a _csb package, or only a bundled library: nothing added.
-for BUILD in build_csb build_bundled; do
-	report "${tests_dir}/fake-sbopkg.sh"
-	with=${OUT}
-	with_status=${STATUS}
-	report /nonexistent
-	assert_equal "${BUILD}: same report" "${OUT}" "${with}"
-	assert_equal "${BUILD}: same exit" "${STATUS}" "${with_status}"
-done
+# Only a bundled library: nothing added.
+BUILD=build_bundled
+report "${tests_dir}/fake-sbopkg.sh"
+with=${OUT}
+with_status=${STATUS}
+report /nonexistent
+assert_equal "${BUILD}: same report" "${OUT}" "${with}"
+assert_equal "${BUILD}: same exit" "${STATUS}" "${with_status}"
+
+# Only a _csb package: the csb line, with and without sbopkg, and no sbopkg
+# command.
+BUILD=build_csb
+report "${tests_dir}/fake-sbopkg.sh"
+with=${OUT}
+with_status=${STATUS}
+report /nonexistent
+assert_equal "csb: same report with and without sbopkg" "${OUT}" "${with}"
+assert_equal "csb: same exit" "${STATUS}" "${with_status}"
+assert_equal "csb: exit 1" 1 "${with_status}"
+assert_equal "csb: the report with the advice" "slack-update: 1 broken third-party package
+
+foo-1.0-x86_64-1_csb (tag _csb) - no earlier check to compare with
+  /usr/bin/foo needs libbar.so.3: not found
+
+To rebuild the broken csb packages, run slack-update upgrade from a text console.
+
+Checked: 1 third-party package, 1 ELF file.
+Not checked: libraries opened by name at run time, symbols removed from a
+library whose name did not change, GObject introspection files, Python
+imports, kernel modules." "${with}"
+case "${with}" in
+*"sbopkg"* | *"Then run slack-update broken again"*) fail "csb: no SBo advice" "got '${with}'" ;;
+*) pass "csb: no SBo advice" ;;
+esac
+
+# Two broken _csb packages: the line once. An _SBo package beside them: its
+# block first, then the csb line.
+setup
+broken_foo foo-1.0-x86_64-1_csb
+broken_foo bar-1.0-x86_64-1_csb
+committed
+run_broken
+assert_equal "two csb: the line once" 1 "$(printf '%s\n' "${OUT}" | grep -c 'To rebuild the broken csb packages')"
+run_broken --tsv
+tsv_two=${OUT}
+setup
+build_foo
+broken_foo bar-1.0-x86_64-1_csb
+committed
+run_broken
+assert_equal "mixed: the SBo block, then the csb line" \
+	"To rebuild the broken SBo packages, run as root:|Then run slack-update broken again to see what remains.|To rebuild the broken csb packages, run slack-update upgrade from a text console." \
+	"$(printf '%s\n' "${OUT}" | grep -e '^To rebuild' -e '^Then run' | paste -sd'|')"
+assert_equal "mixed: one SBo line" 1 "$(printf '%s\n' "${OUT}" | grep -c 'sbopkg -i')"
+
+# --tsv of csb packages has no advice and keeps its exit code.
+assert_equal "csb tsv: no advice" 0 "$(printf '%s\n' "${tsv_two}" | grep -c 'To rebuild')"
+assert_equal "csb tsv: two rows" 2 "$(printf '%s\n' "${tsv_two}" | grep -c '^missing-lib')"
 
 # No sbopkg: no advice line, and the report is the one of a machine without a
 # copy.

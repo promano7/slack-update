@@ -33,7 +33,9 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
 holder=""
-unset TMUX
+# The root phase gets --graphical and --tmux-socket from these: the tests below
+# count its arguments.
+unset TMUX DISPLAY WAYLAND_DISPLAY
 
 # new_upgrade - a fresh fixture in which "upgrade" with the answers of
 # ANSWERS_OK ends completed: update is confirmed by check-updates, every
