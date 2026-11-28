@@ -306,13 +306,16 @@ assert_equal "good csb keys: exit" 1 "${STATUS}"
 # status prints each csb line.
 env_new
 slackpkg_no_updates
-csb_repo_new "${CSB}" master muffin nemo xapp cinnamon-sounds gtk4-layer-shell weird
+csb_repo_new "${CSB}" master muffin nemo xapp cinnamon-sounds gtk4-layer-shell weird \
+	libgnomekbd cjs
 csb_repo_pkg "${CSB}" muffin 6.8.4 1
 csb_repo_pkg "${CSB}" nemo 6.8.0 1
 csb_repo_pkg "${CSB}" xapp 3.4.3 1
 csb_repo_pkg "${CSB}" cinnamon-sounds 1.0 1
 csb_repo_pkg "${CSB}" gtk4-layer-shell 1.3.0 1
 csb_repo_pkg "${CSB}" weird 1.0 1
+csb_repo_pkg "${CSB}" libgnomekbd 3.28.1 1
+csb_repo_pkg "${CSB}" cjs 140.3 1
 csb_repo_commit "${CSB}" second
 csb_pkg_add muffin 6.8.3 1 _csb
 csb_pkg_add nemo 6.8.1 1 _csb
@@ -320,7 +323,10 @@ csb_pkg_add local-thing 1.0 1 _csb
 csb_pkg_add weird 1.0@x 1 _csb
 csb_pkg_add xapp 3.4.2 1 _SBo
 csb_pkg_add gtk4-layer-shell 1.2.0 1 ""
+csb_pkg_add libgnomekbd 3.28.1 1 _SBo
+csb_pkg_add cjs 140.4 1 _SBo
 csb_stock_add muffin 6.8.2 1
+csb_stock_add nemo 6.9.0 1
 run_update check
 assert_equal "status fixture: count" 2 "$(status_get csb_packages)"
 run_update status
@@ -330,10 +336,13 @@ assert_contains "status: installed newer" "  Installed newer than csb: nemo" "${
 assert_contains "status: not in csb" "  Not in csb: local-thing" "${OUT}"
 assert_contains "status: not compared" "  Not compared: weird" "${OUT}"
 assert_contains "status: new" "  New in csb: cinnamon-sounds" "${OUT}"
-assert_contains "status: other source" \
-	"  Installed from another source: xapp (_SBo), gtk4-layer-shell (no tag)" "${OUT}"
-assert_contains "status: stock conflict" \
-	"  Conflict: muffin 6.8.3-1 (_csb) and 6.8.2-1 (stock)" "${OUT}"
+assert_equal "status: other source, less the conflicts" \
+	"  Installed from another source: libgnomekbd (_SBo), cjs (_SBo)" \
+	"$(printf '%s\n' "${OUT}" | grep -F 'another source')"
+assert_contains "status: conflict with a newer stock version" \
+	"  Conflict: nemo 6.8.1-1 (_csb) and 6.9.0-1 (stock)" "${OUT}"
+assert_equal "status: no conflict with an older version" "" \
+	"$(printf '%s\n' "${OUT}" | grep -E 'Conflict: (muffin|libgnomekbd|cjs) ')"
 assert_contains "status: tag conflict" "  Conflict: xapp 3.4.2-1 (_SBo) and 3.4.3-1 (csb)" "${OUT}"
 assert_contains "status: no tag conflict" \
 	"  Conflict: gtk4-layer-shell 1.2.0-1 (no tag) and 1.3.0-1 (csb)" "${OUT}"
@@ -353,6 +362,18 @@ run_update status
 case "${OUT}" in
 *csb*) fail "status none: no csb line" "got: ${OUT}" ;;
 *) pass "status none: no csb line" ;;
+esac
+
+# Nor when the only other version is an older one.
+env_new
+slackpkg_no_updates
+csb_pkg_add muffin 6.8.4 1 _csb
+csb_stock_add muffin 6.8.2 1
+run_update check
+run_update status
+case "${OUT}" in
+*csb*) fail "status, older stock version: no csb line" "got: ${OUT}" ;;
+*) pass "status, older stock version: no csb line" ;;
 esac
 
 # The default of the lock wait of watch grows by the csb deadline and 10 s.

@@ -261,19 +261,21 @@ SlackBuilds (csb)" under "Upgrade" for when a name is new.
 
 **Other sources and conflicts.** A name of `BUILD_ORDER` that is installed with
 another tag, or with no tag, is not an update and is never built; `status` lists
-it under `Installed from another source`, for example `xapp (_SBo)`. When it
-is installed at a version different from csb's, it is reported as a conflict:
+it under `Installed from another source`, for example `xapp (_SBo)`. When csb
+has a newer version than the installed one, it is reported as a conflict
+instead:
 
 ```
   Conflict: xapp 3.4.0 (_SBo) and 3.4.2 (csb)
 ```
 
 The same line, the other way round, is shown for an installed `_csb` package
-that Slackware itself, or SlackBuilds.org, ships at a different version (the
-stock version is read from the package list of the mirror in
-`/var/lib/slackpkg/pkglist`; the SBo version from the cache of the SBo check).
-A conflict changes no state, sends nothing and changes nothing on the system:
-it is shown for you to decide.
+that Slackware itself, or SlackBuilds.org, ships at a newer version (the stock
+version is read from the package list of the mirror in
+`/var/lib/slackpkg/pkglist`; the SBo version from the cache of the SBo check). A
+source that has an older version is not shown. Versions that cannot be compared,
+because a build is not a number, are shown. A conflict changes no state, sends
+nothing and changes nothing on the system: it is shown for you to decide.
 
 **Where the data comes from.** A small copy in your own cache,
 `~/.cache/slack-update/csb/BRANCH/` (or under `$XDG_CACHE_HOME`; it must be an

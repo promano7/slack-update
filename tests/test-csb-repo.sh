@@ -116,4 +116,26 @@ csb_stock_add gtk4 4.0 2
 assert_equal "stock version" "1.4.0	1" "$(csb_stock_version gtk4-layer-shell)"
 assert_equal "stock name is exact" "" "$(csb_stock_version gtk)"
 
+# conflict_is INSTALLED OTHER yes|no - whether status shows the conflict.
+conflict_is() {
+	local shown=no
+	! csb_conflict_shown "$1" "$2" || shown=yes
+	assert_equal "conflict of $1 with $2 shown" "$3" "${shown}"
+}
+conflict_is 6.8.4-1 6.8.6-1 yes
+conflict_is 1.0.3-1 1.0.3-2 yes
+conflict_is 1.8.9-1 1.8.10-1 yes
+conflict_is 6.8.4-1 6.8.1-1 no
+conflict_is 4.9.0-3 4.9.0-1 no
+conflict_is 6.8.4-1 6.8.4-1 no
+# SBo by rsync gives no build: the version decides alone.
+conflict_is 6.8.4-1 6.8.6 yes
+conflict_is 6.8.4-1 6.8.1 no
+conflict_is 6.8.4-1 6.8.4 no
+# No newer csb version to show.
+conflict_is 6.8.4-1 "" no
+# A build that is not a number is not compared: the conflict is not hidden.
+conflict_is 6.8.4-1 6.8.1-1_slack15.0 yes
+conflict_is 6.8.4-1alien 6.8.1-1 yes
+
 finish

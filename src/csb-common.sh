@@ -410,6 +410,22 @@ csb_result_build() {
 	done < <(csb_new_names "${order}" "$3")
 }
 
+# csb_conflict_shown INSTALLED OTHER - succeed when `status` shows the conflict
+# of an installed VERSION-BUILD with the one of another source, OTHER: OTHER is
+# newer, or the two cannot be compared (a build that is not a number). OTHER is
+# VERSION alone when the source gives no build, and then the version decides;
+# it is empty when the source gives nothing.
+csb_conflict_shown() {
+	local re='^[0-9]+$' build=${1##*-} other=$2
+	[ -n "${other}" ] && [ "${other}" != "$1" ] || return 1
+	case "${other}" in
+	*-*) ;;
+	*) other+="-${build}" ;;
+	esac
+	[[ ${build} =~ ${re} ]] && [[ ${other##*-} =~ ${re} ]] || return 0
+	[ "$(sbo_version_cmp "${1%-*}" "${build}" "${other%-*}" "${other##*-}")" = newer ]
+}
+
 # csb_result_read FILE - set CB_COUNT and CB_ANSWER from a result file: the
 # updates and the new names are counted.
 csb_result_read() {

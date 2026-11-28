@@ -57,7 +57,7 @@ These become facts in `docs/verified-facts.md` when the code starts.
   installed with them.
 - A package installed with any other tag is never built by this step; when
   its name is in `BUILD_ORDER` it is named in the question and the summary.
-- A package installed with one tag that another source ships at a different
+- A package installed with one tag that another source ships at a newer
   version is reported as a conflict, and nothing is changed.
 - A run started from a graphical session does everything else, skips the csb
   step, and says so in the summary and in "Next".
@@ -199,6 +199,12 @@ Like D21 for SBo, with one transport, git.
   an update, changes no state and sends nothing. A name of `BUILD_ORDER`
   installed with another tag at the same version (`xapp` today) is listed as
   "installed from SBo" without the word conflict. *(designer's call)*
+  `status` shows a conflict only when the other source has the newer version,
+  or when the two cannot be compared (a build that is not a number); a package
+  shown as a conflict is not also listed as installed from another source. The
+  cached result keeps every conflict. *(settled by the author after real run
+  27, 2026-11-28: on the test machine 13 of the 14 conflicts were against SBo,
+  most of them with SBo behind csb, and `xapp` was named twice)*
 - **Answer:** `absent` (no `_csb` package), `unsupported`, `none`,
   `available`, `failed`. It combines with the other sources by the rule of
   Milestones 5 and 6; a failed csb query while another source has updates

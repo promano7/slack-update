@@ -573,7 +573,9 @@ are broken, and rebuild Cinnamon on request.
 - [x] Put csb in `check`, `status`, `watch` and the tray: the state, the
       notification, the reasons `csb-failed` and `csb-timeout`, and the report of
       a conflict, a package installed with one tag that another source ships at a
-      different version, without changing anything (2026-11-28; 332b9a2)
+      different version, without changing anything (2026-11-28; 332b9a2);
+      `status` shows it only when the other source has the newer version, or
+      when the versions cannot be compared (settled by the author, 2026-11-28)
 - [x] Keep a root-owned checkout of the csb repository in
       `/var/lib/slack-update/csb`, show the packages to build and why, and ask for
       confirmation before building (2026-11-28; 3be21b5 and 6bf3a96)

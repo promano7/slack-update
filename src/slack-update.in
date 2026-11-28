@@ -1116,6 +1116,8 @@ update_csb_plural() {
 # the other lines do not already say it. The packages that are installed
 # newer, not in csb, not compared, new in csb, installed from another source
 # and the conflicts come from the cache of the last query; nothing is created.
+# A conflict is shown only when csb_conflict_shown says so; a package of another
+# source is then in its conflict line and not in the line of the other sources.
 update_csb_status_lines() {
 	local reason cache line name rest installed new class word
 	case "${ST_CSB}" in
@@ -1163,14 +1165,17 @@ update_csb_status_lines() {
 			not-compared) other="${other:+${other}, }${name}" ;;
 			new) fresh="${fresh:+${fresh}, }${name}" ;;
 			other-source:*)
+				csb_conflict_shown "${installed}" "${new}" && continue
 				word=${class#other-source:}
 				[ "${word}" != none ] || word="no tag"
 				foreign="${foreign:+${foreign}, }${name} (${word})"
 				;;
 			conflict:stock | conflict:SBo)
+				csb_conflict_shown "${installed}" "${new}" || continue
 				conflicts+="  Conflict: ${name} ${installed} (_csb) and ${new} (${class#conflict:})"$'\n'
 				;;
 			conflict:*)
+				csb_conflict_shown "${installed}" "${new}" || continue
 				word=${class#conflict:}
 				[ "${word}" != none ] || word="no tag"
 				conflicts+="  Conflict: ${name} ${installed} (${word}) and ${new} (csb)"$'\n'
