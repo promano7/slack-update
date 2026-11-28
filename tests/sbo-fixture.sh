@@ -30,7 +30,8 @@ trap sbo_fixture_cleanup EXIT
 
 # sbo_fixture_new - a new separate root with an os-release, an sbopkg
 # configuration for SBo-git current, one repository line, an empty blacklist
-# and an empty package database, and CY_* resolved against it.
+# and an empty package database, a cache directory of its own, and CY_*
+# resolved against it.
 sbo_fixture_new() {
 	SBO_FIXTURE=$(mktemp -d -p "${TMPDIR:-/tmp}") || exit 1
 	SBO_FIXTURE_ALL+=("${SBO_FIXTURE}")
@@ -43,7 +44,10 @@ sbo_fixture_new() {
 	cycle_config
 	printf 'REPO_NAME=${REPO_NAME:-SBo-git}\nREPO_BRANCH=${REPO_BRANCH:-current}\n' \
 		>"${CY_SBO_ETC}/sbopkg.conf"
-	sbo_repos_line 'SBo-git current "SBo git repository" _SBo git https://github.com/Ponce/slackbuilds.git@current ""'
+	# A repository that is not there, never the network; the cache is the
+	# fixture's. A test that queries SBo sets its own line.
+	sbo_repos_line 'SBo-git current "SBo git repository" _SBo git file:///nonexistent-sbo@current ""'
+	export XDG_CACHE_HOME=${SBO_FIXTURE}/cache
 }
 
 # sbo_pkg_add NAME VERSION BUILD TAG [FILE...] - install a package record

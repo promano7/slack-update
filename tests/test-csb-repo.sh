@@ -51,9 +51,12 @@ state=${SLACK_UPDATE_ROOT}/var/lib/slack-update
 assert_equal "derived paths" \
 	"${state}/csb|${state}/csb-work|${state}/csb-built|${SLACK_UPDATE_ROOT}/var/lib/slackpkg/pkglist|${SLACK_UPDATE_ROOT}/var/log/pkgtools/removed_packages" \
 	"${CY_CSB_DIR}|${CY_CSB_WORK}|${CY_CSB_BUILT}|${CY_STOCK_LIST}|${CY_REMOVED_DB}"
+# The fixture points csb at a local repository; the default is the real one.
 assert_equal "csb settings" \
 	"https://github.com/CinnamonSlackBuilds/csb 60 120 /sbin/upgradepkg" \
-	"${CY_CSB_URL} ${CY_CSB_TIMEOUT} ${CY_CSB_DEADLINE} ${CY_UPGRADEPKG}"
+	"$(unset SLACK_UPDATE_CSB_URL && cycle_config &&
+		printf '%s' "${CY_CSB_URL} ${CY_CSB_TIMEOUT} ${CY_CSB_DEADLINE} ${CY_UPGRADEPKG}")"
+assert_equal "csb settings: the fixture's" "file:///nonexistent-csb" "${CY_CSB_URL}"
 
 csb_pkg_add muffin 6.8.4 1 _csb
 csb_pkg_add xapp 3.4.2 1 _SBo

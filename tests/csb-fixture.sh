@@ -18,8 +18,10 @@
 
 # csb_fixture_new - a new separate root with an os-release, an empty package
 # database, an empty stock package list and an empty removed packages
-# directory, and CY_* resolved against it.
+# directory, and CY_* resolved against it; csb is a repository that is not
+# there, never the network (a test that queries csb sets its own).
 csb_fixture_new() {
+	export SLACK_UPDATE_CSB_URL=file:///nonexistent-csb
 	sbo_fixture_new
 	mkdir -p "${CY_SLACKPKG_LIB}" "${CY_REMOVED_DB}"
 	: >"${CY_STOCK_LIST}"

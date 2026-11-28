@@ -20,6 +20,22 @@
 # that wants a graphical session sets one for its own run.
 unset DISPLAY WAYLAND_DISPLAY
 
+# No test may reach the network. git and rsync are wrapped (tests/net-guard,
+# first on PATH): a call that names a remote other than a file:// URL or a
+# local path is refused and recorded in NET_GUARD_LOG, and finish fails the
+# test file for it. GIT_ALLOW_PROTOCOL keeps git itself to local repositories
+# for what the wrapper does not see (a remote of a checkout's configuration).
+if [ -z "${NET_GUARD_GIT:-}" ]; then
+	NET_GUARD_GIT=$(command -v git) || NET_GUARD_GIT=/usr/bin/git
+	NET_GUARD_RSYNC=$(command -v rsync) || NET_GUARD_RSYNC=/usr/bin/rsync
+	export NET_GUARD_GIT NET_GUARD_RSYNC
+	PATH=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/net-guard:${PATH}
+	export PATH
+fi
+export NET_GUARD_LOG=${TMPDIR:-/tmp}/slack-update-net-guard.$$
+rm -f "${NET_GUARD_LOG}"
+export GIT_ALLOW_PROTOCOL=file
+
 TESTS_RUN=0
 TESTS_FAILED=0
 
@@ -54,8 +70,21 @@ assert_contains() {
 	esac
 }
 
-# finish - print the totals and set the exit status of the test file.
+# net_guard_check - one check that no command of the test file was refused
+# by the network guard; the record is removed.
+net_guard_check() {
+	if [ -s "${NET_GUARD_LOG}" ]; then
+		fail "no test reaches the network" "refused: $(tr '\n' ';' <"${NET_GUARD_LOG}")"
+	else
+		pass "no test reaches the network"
+	fi
+	rm -f "${NET_GUARD_LOG}"
+}
+
+# finish - check the network guard, print the totals and set the exit status
+# of the test file.
 finish() {
+	net_guard_check
 	printf '# %d checks, %d failed\n' "${TESTS_RUN}" "${TESTS_FAILED}"
 	[ "${TESTS_FAILED}" -eq 0 ]
 }

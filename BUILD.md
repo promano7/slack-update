@@ -163,6 +163,7 @@ make clean
 | `tests/tray/` | The C tests of the tray, and the fake tray host. |
 | `tests/run-tests.sh` | Runs every test file. |
 | `tests/lib.sh` | Helper functions shared by the test files. |
+| `tests/net-guard/` | Wrappers of `git` and `rsync` that `tests/lib.sh` puts first on `PATH`: a call that names a remote is refused and fails the test file, so that no test reaches the network. |
 | `tests/test-*.sh` | Test files, one per area. |
 | `tests/cycle-fixture.sh`, `tests/fake-*.sh` | A fake machine for the cycle tests, and fakes of the programs the cycle runs (`slackpkg`, `su`, `sudo`, `tmux`, `script`, `update-grub`, `df`, `uname`). |
 | `tests/check-root.sh` | The cycle test with the real slackpkg in a separate root, run as root by `make check-root`. |
@@ -172,8 +173,9 @@ make clean
 ## Adding a test
 
 Create `tests/test-<area>.sh`. Source `tests/lib.sh`, use `assert_equal` and
-`assert_contains`, and end the file with `finish`. `make check` picks the file
-up by its name.
+`assert_contains`, and end the file with `finish`, which also fails the file
+when a command of it tried to reach the network. `make check` picks the file up
+by its name.
 
 ## Tests that need root
 

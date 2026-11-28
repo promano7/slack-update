@@ -53,6 +53,10 @@ update_fixture_new() {
 	export SLACK_UPDATE_BUS_PROBE="${UPDATE_FIXTURE_TESTS_DIR}/fake-bus.sh"
 	export SLACK_UPDATE_NOTIFY="${UPDATE_FIXTURE_TESTS_DIR}/fake-notify.sh"
 	export SLACK_UPDATE_LOCK_DIR="${FIXTURE}/lock"
+	# A check that finds a _csb package asks csb: a repository that is not
+	# there, never the network; and every cache is the fixture's.
+	export SLACK_UPDATE_CSB_URL=file:///nonexistent-csb
+	export XDG_CACHE_HOME="${FIXTURE}/cache"
 	# The run lock and run-state of the cycle lie under a root of the
 	# fixture's own; test mode lets the command read that root.
 	export SLACK_UPDATE_TEST_MODE=1

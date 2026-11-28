@@ -1,0 +1,35 @@
+#!/bin/bash
+#
+# Network guard of the tests, put first on PATH by lib.sh: git with an
+# argument that is a URL other than file:// is refused and recorded in
+# NET_GUARD_LOG, which finish of lib.sh reports as a failure; any other call
+# runs the real git (NET_GUARD_GIT).
+#
+# Copyright (C) 2026 promano7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+set -u
+
+for arg in "$@"; do
+	case "${arg}" in
+	file://*) ;;
+	[A-Za-z]*://*)
+		printf 'git %s\n' "$*" >>"${NET_GUARD_LOG:-/dev/null}"
+		printf 'net-guard: a test may not reach the network: git %s\n' "$*" >&2
+		exit 128
+		;;
+	esac
+done
+exec "${NET_GUARD_GIT:-/usr/bin/git}" "$@"

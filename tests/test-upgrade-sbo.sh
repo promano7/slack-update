@@ -172,7 +172,9 @@ advice_copy() {
 	: >"${R}/etc/sbopkg/blacklist"
 	printf 'REPO_NAME=${REPO_NAME:-SBo-git}\nREPO_BRANCH=${REPO_BRANCH:-current}\n' \
 		>"${R}/etc/sbopkg/sbopkg.conf"
-	printf '%s\n' 'SBo-git current "SBo git repository" _SBo git https://github.com/Ponce/slackbuilds.git@current ""' \
+	# The update check after the run asks SBo: a repository that is not
+	# there, never the network.
+	printf '%s\n' 'SBo-git current "SBo git repository" _SBo git file:///nonexistent-sbo@current ""' \
 		>"${R}/etc/sbopkg/repos.d/60-test.repo"
 	sbo_repo_pkg "${copy}" misc foo 1.0 1
 	sbo_repo_pkg "${copy}" misc bar 1.0 1
