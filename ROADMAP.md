@@ -49,10 +49,11 @@ run the command that `broken` printed repaired a broken `_SBo` package (fact
 `docs/design/milestone-8-csb.md`, plan in
 `docs/superpowers/plans/2026-11-28-csb.md`) has its code written: the csb
 check, the step `csb` of the run and the advice of `broken`, tested in `make check` with a fake csb repository, fake SlackBuilds and
-a fake `upgradepkg`. What is left is the author's: the measurements of Task 1
-of the plan (they confirm the free-space limit and that no SlackBuild asks a
-question), `sudo make check-root`
-with its two new csb runs, and the two exit runs, from a text console. csb
+a fake `upgradepkg`. `sudo make check-root` passed with its two new csb runs
+(fact 168), and one SlackBuild was built as root with its own `TMP` and
+`OUTPUT` (facts 165 to 167). What is left is the author's: the two exit runs,
+from a text console, which also confirm the free-space limit and that no
+SlackBuild asks a question. csb
 `master` already has newer Cinnamon packages than the installed ones, which can
 serve as the upstream update of the exit criteria.
 
@@ -591,9 +592,11 @@ are broken, and rebuild Cinnamon on request.
       repository, fake SlackBuilds and the fake `upgradepkg`)
 - [ ] Author: the measurements of Task 1 of the plan (a depth-1 clone, the space
       of the largest builds, that every SlackBuild honours `TMP` and `OUTPUT` and
-      asks no question)
-- [ ] Author: `sudo make check-root` passes with the csb runs (fact for
-      `docs/verified-facts.md`)
+      asks no question). Done: the clone, the tmux clients and one SlackBuild as
+      root (facts 163 and 165 to 167). Left for the exit runs: the space of the
+      largest builds, and that nothing asks a question
+- [x] Author: `sudo make check-root` passes with the csb runs (fact 168,
+      2026-11-28)
 
 Exit criteria: one upstream csb update and one breakage-driven rebuild completed
 through the tool on the test machine, from a text console. A rebuild replaces

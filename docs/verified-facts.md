@@ -343,6 +343,10 @@ snapshot; the installed files equal those in `build/`.
 | 162 | 37 `_csb` packages are installed on the test machine (2026-11-28): the 39 names of `BUILD_ORDER` minus `xapp` and `libgnomekbd`, which are installed with `_SBo` at the same version as csb (3.4.2 and 3.28.1). They were installed from SBo on 2026-11-26 at 17:41 with `xed` and `libpeas`; the author recalls running `sudo sqg -p xed`, whose queue holds every name of `REQUIRES`, installed or not. `build-cinnamon.sh` would build both again as `_csb`, because its skip test asks for the `csb` tag. Fact 49 no longer holds. | run |
 | 163 | A depth-1 clone of csb `master` was 2.7 MB and took 1.7 s; a blob-less clone (`--filter=blob:none`) was 200 KB and took 0.7 s (2026-11-28, as a user). | run |
 | 164 | `master` of csb at `a2649e4` (2026-11-25) adds `cinnamon-sounds` to `BUILD_ORDER`, and has newer versions of `cinnamon`, `cinnamon-control-center`, `muffin`, `nemo`, `python3-xapp`, `lightdm-slick-greeter` and `lightdm-settings` than the installed ones, and `xapp` 3.4.3 against the installed `_SBo` 3.4.2 (2026-11-28, as a user). | run |
+| 165 | tmux clients as root, 2026-11-28, run by the author: with a session `probe` on the server `tmux -L slack-update`, attached from the text console tty2 and from a terminal of the desktop, `sudo tmux -S /tmp/tmux-1000/slack-update list-clients -F '#{client_tty}'` run in the desktop printed `/dev/tty2` and `/dev/pts/3`. So root can list the clients of the user's server, and a console client and a desktop one can be told apart. | run |
+| 166 | One csb SlackBuild as root, 2026-11-28, run by the author: in a depth-1 clone of csb `master` in `/root/csb-probe/csb`, `cd xdotool && TMP=/root/csb-probe/tmp OUTPUT=/root/csb-probe/out sh xdotool.SlackBuild </dev/tty` downloaded its source, built it and made `/root/csb-probe/out/xdotool-4.20260303.1-x86_64-1_csb.txz` (142276 bytes) in 5.7 s, with 3.3 MB left in `TMP`. Nothing owned by root was newer in `/tmp` than the start, but the directory `/tmp` itself, and nothing was in `/tmp/csb`. The package was not installed. The two questions of `makepkg` on the terminal (symbolic links, permissions) show their answers `y` and `n`, which the SlackBuild gives with `makepkg -l y -c n`. | run |
+| 167 | All 40 SlackBuilds of `BUILD_ORDER` in csb `master` at `a2649e4` call `/sbin/makepkg -l y -c n` (one adds `-p`) on a file of `$OUTPUT`, and none uses the shell's `read`: found with `grep` in a clone, 2026-11-28, as a user. Whether a program that a SlackBuild calls asks something is not shown by this. | run |
+| 168 | `sudo make check-root` at commit `b57c439`, 2026-11-28, run by the author after facts 165 and 166: 102 checks, 0 failed, the first time the csb runs were run as root. Run 3 (`--graphical`) skipped the step with no checkout, no work directory and no `csb-built`; run 4 (a text console) synced a root-owned checkout, built in a work directory of mode 700, installed the first package with the fake `upgradepkg`, reported the failed build of the second one and ended `incomplete`. The check of the real system directories, now with `/tmp/csb`, passed, and no test reached the network. | run |
 
 ## Not yet verified
 
@@ -369,12 +373,10 @@ outside source. Each names the milestone of the roadmap that will check it.
   (The slackpkg+ row of the support matrix)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)
-- The root measurements of Milestone 8, to be made by the author on the test
-  machine as root, after a VirtualBox snapshot: that a csb SlackBuild run by
-  the tool as root builds and installs a package, and the time and space a
-  build takes. (Task 1 of Milestone 8, not run yet; the root check of
-  Milestone 8)
-- That `upgradepkg` of a csb package built by the tool, with the SlackBuild's
-  own `OUTPUT`, installs it over the installed `_csb` package as the author's
-  `build-cinnamon.sh` does. (Task 1 of Milestone 8, not run yet; the root
-  check of Milestone 8)
+- That a csb SlackBuild run by the tool as root, in the step `csb`, builds a
+  package that the real `upgradepkg` installs over the installed `_csb`
+  package, as the author's `build-cinnamon.sh` does. A SlackBuild alone, with
+  its own `TMP` and `OUTPUT` and nothing installed, is fact 166. (The exit runs
+  of Milestone 8)
+- The space the largest csb builds take in the work directory, and that no
+  program called by a SlackBuild asks a question. (The exit runs of Milestone 8)
