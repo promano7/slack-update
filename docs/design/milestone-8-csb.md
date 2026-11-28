@@ -309,7 +309,11 @@ The packages are built in the order of `BUILD_ORDER`.
    with its name, as `build-cinnamon.sh` does. *(designer's call)*
 
 After a step with at least one `done`, the head is recorded in
-`/var/lib/slack-update/csb-built` (commit and time). The work directory of a
+`/var/lib/slack-update/csb-built` (commit and time), followed by the names of
+`BUILD_ORDER` at that head less the names that were new in csb and not
+`done` in this step, so that a new package left out by a failure stays new
+for the next run. *(controller's ruling after the review of the code,
+2026-11-28)* The work directory of a
 step where every package was `done` is removed; after a failure it is kept
 until the next step `csb`, and the summary names it.
 
