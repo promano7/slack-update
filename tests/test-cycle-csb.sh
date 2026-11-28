@@ -791,13 +791,32 @@ assert_equal "second fails: csb-built has the synced head" "$(git -C "${CSB}" re
 	"$(head -n 1 "${CY_CSB_BUILT}" | awk '{ print $1 }')"
 assert_equal "second fails: csb-built changed" 1 \
 	"$([ "$(cat "${CY_CSB_BUILT}")" != "${built_before}" ] && echo 1)"
-# The next step csb removes the work directory it kept. csb-built now names
-# the BUILD_ORDER of the head (Ruling R4), so cinnamon-sounds, skipped, is no
-# longer new in csb.
-csb_run $'y\nn\n' --tmux-socket="${SOCKET}" --csb-broken=cinnamon
+assert_equal "second fails: csb-built has BUILD_ORDER less the new name not built (Ruling R6)" \
+	"cinnamon-desktop muffin xapp cinnamon" "$(tail -n +2 "${CY_CSB_BUILT}" | tr '\n' ' ' | sed 's/ $//')"
+# The next step csb removes the work directory it kept, and cinnamon-sounds,
+# skipped, is still new in csb.
+csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 assert_equal "after a failure: declined" declined "$(state_get result_csb)"
-assert_contains "after a failure: cinnamon-sounds is no longer new" "cinnamon-sounds: not installed" "$(table)"
+assert_equal "after a failure: cinnamon-sounds is new again" 1 \
+	"$(table | grep -cE '^  cinnamon-sounds +- +-> +1\.9\.2-1 +new$')"
+assert_equal "after a failure: no not-installed note for cinnamon-sounds" 0 \
+	"$(table | grep -c 'cinnamon-sounds: not installed')"
 assert_equal "after a failure: the next step removed the kept work directory" "" "$(work_dirs)"
+
+# The new package itself is built (Ruling R6): it is in the recorded order.
+csb_new
+csb_repo_pkg "${CSB}" muffin 6.8.6 1 fail
+printf 'cinnamon-sounds\nmuffin\n' >"${FIXTURE}/order"
+grep -vxF -e cinnamon-sounds -e muffin "${CSB}/BUILD_ORDER" >>"${FIXTURE}/order"
+cp "${FIXTURE}/order" "${CSB}/BUILD_ORDER"
+csb_repo_commit "${CSB}" "Build cinnamon-sounds first, break muffin"
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+assert_equal "new done, then a failure: incomplete" incomplete "$(state_get result_csb)"
+assert_equal "new done, then a failure: cinnamon-sounds done" "-|1.9.2-1|new|done|-|csb-cinnamon-sounds.log" \
+	"$(res cinnamon-sounds)"
+assert_equal "new done, then a failure: csb-built has the whole BUILD_ORDER" \
+	"cinnamon-sounds muffin cinnamon-desktop xapp cinnamon" \
+	"$(tail -n +2 "${CY_CSB_BUILT}" | tr '\n' ' ' | sed 's/ $//')"
 
 # Review Focus 3: the SlackBuild exits 0 but writes no package, or one of
 # another version; or it fails. The first package fails, so nothing is built.
@@ -839,6 +858,25 @@ assert_equal "upgradepkg fails: called once" 1 "$(wc -l <"${SLACK_UPDATE_FAKE_LO
 assert_equal "upgradepkg fails: the journal line" \
 	"upgradepkg --install-new --reinstall ${CY_CSB_WORK}/${dir##*/}/out/muffin-6.8.6-x86_64-1_csb.txz|3|failed|0" \
 	"$(journal_pkg muffin)"
+
+# upgradepkg fails for a broken package rebuilt at the same version: its old
+# record, already in the database, does not make it done.
+csb_new
+# shellcheck disable=SC2016 # the text is the fake's
+printf '#!/bin/bash\ncase "$3" in\n*/cinnamon-6.8.3-*) printf "%%s\\n" "$*" >>%q; exit 3 ;;\nesac\nexec %q "$@"\n' \
+	"${SLACK_UPDATE_FAKE_LOG}" "${tests_dir}/fake-upgradepkg.sh" >"${FIXTURE}/upgradepkg"
+chmod +x "${FIXTURE}/upgradepkg"
+SLACK_UPDATE_UPGRADEPKG="${FIXTURE}/upgradepkg" csb_run $'y\ny\n' --tmux-socket="${SOCKET}" --csb-broken=cinnamon
+assert_equal "broken, upgradepkg fails: incomplete" incomplete "$(state_get result_csb)"
+assert_equal "broken, upgradepkg fails: muffin done" "6.8.4-1|6.8.6-1|update|done|-|csb-muffin.log" "$(res muffin)"
+assert_equal "broken, upgradepkg fails: cinnamon failed, not done" \
+	"6.8.3-1|6.8.3-1|broken|failed|upgradepkg exited with code 3|csb-cinnamon.log" "$(res cinnamon)"
+assert_equal "broken, upgradepkg fails: the old record is still there" "cinnamon-6.8.3-x86_64-1_csb" \
+	"$(pkgs cinnamon)"
+assert_equal "broken, upgradepkg fails: cinnamon-sounds skipped" \
+	"-|1.9.2-1|new|skipped|the build of cinnamon failed|-" "$(res cinnamon-sounds)"
+assert_equal "broken, upgradepkg fails: upgradepkg called for muffin and cinnamon" 2 \
+	"$(wc -l <"${SLACK_UPDATE_FAKE_LOG}")"
 
 # A signal during upgradepkg: the package is judged from the database.
 csb_new

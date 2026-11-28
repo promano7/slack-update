@@ -2680,17 +2680,24 @@ root_csb_rows() {
 	} >"${RUN_DIR}/csb-results"
 }
 
-# root_csb_record - write CY_CSB_BUILT (Ruling R4): the line "COMMIT EPOCH"
-# with the synced head and the time, then the names of BUILD_ORDER at that
-# head, one per line; never with an empty order. It is written next to it
-# and renamed, mode 644, so that a reader sees the old file or the new one.
+# root_csb_record - write CY_CSB_BUILT (Rulings R4 and R6): the line
+# "COMMIT EPOCH" with the synced head and the time, then the names of
+# BUILD_ORDER at that head, one per line, less the names that were new in
+# csb and are not done in this step, so that they stay new for the next run;
+# never with an empty order. It is written next to it and renamed, mode 644,
+# so that a reader sees the old file or the new one.
 root_csb_record() {
-	local tmp=${CY_CSB_BUILT}.tmp.$$
-	[ -n "${ROOT_CSB_HEAD}" ] && [ -n "${ROOT_CSB_ORDER}" ] || return 1
-	(
-		umask 022
-		printf '%s %s\n%s\n' "${ROOT_CSB_HEAD}" "${EPOCHSECONDS}" "${ROOT_CSB_ORDER}"
-	) >"${tmp}" || {
+	local tmp=${CY_CSB_BUILT}.tmp.$$ name order=""
+	[ -n "${ROOT_CSB_HEAD}" ] || return 1
+	while IFS= read -r name; do
+		[ -n "${name}" ] || continue
+		if [ "${ROOT_CSB_WHY[${name}]:-}" = new ] && [ "${ROOT_CSB_RES[${name}]:-}" != done ]; then
+			continue
+		fi
+		order+=${name}$'\n'
+	done <<<"${ROOT_CSB_ORDER}"
+	[ -n "${order}" ] || return 1
+	printf '%s %s\n%s' "${ROOT_CSB_HEAD}" "${EPOCHSECONDS}" "${order}" >"${tmp}" || {
 		rm -f -- "${tmp}"
 		return 1
 	}
