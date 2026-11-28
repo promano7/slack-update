@@ -150,6 +150,10 @@ assert_equal "git that sleeps: answer" "timeout" "${CB_ANSWER}"
 
 # the first query: nothing built yet, so cinnamon-sounds is new, pia-manager
 # (removed once) is not
+# nothing removed, nothing built: the second query only asks for the head
+q
+q
+assert_equal "empty removed DB: reuse, one csb call" "1" "$(csb_calls | wc -l)"
 csb_removed_add pia-manager-1.0.8-noarch-1_csb-removed-2026-11-01,10:00:00
 q
 SB_DEADLINE=12345
@@ -218,9 +222,10 @@ rm -f "${CY_PKG_DB}/cinnamon-sounds-0.9-x86_64-1"
 
 # a recorded build: only names added to BUILD_ORDER since are new
 old=$(git -C "${csb}" rev-parse HEAD)
-mkdir -p "$(dirname "${CY_CSB_BUILT}")"
-printf '%s 1700000000\n' "${old}" >"${CY_CSB_BUILT}"
+csb_built_write "${old}" muffin nemo gtk4-layer-shell xapp cinnamon-sounds pia-manager
 assert_equal "built commit" "${old}" "$(csb_built_commit)"
+assert_equal "built order" "muffin,nemo,gtk4-layer-shell,xapp,cinnamon-sounds,pia-manager" \
+	"$(csb_built_order | paste -sd,)"
 csb_repo_new "${csb}" master muffin nemo gtk4-layer-shell xapp cinnamon-sounds pia-manager lightdm-slick
 csb_repo_pkg "${csb}" lightdm-slick 2.0 1
 csb_repo_commit "${csb}" "one more name"
@@ -229,21 +234,28 @@ assert_contains "built: the added name is new" "lightdm-slick${tab}-${tab}2.0-1$
 assert_equal "built: a name of the built order is not new" "0" \
 	"$(grep -c -e "cinnamon-sounds${tab}-" -e "pia-manager" "${cache}/result")"
 assert_equal "built: count is the update and the new name" "2" "${CB_COUNT}"
-
-# a built commit that is gone upstream falls back to the first-run rule
-printf '%s 1700000000\n' "0123456789012345678901234567890123456789" >"${CY_CSB_BUILT}"
 q
-assert_equal "built commit unknown upstream: answered" "available" "${CB_ANSWER}"
-printf '%s 1700000000\n' "${old}" >"${CY_CSB_BUILT}"
+assert_equal "built: reused, one csb call" "1" "$(csb_calls | wc -l)"
+csb_built_write "${old}" muffin nemo gtk4-layer-shell xapp cinnamon-sounds pia-manager lightdm-slick
+q
+assert_equal "built: a changed order is followed" "1" "${CB_COUNT}"
+
+# a csb-built with a commit and no names is the first run
+csb_built_write "${old}"
+q
+assert_equal "built without names: no built order" "" "$(csb_built_order)"
+assert_equal "built without names: first-run rule" "3" "${CB_COUNT}"
+assert_contains "built without names: cinnamon-sounds new" "cinnamon-sounds${tab}-${tab}1.0-1${tab}new" "$(result)"
+csb_built_write "${old}" muffin nemo gtk4-layer-shell xapp cinnamon-sounds pia-manager lightdm-slick
 
 # the copy in the cache is removed by hand: fetched again, same answer
 rm -rf "${cache}/repo"
 q
-assert_equal "repo removed: same answer" "available:2" "${CB_ANSWER}:${CB_COUNT}"
+assert_equal "repo removed: same answer" "available:1" "${CB_ANSWER}:${CB_COUNT}"
 assert_equal "repo removed: fetched again" "1" "$(csb_calls | grep -c -F "+refs/heads")"
 rm -rf "${cache}/repo/.git"
 q
-assert_equal "repo damaged: same answer" "available:2" "${CB_ANSWER}:${CB_COUNT}"
+assert_equal "repo damaged: same answer" "available:1" "${CB_ANSWER}:${CB_COUNT}"
 
 # a force-pushed branch is followed
 git -C "${csb}" reset -q --hard HEAD~1

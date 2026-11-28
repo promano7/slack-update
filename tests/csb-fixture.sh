@@ -81,10 +81,9 @@ FAKE
 }
 
 # csb_repo_commit DIR MESSAGE - commit everything in DIR. The repository
-# serves partial clones and the fetch of a commit by its name, as GitHub does.
+# serves partial clones.
 csb_repo_commit() {
 	git -C "$1" config uploadpack.allowFilter true
-	git -C "$1" config uploadpack.allowAnySHA1InWant true
 	git -C "$1" add -A
 	git -C "$1" -c user.name=test -c user.email=test@example.invalid \
 		commit -q --allow-empty -m "$2" >/dev/null
@@ -100,4 +99,18 @@ csb_stock_add() {
 # of the separate root.
 csb_removed_add() {
 	: >"${CY_REMOVED_DB}/$1"
+}
+
+# csb_built_write COMMIT NAME... - write csb-built as the root step does: the
+# line "COMMIT EPOCH", then the names of BUILD_ORDER at that commit.
+csb_built_write() {
+	local commit=$1 name
+	shift
+	mkdir -p "$(dirname "${CY_CSB_BUILT}")"
+	{
+		printf '%s 1700000000\n' "${commit}"
+		for name in "$@"; do
+			printf '%s\n' "${name}"
+		done
+	} >"${CY_CSB_BUILT}"
 }

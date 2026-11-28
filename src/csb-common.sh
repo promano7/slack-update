@@ -395,33 +395,21 @@ csb_result_read() {
 	fi
 }
 
-# csb_built_order REPO HEAD COMMIT - print the text of BUILD_ORDER at COMMIT,
-# the commit of the recorded build: the work tree's file when COMMIT is HEAD,
-# else read from the objects, fetched by name when they are not there. Return
-# 124 when that fetch timed out, 1 when the commit cannot be had.
+# csb_built_order - print the names of BUILD_ORDER at the recorded build: the
+# lines of CY_CSB_BUILT after the first, through csb_order. Nothing when
+# there is no such file or it holds no name (the first run).
 csb_built_order() {
-	local repo=$1 rc=0
-	if [ "$2" = "$3" ]; then
-		[ ! -f "${repo}/BUILD_ORDER" ] || cat "${repo}/BUILD_ORDER"
-		return 0
-	fi
-	if ! git --git-dir="${repo}/.git" cat-file -e "$3:BUILD_ORDER" 2>/dev/null; then
-		sbo_net "${CY_CSB_TIMEOUT}" git --git-dir="${repo}/.git" fetch -q --depth=1 \
-			"${CY_CSB_URL}" "$3" >/dev/null || rc=$?
-		case "${rc}" in
-		0) ;;
-		124 | 137) return 124 ;;
-		*) return 1 ;;
-		esac
-	fi
-	git --git-dir="${repo}/.git" show "$3:BUILD_ORDER" 2>/dev/null
+	local text
+	[ -r "${CY_CSB_BUILT}" ] || return 0
+	text=$(tail -n +2 "${CY_CSB_BUILT}" 2>/dev/null) || return 0
+	csb_order "${text}"
 }
 
 # csb_query_run INSTALLED BRANCH SBO_MARKER - the part of csb_query that
 # talks to the network, run under the csb deadline.
 csb_query_run() {
 	local installed=$1 branch=$2 sbo_marker=$3 cache repo rc=0 head order built
-	local built_order="" key stored name any
+	local built_order key stored name any
 	if ! cache=$(csb_cache_dir "${branch}") ||
 		! (umask 077 && mkdir -p "${cache}") 2>/dev/null || [ ! -w "${cache}" ]; then
 		CB_ANSWER=failed
@@ -466,17 +454,8 @@ csb_query_run() {
 	order=$(csb_order "$(<"${repo}/BUILD_ORDER")")
 
 	built=$(csb_built_commit)
-	if [ -n "${built}" ]; then
-		rc=0
-		built_order=$(csb_built_order "${repo}" "${head}" "${built}") || rc=$?
-		if [ "${rc}" -eq 124 ]; then
-			CB_ANSWER=timeout
-			return 0
-		fi
-		# A commit that cannot be had counts as no recorded build.
-		[ "${rc}" -ne 0 ] || built_order=$(csb_order "${built_order}")
-		[ "${rc}" -eq 0 ] || built_order=""
-	fi
+	built_order=""
+	[ -z "${built}" ] || built_order=$(csb_built_order)
 
 	key="${head}
 ${installed}
@@ -488,10 +467,15 @@ ${installed}
 	key+="${built}
 ${sbo_marker}
 $(stat -c '%s %Y' "${CY_STOCK_LIST}" 2>/dev/null || printf -- '-')"
-	# Without a recorded build, a name removed once is not new.
+	# The recorded order, or without one the names removed once; the last
+	# line keeps the stored key from ending in a newline, which reading it
+	# back would strip.
+	key+=$'\n'"${built_order}"$'\n'
 	if [ -z "${built_order}" ]; then
-		key+=$'\n'$(ls "${CY_REMOVED_DB}" 2>/dev/null)
+		key+=$(ls "${CY_REMOVED_DB}" 2>/dev/null)
+		key+=$'\n'
 	fi
+	key+=end
 
 	if [ -r "${cache}/key" ] && [ -r "${cache}/result" ] &&
 		stored=$(<"${cache}/key") && [ "${stored}" = "${key}" ]; then
