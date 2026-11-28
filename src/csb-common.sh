@@ -89,6 +89,32 @@ csb_order() {
 	done <<<"$1"
 }
 
+# csb_name_ok NAME - succeed when NAME, a name of BUILD_ORDER, can be a
+# package name: letters, digits and . _ + -. The user check and the step csb
+# both skip any other name.
+csb_name_ok() {
+	local re='^[A-Za-z0-9._+-]+$'
+	[[ $1 =~ ${re} ]]
+}
+
+# csb_names ORDER - print the names of ORDER (one per line, from csb_order)
+# that csb_name_ok accepts, in order.
+csb_names() {
+	local name
+	while IFS= read -r name || [ -n "${name}" ]; do
+		[ -n "${name}" ] && csb_name_ok "${name}" && printf '%s\n' "${name}"
+	done <<<"$1"
+	return 0
+}
+
+# csb_vb_ok VERSION BUILD - succeed when VERSION is of letters, digits and
+# . _ + ~ and BUILD is an integer: a version and build that csb_compare
+# compares and that the step csb builds.
+csb_vb_ok() {
+	local re_version='^[A-Za-z0-9._+~]+$' re_build='^[0-9]+$'
+	[[ $1 =~ ${re_version} ]] && [[ $2 =~ ${re_build} ]]
+}
+
 # csb_fields TEXT - from the text of a SlackBuild, set CB_VERSION (the V of
 # the first VERSION=${VERSION:-V} line) and CB_BUILD (the N of the first
 # BUILD=${BUILD:-N} line), each empty when there is none.
@@ -115,12 +141,10 @@ csb_fields() {
 # a build that is not an integer, on either side), and set CB_NEW_VERSION and
 # CB_NEW_BUILD.
 csb_compare() {
-	local re_version='^[A-Za-z0-9._+~]+$' re_build='^[0-9]+$'
 	csb_fields "$3"
 	CB_NEW_VERSION=${CB_VERSION}
 	CB_NEW_BUILD=${CB_BUILD}
-	if [[ $1 =~ ${re_version} ]] && [[ ${CB_NEW_VERSION} =~ ${re_version} ]] &&
-		[[ $2 =~ ${re_build} ]] && [[ ${CB_NEW_BUILD} =~ ${re_build} ]]; then
+	if csb_vb_ok "$1" "$2" && csb_vb_ok "${CB_NEW_VERSION}" "${CB_NEW_BUILD}"; then
 		case "$(sbo_version_cmp "$1" "$2" "${CB_NEW_VERSION}" "${CB_NEW_BUILD}")" in
 		newer) printf 'update\n' ;;
 		equal) printf 'current\n' ;;
@@ -319,10 +343,11 @@ csb_slackbuild() {
 	cat "${file}"
 }
 
-# csb_vb REPO NAME - print the csb VERSION-BUILD of NAME, or nothing.
+# csb_vb REPO NAME - print the csb VERSION-BUILD of NAME, or nothing when its
+# SlackBuild gives no version and build that csb_vb_ok accepts.
 csb_vb() {
 	csb_fields "$(csb_slackbuild "$1" "$2")"
-	if [ -n "${CB_VERSION}" ] && [ -n "${CB_BUILD}" ]; then
+	if csb_vb_ok "${CB_VERSION}" "${CB_BUILD}"; then
 		printf '%s-%s\n' "${CB_VERSION}" "${CB_BUILD}"
 	fi
 }
@@ -332,7 +357,9 @@ csb_vb() {
 # of BUILD_ORDER, ORDER_BUILT those of the recorded build (empty when there is
 # none), INSTALLED the output of csb_installed. The installed _csb packages
 # come first, each with its csb class and then its conflicts; then the names
-# of BUILD_ORDER installed from another source, then the new ones.
+# of BUILD_ORDER installed from another source, then the new ones: a new name
+# whose SlackBuild gives no version (csb_vb) is not-compared, as the step csb
+# does not build it.
 csb_result_build() {
 	local repo=$1 order=$2 name version build text class new tag
 	local other other_vb stock sbo
@@ -374,7 +401,12 @@ csb_result_build() {
 	done <<<"${order}"
 	while IFS= read -r name || [ -n "${name}" ]; do
 		[ -n "${name}" ] || continue
-		printf '%s\t-\t%s\tnew\n' "${name}" "$(csb_vb "${repo}" "${name}")" >>"$5"
+		new=$(csb_vb "${repo}" "${name}")
+		if [ -n "${new}" ]; then
+			printf '%s\t-\t%s\tnew\n' "${name}" "${new}" >>"$5"
+		else
+			printf '%s\t-\t\tnot-compared\n' "${name}" >>"$5"
+		fi
 	done < <(csb_new_names "${order}" "$3")
 }
 
@@ -451,7 +483,8 @@ csb_query_run() {
 		CB_ANSWER=failed
 		return 0
 	fi
-	order=$(csb_order "$(<"${repo}/BUILD_ORDER")")
+	# The names the step csb would consider: it ignores the others.
+	order=$(csb_names "$(csb_order "$(<"${repo}/BUILD_ORDER")")")
 
 	built=$(csb_built_commit)
 	built_order=""

@@ -240,6 +240,28 @@ csb_built_write "${old}" muffin nemo gtk4-layer-shell xapp cinnamon-sounds pia-m
 q
 assert_equal "built: a changed order is followed" "1" "${CB_COUNT}"
 
+# a new name whose SlackBuild gives a version that is not one (a control
+# character), one whose SlackBuild gives none, and a name of BUILD_ORDER that
+# is not a package name: none is counted, as root builds none of them; the
+# first two are not compared, the last is not listed
+csb_repo_new "${csb}" master muffin nemo gtk4-layer-shell xapp cinnamon-sounds pia-manager lightdm-slick \
+	odd-ver no-ver 'wei@rd'
+csb_repo_pkg "${csb}" odd-ver $'1.0\001' 1
+mkdir -p "${csb}/no-ver"
+printf '#!/bin/bash\nexit 0\n' >"${csb}/no-ver/no-ver.SlackBuild"
+csb_repo_pkg "${csb}" 'wei@rd' 1.0 1
+csb_repo_commit "${csb}" "odd names"
+q
+assert_equal "odd names: only the update is counted" "available:1" "${CB_ANSWER}:${CB_COUNT}"
+assert_contains "odd names: a bad version is not compared" "odd-ver${tab}-${tab}${tab}not-compared" "$(result)"
+assert_contains "odd names: no version is not compared" "no-ver${tab}-${tab}${tab}not-compared" "$(result)"
+assert_equal "odd names: no control character in the result" 0 "$(grep -c $'\001' "${cache}/result")"
+assert_equal "odd names: a name that is not a package name is not listed" 0 \
+	"$(grep -c 'wei@rd' "${cache}/result")"
+git -C "${csb}" reset -q --hard HEAD~1
+q
+assert_equal "odd names gone: same answer as before" "available:1" "${CB_ANSWER}:${CB_COUNT}"
+
 # a csb-built with a commit and no names is the first run
 csb_built_write "${old}"
 q

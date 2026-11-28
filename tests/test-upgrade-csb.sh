@@ -42,6 +42,7 @@ trap 'run_lock_release; fixture_cleanup; sbo_fixture_cleanup' EXIT
 unset TMUX
 
 ANSWERS_OK=$'y\n\n'
+GRAPHICAL_REASON="the run was started from a graphical session; csb packages are built only from a text console"
 
 # new_upgrade - a fresh fixture in which "upgrade" ends completed, with an
 # installed _csb package, no sbopkg and no Flatpak.
@@ -301,18 +302,49 @@ csb_repo_new "${csb_dir}" master foo
 csb_repo_pkg "${csb_dir}" foo 1.1 1
 csb_repo_commit "${csb_dir}" first
 export SLACK_UPDATE_CSB_URL="file://${csb_dir}"
-seed "" "" skipped "the run was started from a graphical session" "" graphical
+seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
 run_with "${ANSWERS_OK}" upgrade
 assert_contains "graphical, pending: Next" \
 	"csb updates are pending: run slack-update upgrade from a text console" "$(next_lines)"
 assert_equal "graphical, pending: the root's own reason is not repeated in Next" 0 \
 	"$(next_lines | grep -c 'graphical session')"
 
+# --- skipped for no terminal attached, csb updates pending ---
+seed "" "" skipped "no terminal is attached to the run; csb packages are built only from a text console" "" graphical
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "no terminal, pending: Next" \
+	"csb updates are pending: run slack-update upgrade from a text console" "$(next_lines)"
+
 # --- skipped for a graphical session, nothing pending ---
 new_upgrade
-seed "" "" skipped "the run was started from a graphical session" "" graphical
+seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
 run_with "${ANSWERS_OK}" upgrade
 assert_equal "graphical, nothing pending: no csb Next line" 0 "$(next_lines | grep -c 'csb')"
+assert_equal "graphical, nothing pending: the summary asks for no text-console run" 0 \
+	"$(summary | grep -c 'run slack-update upgrade from a text console')"
+assert_equal "graphical, nothing pending: no --csb-broken" 0 "$(phase_args | grep -c -e '--csb-broken')"
+
+# --- skipped for a graphical session, only broken csb packages pending ---
+# The update check after the run fails (no csb repository), so only the
+# names passed with --csb-broken are pending.
+new_upgrade
+break_file foo
+seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "graphical, broken only: the name was passed" "--csb-broken=foo" \
+	"$(phase_args | grep -e '--csb-broken')"
+assert_contains "graphical, broken only: Next" \
+	"csb updates are pending: run slack-update upgrade from a text console" "$(next_lines)"
+assert_equal "graphical, broken only: one such line" 1 \
+	"$(next_lines | grep -c 'from a text console')"
+
+# --- broken csb packages and a skip for another reason: no such line ---
+new_upgrade
+break_file foo
+seed "" "" skipped "csb has no branch for Slackware 16.0" "" config
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "config, broken: no text-console line" 0 \
+	"$(next_lines | grep -c 'csb updates are pending')"
 
 # --- a skip by the configuration ---
 new_upgrade

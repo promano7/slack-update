@@ -2485,6 +2485,9 @@ upgrade_exit_write() {
 
 # The descriptor of upgrade.lock while upgrade_user_lock holds it.
 UPGRADE_LOCK_FD=""
+# The broken _csb package names the run passed to the root phase, separated
+# by commas (upgrade_session).
+UPGRADE_CSB_BROKEN=""
 
 # upgrade_user_lock DIR - hold an exclusive lock on DIR/upgrade.lock until
 # upgrade_user_unlock, so that the tray shows the whole run in the tmux
@@ -3049,12 +3052,14 @@ upgrade_csb_new_broken() {
 # "next" of upgrade_summary_next, which calls it. DIR is the run directory.
 # csb_skip in run-state, written by the root step, says that the step was
 # skipped for a graphical session or a terminal that is no text console
-# (graphical): the updates are pending when the update check after the run
-# found some (ST_CSB, read by upgrade_session).
+# (graphical): then csb packages are pending when the update check after the
+# run found updates (ST_CSB, read by upgrade_session) or when the run passed
+# broken csb packages to the root phase (UPGRADE_CSB_BROKEN).
 upgrade_csb_next() {
 	local dir=$1 row name old new why res reason log failed="" desktop=0
 	upgrade_csb_shown || return 0
-	if [ "${RS_CSB_SKIP}" = graphical ] && [ "${ST_CSB:-absent}" = available ]; then
+	if [ "${RS_CSB_SKIP}" = graphical ] &&
+		{ [ "${ST_CSB:-absent}" = available ] || [ -n "${UPGRADE_CSB_BROKEN:-}" ]; }; then
 		next+=("csb updates are pending: run ${PROGRAM_NAME} upgrade from a text console")
 	fi
 	if upgrade_csb_results_read; then
@@ -3426,8 +3431,9 @@ upgrade_flatpak_user() {
 # upgrade_session SUDO DIR ROOT_ARGS... - the three phases of a run inside the
 # tmux session; DIR is the state directory. Return the exit code of the run.
 upgrade_session() {
-	local sudo=$1 dir=$2 rc compared=1 existing broken
+	local sudo=$1 dir=$2 rc compared=1 existing
 	shift 2
+	UPGRADE_CSB_BROKEN=""
 	printf 'This run is in the tmux session "%s". If this terminal closes, the run goes on;\n' \
 		"${UPGRADE_SESSION}"
 	printf 'attach to it again with: %s attach\n' "${PROGRAM_NAME}"
@@ -3464,8 +3470,8 @@ upgrade_session() {
 		set -- "$@" "--tmux-socket=${TMUX%%,*}"
 	fi
 	if [ "${compared}" -eq 1 ]; then
-		broken=$(upgrade_csb_broken "${dir}/upgrade-broken-before")
-		[ -z "${broken}" ] || set -- "$@" "--csb-broken=${broken}"
+		UPGRADE_CSB_BROKEN=$(upgrade_csb_broken "${dir}/upgrade-broken-before")
+		[ -z "${UPGRADE_CSB_BROKEN}" ] || set -- "$@" "--csb-broken=${UPGRADE_CSB_BROKEN}"
 	fi
 	upgrade_root "${sudo}" "$@" || return "${EXIT_REFUSED}"
 	[ "${RS_STATE}" != in-progress ] || upgrade_wait_slackpkg

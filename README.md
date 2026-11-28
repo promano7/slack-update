@@ -687,17 +687,22 @@ prints nothing about csb: no step, no question and no line in the summary.
 
 - The run was started from a graphical session (`DISPLAY` or `WAYLAND_DISPLAY`
   is set), and so always when it was started from the tray icon: everything
-  else is done, and "Next" says "csb updates are pending: run slack-update
-  upgrade from a text console".
+  else is done. When csb packages are pending (the update check after the run
+  found csb updates, or the breakage check before it found broken `_csb`
+  packages), "Next" says "csb updates are pending: run slack-update upgrade
+  from a text console".
 - A terminal that is not a text console is attached to the run's tmux session
   at the question, for example `slack-update attach` from a terminal of the
   desktop, or from an ssh login: the tool cannot tell those apart, and any
   pseudo-terminal counts as not a console. When nobody is attached it is skipped
-  too, because someone could attach from the desktop and answer. Once you have
-  answered yes, the step goes on even if a terminal attaches later.
+  too, because someone could attach from the desktop and answer; and when tmux
+  cannot list the attached terminals, with its exit code and its messages in
+  `csb-tmux.log` of the run directory. Once you have answered yes, the step goes
+  on even if a terminal attaches later. "Next" then says what it says for a
+  graphical session.
 - csb has no branch for the installed release (see "Cinnamon SlackBuilds (csb)"
   under "Update check"), or there is less than 4 GiB free in
-  `/var/lib/slack-update`.
+  `/var/lib/slack-update` while there is something to build.
 - The run stopped or a slackpkg step failed or was cancelled, the kernel check
   failed or was declined, or you stopped the SBo or Flatpak step.
 - On a separate root without a csb repository of its own (tests only).
@@ -723,9 +728,11 @@ prints nothing about csb: no step, no question and no line in the summary.
      that an update that brings a new dependency can complete. On the first
      run, with no record, a name is new when it is not installed and no package
      of that name was ever removed or upgraded away (a package you removed on
-     purpose stays out).
-3. **Table and question.** A table lists each package with its installed and new
-   version-build and why (update, broken or new), then a "Not built" list, then
+     purpose stays out). A new name whose SlackBuild gives no version in the
+     usual form is not built, and `status` lists it as not compared.
+3. **Table and question.** A line names the branch and the commit of the copy
+   (`csb master at 0123abc`). A table lists each package with its installed and
+   new version-build and why (update, broken or new), then a "Not built" list, then
    the commits of csb since the last build when they are known, then one
    question, `Build and install these packages? [y/n]`, with no default. When a
    Cinnamon session is running, the table says to close it first: the build

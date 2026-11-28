@@ -273,7 +273,11 @@ csb_run $'y\n' --graphical --tmux-socket="${SOCKET}"
 assert_equal "graphical: skipped, completed" "skipped completed" "$(cs_result)"
 assert_equal "graphical: exit 0" 0 "${STATUS}"
 assert_equal "graphical: csb_skip is graphical" graphical "$(state_get csb_skip)"
-assert_contains "graphical: the reason says text console" "text console" "$(state_get reason_csb)"
+assert_equal "graphical: the reason describes the skip" \
+	"the run was started from a graphical session; csb packages are built only from a text console" \
+	"$(state_get reason_csb)"
+assert_equal "graphical: the output asks for no run, which may have nothing pending" 0 \
+	"$(both | grep -c 'run slack-update upgrade')"
 assert_equal "graphical: no git call" "" "$(git_calls)"
 assert_equal "graphical: no checkout" no "$([ -e "${CY_CSB_DIR}" ] && echo yes || echo no)"
 assert_equal "graphical: no question" 0 "$(asked)"
@@ -363,8 +367,11 @@ assert_equal "no branch: no clone" "" "$(git_calls | grep clone)"
 assert_equal "no branch: no question" 0 "$(asked)"
 
 # --- free space ---
-csb_new
-printf '#!/bin/bash
+
+# low_df - a fake df in the fixture with one KiB less than the step needs in
+# /var/lib/slack-update.
+low_df() {
+	printf '#!/bin/bash
 printf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n"
 case "$2" in
 */var/lib/slack-update) free=4194303 ;;
@@ -372,13 +379,31 @@ case "$2" in
 esac
 printf "fake 104857600 1 %%s 1%%%% %%s\\n" "${free}" "$2"
 ' >"${FIXTURE}/df"
-chmod +x "${FIXTURE}/df"
+	chmod +x "${FIXTURE}/df"
+}
+
+csb_new
+low_df
 SLACK_UPDATE_DF="${FIXTURE}/df" csb_run $'y\n' --tmux-socket="${SOCKET}"
 assert_equal "low space: skipped, completed" "skipped completed" "$(cs_result)"
 assert_contains "low space: the reason names the free space" 4194303 "$(state_get reason_csb)"
 assert_contains "low space: the reason names the space needed" 4194304 "$(state_get reason_csb)"
 assert_equal "low space: csb_skip is empty" "" "$(state_get csb_skip)"
-assert_equal "low space: no clone" "" "$(git_calls | grep clone)"
+assert_equal "low space: checked once the build set is known, before the table" 0 \
+	"$(printf '%s\n' "${OUT}" | grep -c 'csb packages to build')"
+assert_equal "low space: no question" 0 "$(asked)"
+assert_equal "low space: the checkout was synced for the build set" 1 "$(git_calls | grep -c ' clone ')"
+
+# Low space with nothing to build: nothing, not a skip for the space.
+csb_new
+rm -f "${PKGS}"/muffin-*
+csb_pkg_add muffin 6.8.6 1 _csb
+csb_pkg_add cinnamon-sounds 1.9.2 1 _csb
+low_df
+SLACK_UPDATE_DF="${FIXTURE}/df" csb_run $'y\n' --tmux-socket="${SOCKET}"
+assert_equal "low space, nothing to build: nothing, completed" "nothing completed" "$(cs_result)"
+assert_equal "low space, nothing to build: no word of the space" 0 \
+	"$(state_get reason_csb | grep -c 'KiB')"
 
 # --- the sync fails ---
 csb_new
@@ -481,6 +506,11 @@ csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 assert_equal "first run: cinnamon-sounds is new" 1 \
 	"$(table | grep -cE '^  cinnamon-sounds +- +-> +1\.9\.2-1 +new$')"
 assert_equal "first run: no commits line" 0 "$(table | grep -c 'Add cinnamon-sounds')"
+assert_equal "first run: the synced head is named above the table" \
+	"csb master at $(git -C "${CY_CSB_DIR}" rev-parse --short HEAD)" \
+	"$(table | sed -n '2p')"
+assert_equal "first run: the head is that of csb" "$(git -C "${CSB}" rev-parse HEAD)" \
+	"$(git -C "${CY_CSB_DIR}" rev-parse HEAD)"
 csb_new
 rm -f "${CY_CSB_BUILT}"
 csb_removed_add cinnamon-sounds-1.9.1-x86_64-1_csb-removed-2026-11-01,10:00:00
@@ -496,11 +526,11 @@ csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 # The user's cache is at that head; upstream moves on.
 mkdir -p "${FIXTURE}/cache/slack-update/csb/master"
 git clone -q "${CSB}" "${FIXTURE}/cache/slack-update/csb/master/repo"
-export XDG_CACHE_HOME="${FIXTURE}/cache"
+# The fixture's cache (update_fixture_new), named here as the user's.
+assert_equal "moved head: the user's cache is the fixture's" "${FIXTURE}/cache" "${XDG_CACHE_HOME}"
 csb_repo_pkg "${CSB}" muffin 6.8.7 1
 csb_repo_commit "${CSB}" "Update muffin to 6.8.7"
 csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
-unset XDG_CACHE_HOME
 assert_equal "moved head: the table has the version of the synced head" 1 \
 	"$(table | grep -cE '^  muffin +6\.8\.4-1 +-> +6\.8\.7-1 +update$')"
 assert_equal "moved head: the checkout is at the new head" "$(git -C "${CSB}" rev-parse HEAD)" \
@@ -528,17 +558,26 @@ export FAKE_TMUX_CLIENTS=$'/dev/tty2\n/dev/pts/3'
 csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 assert_equal "a pseudo-terminal client: skipped, completed" "skipped completed" "$(cs_result)"
 assert_equal "a pseudo-terminal client: csb_skip is graphical" graphical "$(state_get csb_skip)"
-assert_contains "a pseudo-terminal client: the reason says text console" "text console" \
+assert_equal "a pseudo-terminal client: the reason" \
+	"a terminal attached to the run is not a text console; csb packages are built only from a text console" \
 	"$(state_get reason_csb)"
 assert_equal "a pseudo-terminal client: no question" 0 "$(asked)"
 assert_contains "a pseudo-terminal client: the table was shown" "muffin" "$(table)"
 
 csb_new
-export FAKE_TMUX_CLIENTS_STATUS=1
+export FAKE_TMUX_CLIENTS_STATUS=1 FAKE_TMUX_CLIENTS_ERR="no server running on ${SOCKET}"
 csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
+unset FAKE_TMUX_CLIENTS_STATUS FAKE_TMUX_CLIENTS_ERR
 assert_equal "tmux fails: skipped" skipped "$(state_get result_csb)"
 assert_equal "tmux fails: csb_skip is graphical" graphical "$(state_get csb_skip)"
 assert_equal "tmux fails: no question" 0 "$(asked)"
+assert_contains "tmux fails: the reason names the failure and its code" \
+	"the terminals attached to the run could not be listed (tmux exited with code 1); see $(run_dirs)/csb-tmux.log" \
+	"$(state_get reason_csb)"
+assert_equal "tmux fails: not the reason of a pseudo-terminal" 0 \
+	"$(state_get reason_csb | grep -c 'not a text console')"
+assert_contains "tmux fails: the log has what tmux said" "no server running on ${SOCKET}" \
+	"$(cat "$(run_dirs)/csb-tmux.log" 2>/dev/null)"
 
 csb_new
 csb_run $'y\nn\n'
@@ -816,6 +855,30 @@ assert_equal "new done, then a failure: cinnamon-sounds done" "-|1.9.2-1|new|don
 	"$(res cinnamon-sounds)"
 assert_equal "new done, then a failure: csb-built has the whole BUILD_ORDER" \
 	"cinnamon-sounds muffin cinnamon-desktop xapp cinnamon" \
+	"$(tail -n +2 "${CY_CSB_BUILT}" | tr '\n' ' ' | sed 's/ $//')"
+
+# A new name whose SlackBuild gives a version that is not one, one whose
+# SlackBuild gives none, and a name of BUILD_ORDER that is not a package
+# name: none is built, and once the rest is done none is in csb-built, so
+# that the first two stay new (the user check does not count them either).
+csb_new
+printf 'odd-ver\nno-ver\nwei@rd\n' >>"${CSB}/BUILD_ORDER"
+csb_repo_pkg "${CSB}" odd-ver '1.0;x' 1
+mkdir -p "${CSB}/no-ver"
+printf '#!/bin/bash\nexit 0\n' >"${CSB}/no-ver/no-ver.SlackBuild"
+csb_repo_pkg "${CSB}" 'wei@rd' 1.0 1
+csb_repo_commit "${CSB}" "Add odd names"
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}"
+assert_equal "odd names: done, completed" "done completed" "$(cs_result)"
+assert_equal "odd names: the package lines" "muffin cinnamon-sounds" \
+	"$(awk -F '\t' '$5 != "note" { print $1 }' "$(run_dirs | tail -n 1)/csb-results" | tr '\n' ' ' | sed 's/ $//')"
+assert_contains "odd names: a bad version is not compared" \
+	"odd-ver: new in csb, but its SlackBuild gives no version that can be compared, not built" "${OUT}"
+assert_contains "odd names: no version is not compared" \
+	"no-ver: new in csb, but its SlackBuild gives no version that can be compared, not built" "${OUT}"
+assert_contains "odd names: the name that is not a package name is ignored" \
+	"1 name(s) of BUILD_ORDER are not package names and were ignored" "${OUT}"
+assert_equal "odd names: csb-built has neither" "cinnamon-desktop muffin xapp cinnamon cinnamon-sounds" \
 	"$(tail -n +2 "${CY_CSB_BUILT}" | tr '\n' ' ' | sed 's/ $//')"
 
 # Review Focus 3: the SlackBuild exits 0 but writes no package, or one of

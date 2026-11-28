@@ -167,6 +167,8 @@ Like D21 for SBo, with one transport, git.
   `LC_ALL=C`, `timeout -k 10 120` per command, a deadline for the query, a
   damaged cache removed and fetched again. The result is kept with the head
   and the list of installed `_csb` packages and reused while neither changes.
+  `watch`'s lock wait grows by the csb deadline and one kill delay (130
+  seconds), from 1030 to 1160 seconds.
 - **Comparison**, for each installed `_csb` package, with the defaults of
   `VERSION=${VERSION:-V}` and `BUILD=${BUILD:-N}` and the comparison of
   `sbo_compare` (version by `sort -V`, then build):
@@ -179,7 +181,12 @@ Like D21 for SBo, with one transport, git.
 
   A name that is new in csb (defined under the step below; the check reads
   the world-readable `/var/lib/slack-update/csb-built` for the recorded
-  commit) also counts as an update.
+  commit) also counts as an update, when its SlackBuild gives a version and
+  build in the recognised form; else it is listed as not compared, as the
+  step does not build it. A name of `BUILD_ORDER` that is not of letters,
+  digits and `. _ + -` is ignored by the check as by the step. *(fix after
+  the final review, 2026-11-28: both sides use the same checks of
+  `src/csb-common.sh`)*
 - **Conflict** (roadmap task): a name of `BUILD_ORDER` installed with another
   tag, or with no tag, at a version different from csb's; and an installed
   `_csb` package that another source carries at a different version: stock
@@ -230,7 +237,7 @@ closed, logs in the run directory.
   recorded commit (the first run), a name of `BUILD_ORDER` is new when it is
   not installed from any source and no package of that name was ever
   removed or upgraded away (no file `NAME-*` in
-  `/var/lib/pkgtools/removed_packages` whose package name is exactly NAME):
+  `/var/log/pkgtools/removed_packages` whose package name is exactly NAME):
   a package the user removed on purpose stays out. On the test machine this
   is `cinnamon-sounds`, added to csb on 2026-11-25. (Settled by the author,
   2026-11-28.)
@@ -262,31 +269,44 @@ The packages are built in the order of `BUILD_ORDER`.
    separate root (`CY_ROOT`) without a fake csb, and **when the run was
    started from a graphical session**: the front end passes that fact to the
    root phase (it already knows it for the pre-flight line `graphical`,
-   `DISPLAY` or `WAYLAND_DISPLAY` set). A skip for a graphical session with
-   csb packages pending says, in the summary and in "Next": "csb updates are
-   pending: run slack-update upgrade from a text console".
+   `DISPLAY` or `WAYLAND_DISPLAY` set). The reason of the skip only says
+   why ("the run was started from a graphical session; csb packages are built
+   only from a text console"): the root phase does not know whether anything
+   is pending. The front end adds to "Next" "csb updates are pending: run
+   slack-update upgrade from a text console" when the update check after the
+   run found csb updates or the run passed broken `_csb` packages to the root
+   phase; the same holds for the skips of step 6. *(fix after the final
+   review, 2026-11-28)*
    The run lives in tmux and `slack-update attach` can join it from a
    terminal inside the desktop, so the session is checked a second time at
    step 6 (below). (Settled on the designer's advice, accepted by the author
    on 2026-11-28.)
 2. **Branch** from the release table. No branch: `skipped`, `unsupported`.
-3. **Free space** in `/var/lib/slack-update`: below the limit, `skipped` with
-   the free and needed space. The limit is set after the measurement below.
-4. **Sync** the checkout as root: clone it when missing, otherwise fetch the
+3. **Sync** the checkout as root: clone it when missing, otherwise fetch the
    branch, `git reset --hard` to it and `git clean -dfx`, so that no file
    left by an earlier build (a partly downloaded source) remains. The step is
    `failed` and builds nothing unless the local head then equals the remote
    head read with `git ls-remote` in the same step.
-5. **Build set**, as above. Empty: `nothing`, no question.
-6. **Show and ask.** A table: name, installed version-build, new
-   version-build, why (csb update, or broken: the missing library). Then the
+4. **Build set**, as above. Empty: `nothing`, no question.
+5. **Free space** in `/var/lib/slack-update`: below the limit, `skipped` with
+   the free and needed space. The limit is set after the measurement below.
+   It is checked once the build set is known not to be empty, so that a run
+   with nothing to build is `nothing` whatever the free space. *(fix after
+   the final review, 2026-11-28; the checkout itself is small)*
+6. **Show and ask.** The branch and the short synced head ("csb master at
+   0123abc"), so that a first run shows which commit it builds. A table:
+   name, installed version-build, new version-build, why (csb update, or
+   broken: the missing library). Then the
    lines of the packages not built, and the commits since the last recorded
    build (`git log --oneline OLD..NEW`, when the old commit is known and in
    the checkout). Input flushed, one question with no default that asks again
    until y or n. No is `declined`. Just before the question, the tmux clients
    attached to the run's session are listed (`tmux list-clients`); when any
    of them is not on a virtual console (`/dev/ttyN`), the step is `skipped`
-   with the same text-console line as step 1, and nothing is asked. A
+   with the same text-console line as step 1, and nothing is asked. When
+   tmux cannot list the clients, the step is skipped the same way, with its
+   own reason: tmux's exit code and its log `csb-tmux.log` in the run
+   directory. A
    pseudo-terminal counts as not a console, whether it is a terminal of the
    desktop or an ssh login: the tool cannot tell them apart. *(designer's
    call)* An empty list, nobody attached, skips the step too, with its own
@@ -323,7 +343,8 @@ As for the step `sbo`: `done`, `nothing`, `declined`, `incomplete`,
 `failed`, `skipped`, `cancelled`, with the same effect on the run. The
 summary lists the step after `flatpak-system`, each package and its result,
 and "Next" lines: a failed package with its log, a run from a text console
-when the step was skipped for a graphical session, a log-out and log-in when
+when the step was skipped for a graphical session and csb packages are
+pending, a log-out and log-in when
 a running Cinnamon was replaced.
 
 ### A desktop running on another console
@@ -348,6 +369,12 @@ do not change.
 `SLACK_UPDATE_` variables. The fixture repository is a local git repository
 reached by `file://`, with fake SlackBuilds that write a package file and
 record their arguments, so no test reaches the network or compiles anything.
+The fixtures of the update check point csb and SBo at local repositories that
+are not there and the cache at the fixture, so that a check after a run finds
+no network either; and `tests/lib.sh` puts a guard first on `PATH` that
+refuses a `git` or `rsync` call naming a remote and fails the test file for
+it. *(fix after the final review, 2026-11-28: a test had reached GitHub and
+written to the developer's cache)*
 
 ## Tests
 

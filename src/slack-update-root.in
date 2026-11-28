@@ -602,14 +602,19 @@ ROOT_SBO_COUNTS=""
 # (update, broken or new), the installed VERSION-BUILD (empty for a new name)
 # and the csb VERSION-BUILD; and the lines for the packages not built.
 # ROOT_CSB_ORDER is the BUILD_ORDER of the synced head, one name per line.
-# ROOT_CSB_DESKTOP is 1 when a cinnamon process ran at the question.
+# ROOT_CSB_DESKTOP is 1 when a cinnamon process ran at the question;
+# ROOT_CSB_TMUX_CODE the exit code of tmux when it listed the clients.
 ROOT_CSB_BEGAN=0
 ROOT_CSB_DESKTOP=0
+ROOT_CSB_TMUX_CODE=0
 ROOT_CSB_FAIL=""
 ROOT_CSB_HEAD=""
 ROOT_CSB_ORDER=""
 declare -a ROOT_CSB_SET=() ROOT_CSB_NOTES=()
 declare -A ROOT_CSB_WHY=() ROOT_CSB_OLD=() ROOT_CSB_NEW=()
+# The names new in csb that are not built because their SlackBuild gives no
+# version that can be compared: kept out of csb-built (root_csb_record).
+declare -A ROOT_CSB_HELD=()
 # The builds of the step csb (root_csb_passes): per package of the build set,
 # its result, its reason and the name of its log in the run directory; the
 # work directory of the step; the last command of a build, for the journal;
@@ -2164,10 +2169,12 @@ root_step_flatpak_system() {
 
 # The csb repository of cycle_config, which a separate root never uses; the
 # free space the step needs in CY_STATE_DIR, in KiB; and the end of the line
-# of a step skipped for a run that is not on a text console only.
+# of a step skipped for a run that is not on a text console only. That line
+# only describes the skip: whether csb packages are pending is known to the
+# front end, which then adds what to do to Next.
 readonly ROOT_CSB_REAL_URL=https://github.com/CinnamonSlackBuilds/csb
 readonly ROOT_CSB_SPACE=4194304
-readonly ROOT_CSB_CONSOLE="csb packages are built only from a text console: run slack-update upgrade from a text console"
+readonly ROOT_CSB_CONSOLE="csb packages are built only from a text console"
 readonly ROOT_CSB_NOT_CONSOLE="a terminal attached to the run is not a text console"
 
 # root_csb_absent - succeed, printing why, when the run has no csb to
@@ -2220,14 +2227,17 @@ root_csb_cancelled() {
 
 # root_csb_clients_ok - succeed when every client of the tmux server at
 # RUN_TMUX_SOCKET is on a virtual console (/dev/ttyN). Return 1 when there is
-# no socket, when tmux fails, or when a client is on anything else: a
-# pseudo-terminal may be a terminal of the desktop or an ssh login, which
-# cannot be told apart. Return 2 when no client is attached.
+# no socket or when a client is on anything else: a pseudo-terminal may be a
+# terminal of the desktop or an ssh login, which cannot be told apart. Return
+# 2 when no client is attached. Return 3 when tmux fails, with its exit code
+# in ROOT_CSB_TMUX_CODE and what it said in RUN_DIR/csb-tmux.log.
 root_csb_clients_ok() {
 	local out line re='^/dev/tty[0-9]+$'
+	ROOT_CSB_TMUX_CODE=0
 	[ -n "${RUN_TMUX_SOCKET}" ] || return 1
 	out=$("${CY_TMUX}" -S "${RUN_TMUX_SOCKET}" list-clients -F '#{client_tty}' \
-		2>/dev/null </dev/null 6>&- 7>&- 8>&- 9>&-) || return 1
+		2>"${RUN_DIR}/csb-tmux.log" </dev/null 6>&- 7>&- 8>&- 9>&-) || ROOT_CSB_TMUX_CODE=$?
+	[ "${ROOT_CSB_TMUX_CODE}" -eq 0 ] || return 3
 	[ -n "${out}" ] || return 2
 	while IFS= read -r line; do
 		[[ ${line} =~ ${re} ]] || return 1
@@ -2349,10 +2359,11 @@ root_csb_source_text() {
 # BUILD_ORDER.
 root_csb_set() {
 	local repo=${CY_CSB_DIR} order="" installed built built_order="" name version build tag
-	local class new other ignored=0 re_name='^[A-Za-z0-9._+-]+$'
+	local class new other ignored=0
 	local -a notes=() broken_notes=()
 	local -A have=() broken=() fresh=() listed=()
 	ROOT_CSB_SET=() ROOT_CSB_NOTES=() ROOT_CSB_WHY=() ROOT_CSB_OLD=() ROOT_CSB_NEW=()
+	ROOT_CSB_HELD=()
 	ROOT_CSB_ORDER=""
 	[ -f "${repo}/BUILD_ORDER" ] && [ ! -L "${repo}/BUILD_ORDER" ] || return 1
 	order=$(<"${repo}/BUILD_ORDER") || return 1
@@ -2377,7 +2388,7 @@ root_csb_set() {
 
 	while IFS= read -r name; do
 		[ -n "${name}" ] || continue
-		if [[ ! ${name} =~ ${re_name} ]]; then
+		if ! csb_name_ok "${name}"; then
 			ignored=$((ignored + 1))
 			continue
 		fi
@@ -2405,7 +2416,8 @@ root_csb_set() {
 			if [ -n "${new}" ]; then
 				root_csb_add "${name}" new "" "${new}"
 			else
-				notes+=("${name}: new in csb, but its SlackBuild gives no version, not built")
+				ROOT_CSB_HELD[${name}]=1
+				notes+=("${name}: new in csb, but its SlackBuild gives no version that can be compared, not built")
 			fi
 		else
 			notes+=("${name}: not installed")
@@ -2420,10 +2432,14 @@ root_csb_set() {
 	return 0
 }
 
-# root_csb_table - print the build set: one row per package, in build order,
-# NAME OLD -> NEW WHY, then the lines of the packages not built.
+# root_csb_table BRANCH - print the branch and the short synced head, so that
+# a first run too shows which commit it builds; then the build set: one row
+# per package, in build order, NAME OLD -> NEW WHY, then the lines of the
+# packages not built.
 root_csb_table() {
-	local name note wn=0 wo=1 wv=0 old
+	local name note wn=0 wo=1 wv=0 old short
+	short=$(git -C "${CY_CSB_DIR}" rev-parse --short "${ROOT_CSB_HEAD}" 2>/dev/null) || short=""
+	printf 'csb %s at %s\n' "$1" "${short:-${ROOT_CSB_HEAD:0:12}}"
 	for name in "${ROOT_CSB_SET[@]}"; do
 		[ "${#name}" -le "${wn}" ] || wn=${#name}
 		old=${ROOT_CSB_OLD[${name}]:--}
@@ -2684,13 +2700,15 @@ root_csb_rows() {
 # "COMMIT EPOCH" with the synced head and the time, then the names of
 # BUILD_ORDER at that head, one per line, less the names that were new in
 # csb and are not done in this step, so that they stay new for the next run;
-# never with an empty order. It is written next to it and renamed, mode 644,
-# so that a reader sees the old file or the new one.
+# never with an empty order. A name that is not a package name (csb_name_ok)
+# and a name new in csb that was not built because its version could not be
+# compared (ROOT_CSB_HELD) are left out too. It is written next to it and
+# renamed, mode 644, so that a reader sees the old file or the new one.
 root_csb_record() {
 	local tmp=${CY_CSB_BUILT}.tmp.$$ name order=""
 	[ -n "${ROOT_CSB_HEAD}" ] || return 1
 	while IFS= read -r name; do
-		[ -n "${name}" ] || continue
+		[ -n "${name}" ] && csb_name_ok "${name}" && [ -z "${ROOT_CSB_HELD[${name}]+x}" ] || continue
 		if [ "${ROOT_CSB_WHY[${name}]:-}" = new ] && [ "${ROOT_CSB_RES[${name}]:-}" != done ]; then
 			continue
 		fi
@@ -2757,10 +2775,11 @@ root_csb_judge() {
 # there is no csb (root_csb_absent) and when the run was started from a
 # graphical session, or without the socket of the run's tmux server. Else it
 # reads the remote head of the branch of the release, removes the work
-# directory an earlier step kept, checks the free space, syncs root's
-# checkout, works out the build set, shows it and asks, unless a client of
-# the run's tmux server is not on a text console or none is attached; on a
-# yes, root_csb_passes builds, installs and judges each package. Like the
+# directory an earlier step kept, syncs root's checkout, works out the build
+# set, checks the free space when the set is not empty, shows it and asks,
+# unless a client of the run's tmux server is not on a text console, none is
+# attached or tmux cannot list them; on a yes, root_csb_passes builds,
+# installs and judges each package. Like the
 # steps sbo and flatpak-system, it does not use root_step_begin: a signal
 # just before the step cancels this step only.
 root_step_csb() {
@@ -2831,15 +2850,6 @@ root_step_csb() {
 		root_csb_end failed "the work directory ${CY_CSB_WORK} of an earlier step could not be removed"
 		return 0
 	fi
-	if ! free=$(cycle_free_kib "${CY_STATE_DIR}"); then
-		root_csb_end failed "the free space in ${CY_STATE_DIR} could not be read"
-		return 0
-	fi
-	if [ "${free}" -lt "${ROOT_CSB_SPACE}" ]; then
-		root_csb_end skipped "only ${free} KiB free in ${CY_STATE_DIR}; the csb builds need ${ROOT_CSB_SPACE} KiB"
-		return 0
-	fi
-
 	if ! root_csb_sync "${branch}"; then
 		root_csb_cancelled "during ${command}" && return 0
 		root_csb_end failed "${ROOT_CSB_FAIL}"
@@ -2854,8 +2864,18 @@ root_step_csb() {
 		root_csb_end nothing "no csb package needs a build"
 		return 0
 	fi
+	# The space is needed only when something is built; the checkout itself
+	# is small.
+	if ! free=$(cycle_free_kib "${CY_STATE_DIR}"); then
+		root_csb_end failed "the free space in ${CY_STATE_DIR} could not be read"
+		return 0
+	fi
+	if [ "${free}" -lt "${ROOT_CSB_SPACE}" ]; then
+		root_csb_end skipped "only ${free} KiB free in ${CY_STATE_DIR}; the csb builds need ${ROOT_CSB_SPACE} KiB"
+		return 0
+	fi
 
-	root_csb_table
+	root_csb_table "${branch}"
 	root_csb_commits
 	if "${CY_PGREP}" -x cinnamon >/dev/null 2>&1 </dev/null 6>&- 7>&- 8>&- 9>&-; then
 		ROOT_CSB_DESKTOP=1
@@ -2867,6 +2887,10 @@ root_step_csb() {
 	0) ;;
 	2)
 		root_csb_end skipped "no terminal is attached to the run; ${ROOT_CSB_CONSOLE}" "" graphical
+		return 0
+		;;
+	3)
+		root_csb_end skipped "the terminals attached to the run could not be listed (tmux exited with code ${ROOT_CSB_TMUX_CODE}); see ${RUN_DIR}/csb-tmux.log; ${ROOT_CSB_CONSOLE}" "" graphical
 		return 0
 		;;
 	*)

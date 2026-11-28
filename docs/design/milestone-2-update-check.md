@@ -152,11 +152,11 @@ slack-update watch
 Any argument is a usage error (exit 64). The command refuses to run as root
 (exit 2).
 
-- It takes `watch.lock` in the state directory with `flock -w 1030`. The
+- It takes `watch.lock` in the state directory with `flock -w 1030` (1160 since Milestone 8). The
   `watch` of a session that has just ended keeps the lock until its next wake
   finds the bus gone, or until its check ends, so a quick new login waits up
   to one wake plus one check for it. When another `watch` of the same user
-  still holds the lock after 1030 seconds, it prints a note and exits 0: being
+  still holds the lock after 1030 seconds (1160 since Milestone 8), it prints a note and exits 0: being
   started twice is not an error.
 - It needs the session bus. When the bus does not answer at start, it exits 2
   and says why. `check` and `status` work without a session.
@@ -326,7 +326,7 @@ users do not need them.
 | `SLACK_UPDATE_SLEEP` | the wait of `watch` | `sleep` |
 | `SLACK_UPDATE_LOCK_DIR` | the slackpkg lock directory | `/var/lock` |
 | `SLACK_UPDATE_TIMEOUT` | the slackpkg time limit, in seconds | `120` |
-| `SLACK_UPDATE_WATCH_LOCK_WAIT` | the wait of `watch` for `watch.lock`, in seconds | `1030` |
+| `SLACK_UPDATE_WATCH_LOCK_WAIT` | the wait of `watch` for `watch.lock`, in seconds | `1030` (1160 since Milestone 8) |
 
 ## Tests
 

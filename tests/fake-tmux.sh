@@ -8,7 +8,8 @@
 # command of several words runs directly. has-session exits with the number
 # in the file FAKE_TMUX_HAS_SESSION, or 1 when there is no such file.
 # list-clients prints FAKE_TMUX_CLIENTS (one client tty per line; nothing when
-# it is empty or unset) and exits with FAKE_TMUX_CLIENTS_STATUS (default 0).
+# it is empty or unset), FAKE_TMUX_CLIENTS_ERR on standard error (when set)
+# and exits with FAKE_TMUX_CLIENTS_STATUS (default 0).
 # Any other command (attach) only logs.
 #
 # Copyright (C) 2026 promano7
@@ -64,6 +65,7 @@ has-session)
 	;;
 list-clients)
 	[ -z "${FAKE_TMUX_CLIENTS:-}" ] || printf '%s\n' "${FAKE_TMUX_CLIENTS}"
+	[ -z "${FAKE_TMUX_CLIENTS_ERR:-}" ] || printf '%s\n' "${FAKE_TMUX_CLIENTS_ERR}" >&2
 	exit "${FAKE_TMUX_CLIENTS_STATUS:-0}"
 	;;
 esac
