@@ -552,8 +552,8 @@ root_kernel_restart_needed() {
 readonly ROOT_WARN_CODES="release-changed space-warn blacklist-gap reboot-pending run-interrupted checkgpg-off"
 
 # The steps of a run, in order; the SBo upgrade comes after the kernel check,
-# and the Flatpak system update is the last.
-readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel sbo flatpak-system"
+# then the Flatpak system update, and the csb rebuild is the last.
+readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel sbo flatpak-system csb"
 
 # The state of the run. RUN_STOP is failed or cancelled once a step stopped
 # the slackpkg steps, at RUN_STOP_STEP for RUN_STOP_REASON. RUN_RESULT and
@@ -564,6 +564,13 @@ declare -A RUN_RESULT=() RUN_REASON=()
 declare -a RUN_WARNINGS=()
 RUN_NO_CLEAN=0
 RUN_ACCEPTED=" "
+# From the front end: RUN_GRAPHICAL is 1 for a run started from a graphical
+# session, RUN_TMUX_SOCKET the socket of the tmux server the run lives in and
+# RUN_CSB_BROKEN the _csb packages the breakage check found broken before the
+# run.
+RUN_GRAPHICAL=0
+RUN_TMUX_SOCKET=""
+declare -a RUN_CSB_BROKEN=()
 RUN_SIGNAL=0
 RUN_STOP=""
 RUN_STOP_STEP=""
@@ -590,16 +597,57 @@ declare -a ROOT_SBO_UPDATES=()
 declare -A ROOT_SBO_RES=() ROOT_SBO_REASON=() ROOT_SBO_LOG=() ROOT_SBO_CAUSE=()
 ROOT_SBO_ARCH=""
 ROOT_SBO_COUNTS=""
+# 1 once the step csb has printed its heading (root_csb_end). The build set of
+# the step (root_csb_set): the names to build in BUILD_ORDER order, with why
+# (update, broken or new), the installed VERSION-BUILD (empty for a new name)
+# and the csb VERSION-BUILD; and the lines for the packages not built.
+# ROOT_CSB_DESKTOP is 1 when a cinnamon process ran at the question.
+ROOT_CSB_BEGAN=0
+ROOT_CSB_DESKTOP=0
+ROOT_CSB_FAIL=""
+ROOT_CSB_HEAD=""
+declare -a ROOT_CSB_SET=() ROOT_CSB_NOTES=()
+declare -A ROOT_CSB_WHY=() ROOT_CSB_OLD=() ROOT_CSB_NEW=()
 
-# root_run_args ARGS... - read the options of run: --no-clean-system and
-# --accepted=CODE[,CODE...], each CODE a warning of the pre-flight. Return 1
-# with a message for anything else.
+# root_run_args ARGS... - read the options of run: --no-clean-system,
+# --accepted=CODE[,CODE...], each CODE a warning of the pre-flight,
+# --graphical, --tmux-socket=PATH (an absolute path without a newline) and
+# --csb-broken=NAME[,NAME...] (each NAME of letters, digits and . _ + -).
+# Return 1 with a message for anything else.
 root_run_args() {
-	local arg code
-	local -a codes=()
+	local arg code value name re_name='^[A-Za-z0-9._+-]+$'
+	local -a codes=() names=()
 	for arg in "$@"; do
 		case "${arg}" in
 		--no-clean-system) RUN_NO_CLEAN=1 ;;
+		--graphical) RUN_GRAPHICAL=1 ;;
+		--tmux-socket=*)
+			value=${arg#--tmux-socket=}
+			case "${value}" in
+			*$'\n'* | [!/]* | "")
+				printf 'slack-update: %s: the tmux socket must be an absolute path without a newline\n' "${PROGRAM_NAME}" >&2
+				return 1
+				;;
+			esac
+			RUN_TMUX_SOCKET=${value}
+			;;
+		--csb-broken=*)
+			value=${arg#--csb-broken=}
+			names=()
+			# A newline would end the read below: refuse it first.
+			case "${value}" in
+			*$'\n'*) names=("${value}") ;;
+			*) IFS=, read -r -a names <<<"${value}" ;;
+			esac
+			for name in "${names[@]}"; do
+				[ -n "${name}" ] || continue
+				if [[ ! ${name} =~ ${re_name} ]]; then
+					printf 'slack-update: %s: %s is not a package name\n' "${PROGRAM_NAME}" "${name}" >&2
+					return 1
+				fi
+				RUN_CSB_BROKEN+=("${name}")
+			done
+			;;
 		--accepted=*)
 			IFS=, read -r -a codes <<<"${arg#--accepted=}"
 			for code in "${codes[@]}"; do
@@ -2102,6 +2150,405 @@ root_step_flatpak_system() {
 		root_flatpak_journal root_flatpak_end
 }
 
+# --- the csb step ---
+
+# The csb repository of cycle_config, which a separate root never uses; the
+# free space the step needs in CY_STATE_DIR, in KiB; and the end of the line
+# of a step skipped for a run that is not on a text console only.
+readonly ROOT_CSB_REAL_URL=https://github.com/CinnamonSlackBuilds/csb
+readonly ROOT_CSB_SPACE=4194304
+readonly ROOT_CSB_CONSOLE="csb packages are built only from a text console: run slack-update upgrade from a text console"
+
+# root_csb_absent - succeed, printing why, when the run has no csb to
+# rebuild: a separate root with the real csb repository, or no installed
+# _csb package. Then the step prints nothing and the summary has no row for
+# it, so that such a run looks as before.
+root_csb_absent() {
+	if [ -n "${CY_ROOT}" ] && [ "${CY_CSB_URL}" = "${ROOT_CSB_REAL_URL}" ]; then
+		printf 'a separate root never uses the real csb repository\n'
+	elif [ -z "$(csb_installed)" ]; then
+		printf 'no _csb package is installed\n'
+	else
+		return 1
+	fi
+	return 0
+}
+
+# root_csb_end RESULT REASON [COUNTS [SKIP]] - record the result of the step
+# csb in RUN_RESULT and run-state, with csb_counts set to COUNTS and csb_skip
+# to SKIP (graphical or config; both empty by default), and print it, except
+# a skip before the heading of the step (ROOT_CSB_BEGAN 0). Once the skip
+# conditions are passed (iso set) it writes the journal line, which uses the
+# variables iso, start, command, code and changed of root_step_csb. As for
+# the step sbo, a failed, incomplete or cancelled step adds a warning and
+# does not stop the run.
+root_csb_end() {
+	RUN_RESULT[csb]=$1
+	RUN_REASON[csb]=$2
+	if [ "${ROOT_CSB_BEGAN}" -eq 1 ] || [ "$1" != skipped ]; then
+		printf 'csb: %s (%s)\n' "$1" "$2"
+	fi
+	if [ -n "${iso:-}" ]; then
+		root_journal "${iso}" csb "${command}" "${code}" "${start}" "$1" "${changed}"
+	fi
+	case "$1" in
+	failed) RUN_WARNINGS+=("the csb step failed: $2") ;;
+	incomplete) RUN_WARNINGS+=("the csb step was incomplete: $2") ;;
+	cancelled) RUN_WARNINGS+=("the csb step was cancelled") ;;
+	esac
+	cycle_state_write "result_csb=$1" "reason_csb=$2" "csb_counts=${3:-}" "csb_skip=${4:-}" || true
+}
+
+# root_csb_cancelled WHERE - when a signal came, end the step csb as
+# cancelled, which is a warning, and succeed.
+root_csb_cancelled() {
+	root_signal_seen || return 1
+	root_csb_end cancelled "stopped by a signal $1"
+	return 0
+}
+
+# root_csb_clients_ok - succeed when every client of the tmux server at
+# RUN_TMUX_SOCKET is on a virtual console (/dev/ttyN). Fail when there is no
+# socket, when tmux fails, or when a client is on anything else: a
+# pseudo-terminal may be a terminal of the desktop or an ssh login, which
+# cannot be told apart. No client at all fails too.
+root_csb_clients_ok() {
+	local out line re='^/dev/tty[0-9]+$'
+	[ -n "${RUN_TMUX_SOCKET}" ] || return 1
+	out=$("${CY_TMUX}" -S "${RUN_TMUX_SOCKET}" list-clients -F '#{client_tty}' \
+		2>/dev/null </dev/null 6>&- 7>&- 8>&- 9>&-) || return 1
+	while IFS= read -r line; do
+		[[ ${line} =~ ${re} ]] || return 1
+	done <<<"${out}"
+	return 0
+}
+
+# root_csb_git LOG WORD... - run git with the words through root_script, with
+# a clean locale and root's home. Sets SP_EXIT.
+root_csb_git() {
+	local log=$1
+	shift
+	root_script "${log}" LC_ALL=C "HOME=${CY_ROOT}/root" GIT_TERMINAL_PROMPT=0 git "$@"
+}
+
+# root_csb_sync BRANCH - bring root's checkout CY_CSB_DIR to BRANCH at
+# CY_CSB_URL: clone it when it is missing or is no git checkout with a head;
+# else fetch the branch, reset the work tree to it and remove every file git
+# does not track, so that nothing an earlier build left remains. Then the
+# head must be CB_HEAD, the remote head read before. Sets command and code of
+# root_step_csb, and ROOT_CSB_HEAD. Return 1 with the reason in ROOT_CSB_FAIL
+# (empty after a signal).
+root_csb_sync() {
+	local branch=$1 dir=${CY_CSB_DIR} ref=refs/remotes/origin/$1 head step
+	ROOT_CSB_FAIL=""
+	ROOT_CSB_HEAD=""
+	if [ -e "${dir}" ] || [ -L "${dir}" ]; then
+		if [ ! -d "${dir}" ] || ! cycle_root_owned_ok "${dir}"; then
+			printf -v ROOT_CSB_FAIL '%s is not a directory owned by root that only root can write' "${dir}"
+			return 1
+		fi
+		if [ ! -d "${dir}/.git" ] || ! git -C "${dir}" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+			rm -rf -- "${dir}"
+		fi
+	fi
+	if [ ! -e "${dir}" ]; then
+		command="git clone"
+		root_csb_git "${RUN_DIR}/csb-git-clone.log" clone -q --branch "${branch}" "${CY_CSB_URL}" "${dir}"
+		code=${SP_EXIT}
+		! root_signal_seen || return 1
+		if [ "${code}" -ne 0 ]; then
+			printf -v ROOT_CSB_FAIL 'git clone of %s exited with code %s; see %s' "${CY_CSB_URL}" \
+				"${code}" "${RUN_DIR}/csb-git-clone.log"
+			return 1
+		fi
+	else
+		command="git fetch"
+		root_csb_git "${RUN_DIR}/csb-git-fetch.log" -C "${dir}" fetch -q "${CY_CSB_URL}" \
+			"+refs/heads/${branch}:${ref}"
+		code=${SP_EXIT}
+		! root_signal_seen || return 1
+		if [ "${code}" -ne 0 ]; then
+			printf -v ROOT_CSB_FAIL 'git fetch of %s exited with code %s; see %s' "${CY_CSB_URL}" \
+				"${code}" "${RUN_DIR}/csb-git-fetch.log"
+			return 1
+		fi
+		for step in reset clean; do
+			if [ "${step}" = reset ]; then
+				root_csb_git "${RUN_DIR}/csb-git-reset.log" -C "${dir}" reset -q --hard "${ref}"
+			else
+				root_csb_git "${RUN_DIR}/csb-git-clean.log" -C "${dir}" clean -q -dfx
+			fi
+			! root_signal_seen || return 1
+			if [ "${SP_EXIT}" -ne 0 ]; then
+				printf -v ROOT_CSB_FAIL 'git %s in %s exited with code %s; see %s' "${step}" "${dir}" \
+					"${SP_EXIT}" "${RUN_DIR}/csb-git-${step}.log"
+				return 1
+			fi
+		done
+	fi
+	cycle_mode_set 755 "${dir}" || true
+	head=$(git -C "${dir}" rev-parse --verify -q HEAD 2>/dev/null) || head=""
+	if [ "${head}" != "${CB_HEAD}" ]; then
+		printf -v ROOT_CSB_FAIL 'the checkout %s is not at the remote head (%s, remote %s)' "${dir}" \
+			"${head:-no head}" "${CB_HEAD}"
+		return 1
+	fi
+	ROOT_CSB_HEAD=${head}
+	return 0
+}
+
+# root_csb_add NAME WHY OLD NEW - add NAME to the build set.
+root_csb_add() {
+	ROOT_CSB_SET+=("$1")
+	ROOT_CSB_WHY[$1]=$2
+	ROOT_CSB_OLD[$1]=$3
+	ROOT_CSB_NEW[$1]=$4
+}
+
+# root_csb_source_text TAG - print where a package with the tag TAG (empty
+# for none) comes from, in words.
+root_csb_source_text() {
+	case "$1" in
+	"") printf 'installed without a tag\n' ;;
+	_SBo) printf 'installed from SBo (_SBo)\n' ;;
+	*) printf 'installed with the tag %s\n' "$1" ;;
+	esac
+}
+
+# root_csb_set - work out the build set from root's synced checkout: in the
+# order of its BUILD_ORDER, each installed _csb package that csb has newer
+# (update), each one of RUN_CSB_BROKEN that csb has at the same version
+# (broken), and each name that is new in csb (csb_new_names, against the
+# order of the recorded build). Every other name of BUILD_ORDER, every
+# installed _csb package that is not in it and every name of RUN_CSB_BROKEN
+# that is not an installed _csb package gets a line in ROOT_CSB_NOTES. A name
+# of BUILD_ORDER that is not a package name is ignored. Return 1 when the
+# checkout has no BUILD_ORDER.
+root_csb_set() {
+	local repo=${CY_CSB_DIR} order="" installed built built_order="" name version build tag
+	local class new other ignored=0 re_name='^[A-Za-z0-9._+-]+$'
+	local -a notes=() broken_notes=()
+	local -A have=() broken=() fresh=() listed=()
+	ROOT_CSB_SET=() ROOT_CSB_NOTES=() ROOT_CSB_WHY=() ROOT_CSB_OLD=() ROOT_CSB_NEW=()
+	[ -f "${repo}/BUILD_ORDER" ] && [ ! -L "${repo}/BUILD_ORDER" ] || return 1
+	order=$(<"${repo}/BUILD_ORDER") || return 1
+	order=$(csb_order "${order}")
+	installed=$(csb_installed)
+	while IFS=$'\t' read -r name version build; do
+		[ -z "${name}" ] || have[${name}]=${version}-${build}
+	done <<<"${installed}"
+	for name in "${RUN_CSB_BROKEN[@]}"; do
+		if [ -n "${have[${name}]+x}" ]; then
+			broken[${name}]=1
+		else
+			broken_notes+=("${name}: reported broken, but not installed with the tag _csb: not rebuilt")
+		fi
+	done
+	built=$(csb_built_commit)
+	[ -z "${built}" ] || built_order=$(csb_built_order)
+	while IFS= read -r name; do
+		[ -z "${name}" ] || fresh[${name}]=1
+	done < <(csb_new_names "${order}" "${built_order}")
+
+	while IFS= read -r name; do
+		[ -n "${name}" ] || continue
+		if [[ ! ${name} =~ ${re_name} ]]; then
+			ignored=$((ignored + 1))
+			continue
+		fi
+		listed[${name}]=1
+		if [ -n "${have[${name}]+x}" ]; then
+			version=${have[${name}]%-*}
+			build=${have[${name}]##*-}
+			class=$(csb_compare "${version}" "${build}" "$(csb_slackbuild "${repo}" "${name}")")
+			new=$(csb_vb "${repo}" "${name}")
+			case "${class}" in
+			update) root_csb_add "${name}" update "${have[${name}]}" "${new}" ;;
+			current)
+				[ -z "${broken[${name}]+x}" ] || root_csb_add "${name}" broken "${have[${name}]}" "${new}"
+				;;
+			installed-newer)
+				notes+=("${name}: installed newer than csb (${have[${name}]}, csb ${new:-?}), not touched")
+				;;
+			*) notes+=("${name}: its version could not be compared with csb, not touched") ;;
+			esac
+		elif other=$(csb_installed_any "${name}") && [ -n "${other}" ]; then
+			IFS=$'\t' read -r version build tag <<<"${other}"
+			notes+=("${name}: $(root_csb_source_text "${tag}"), not touched")
+		elif [ -n "${fresh[${name}]+x}" ]; then
+			new=$(csb_vb "${repo}" "${name}")
+			if [ -n "${new}" ]; then
+				root_csb_add "${name}" new "" "${new}"
+			else
+				notes+=("${name}: new in csb, but its SlackBuild gives no version, not built")
+			fi
+		else
+			notes+=("${name}: not installed")
+		fi
+	done <<<"${order}"
+	while IFS=$'\t' read -r name version build; do
+		[ -n "${name}" ] && [ -z "${listed[${name}]+x}" ] || continue
+		notes+=("${name}: not in csb")
+	done <<<"${installed}"
+	[ "${ignored}" -eq 0 ] || notes+=("${ignored} name(s) of BUILD_ORDER are not package names and were ignored")
+	ROOT_CSB_NOTES=("${notes[@]}" "${broken_notes[@]}")
+	return 0
+}
+
+# root_csb_table - print the build set: one row per package, in build order,
+# NAME OLD -> NEW WHY, then the lines of the packages not built.
+root_csb_table() {
+	local name note wn=0 wo=1 wv=0 old
+	for name in "${ROOT_CSB_SET[@]}"; do
+		[ "${#name}" -le "${wn}" ] || wn=${#name}
+		old=${ROOT_CSB_OLD[${name}]:--}
+		[ "${#old}" -le "${wo}" ] || wo=${#old}
+		[ "${#ROOT_CSB_NEW[${name}]}" -le "${wv}" ] || wv=${#ROOT_CSB_NEW[${name}]}
+	done
+	printf 'csb packages to build, in this order:\n'
+	for name in "${ROOT_CSB_SET[@]}"; do
+		printf '  %-*s  %-*s -> %-*s  %s\n' "${wn}" "${name}" "${wo}" "${ROOT_CSB_OLD[${name}]:--}" \
+			"${wv}" "${ROOT_CSB_NEW[${name}]}" "${ROOT_CSB_WHY[${name}]}"
+	done
+	if [ "${#ROOT_CSB_NOTES[@]}" -gt 0 ]; then
+		printf 'Not built:\n'
+		for note in "${ROOT_CSB_NOTES[@]}"; do
+			printf '  - %s\n' "${note}"
+		done
+	fi
+}
+
+# root_csb_commits - print the commits of the checkout since the recorded
+# build, when its commit is known, is not the head and is in the checkout.
+# Control characters of the commit subjects are removed: they come from the
+# network and go to root's terminal.
+root_csb_commits() {
+	local built lines
+	built=$(csb_built_commit)
+	[ -n "${built}" ] && [ "${built}" != "${ROOT_CSB_HEAD}" ] || return 0
+	git -C "${CY_CSB_DIR}" cat-file -e "${built}^{commit}" 2>/dev/null || return 0
+	lines=$(LC_ALL=C git -C "${CY_CSB_DIR}" log --oneline --no-color "${built}..${ROOT_CSB_HEAD}" 2>/dev/null |
+		LC_ALL=C tr -d '\000-\010\013-\037\177')
+	[ -n "${lines}" ] || return 0
+	printf 'Changes in csb since the last build:\n'
+	printf '%s\n' "${lines}" | sed 's/^/  /'
+}
+
+# root_step_csb - rebuild the installed csb packages that need it, the last
+# step of the root phase. It is skipped when the run stopped, when the kernel
+# check did not pass, when the user stopped the SBo or Flatpak step, when
+# there is no csb (root_csb_absent) and when the run was started from a
+# graphical session. Else it reads the remote head of the branch of the
+# release, checks the free space, syncs root's checkout, works out the build
+# set, shows it and asks, unless a client of the run's tmux server is not on
+# a text console. Like the steps sbo and flatpak-system, it does not use
+# root_step_begin: a signal just before the step cancels this step only.
+root_step_csb() {
+	local why="" iso="" start command="git ls-remote" code=- changed=0 release branch free rc
+	ROOT_CSB_BEGAN=0
+	ROOT_CSB_DESKTOP=0
+	case "${RUN_RESULT[kernel]:-}" in
+	failed | declined) why="the kernel and bootloader check did not pass" ;;
+	esac
+	case "${RUN_RESULT[sbo]:-}:${RUN_RESULT[flatpak-system]:-}" in
+	cancelled:* | *:cancelled) why="the user asked to stop in an earlier step" ;;
+	esac
+	[ -z "${RUN_STOP}" ] || why="the run stopped at step ${RUN_STOP_STEP}"
+	[ -n "${why}" ] || why=$(root_csb_absent) || why=""
+	if [ -n "${why}" ]; then
+		root_csb_end skipped "${why}"
+		return 0
+	fi
+	if [ "${RUN_GRAPHICAL}" -eq 1 ]; then
+		root_csb_end skipped "the run was started from a graphical session; ${ROOT_CSB_CONSOLE}" "" graphical
+		return 0
+	fi
+	root_now_iso iso
+	start=${SECONDS}
+	root_csb_cancelled "before the step began" && return 0
+	root_state_save csb step=csb || return 0
+	printf '\n==> csb\n'
+	ROOT_CSB_BEGAN=1
+	# The result of each package is written here.
+	if ! { : >"${RUN_DIR}/csb-results" && chmod 0644 -- "${RUN_DIR}/csb-results"; }; then
+		root_csb_end failed "${RUN_DIR}/csb-results could not be written"
+		return 0
+	fi
+
+	release=$(cycle_installed_release)
+	if ! branch=$(csb_branch "${release}"); then
+		root_csb_end skipped "csb has no branch for $(sbo_release_text "${release}")" "" config
+		return 0
+	fi
+	SB_NET=""
+	SB_DEADLINE=$(($(date +%s) + CY_CSB_DEADLINE))
+	SB_ERR_LOG=${RUN_DIR}/csb-check.log
+	rc=0
+	csb_head "${branch}" || rc=$?
+	root_csb_cancelled "while the remote head was read" && return 0
+	case "${rc}" in
+	0) ;;
+	2)
+		root_csb_end skipped "csb has no branch for $(sbo_release_text "${release}")" "" config
+		return 0
+		;;
+	*)
+		root_csb_end failed "the remote head of ${CY_CSB_URL} (branch ${branch}) could not be read (${SB_NET:-failed})"
+		return 0
+		;;
+	esac
+
+	if ! free=$(cycle_free_kib "${CY_STATE_DIR}"); then
+		root_csb_end failed "the free space in ${CY_STATE_DIR} could not be read"
+		return 0
+	fi
+	if [ "${free}" -lt "${ROOT_CSB_SPACE}" ]; then
+		root_csb_end skipped "only ${free} KiB free in ${CY_STATE_DIR}; the csb builds need ${ROOT_CSB_SPACE} KiB"
+		return 0
+	fi
+
+	if ! root_csb_sync "${branch}"; then
+		root_csb_cancelled "during ${command}" && return 0
+		root_csb_end failed "${ROOT_CSB_FAIL}"
+		return 0
+	fi
+	if ! root_csb_set; then
+		root_csb_end failed "the checkout ${CY_CSB_DIR} has no BUILD_ORDER"
+		return 0
+	fi
+	root_csb_cancelled "while the build set was worked out" && return 0
+	if [ "${#ROOT_CSB_SET[@]}" -eq 0 ]; then
+		root_csb_end nothing "no csb package needs a build"
+		return 0
+	fi
+
+	root_csb_table
+	root_csb_commits
+	if "${CY_PGREP}" -x cinnamon >/dev/null 2>&1 </dev/null 6>&- 7>&- 8>&- 9>&-; then
+		ROOT_CSB_DESKTOP=1
+		printf 'A Cinnamon session is running: close the open Cinnamon session first, as the build replaces the files it runs from.\n'
+	fi
+	if ! root_csb_clients_ok; then
+		root_csb_end skipped "a terminal attached to the run is not a text console; ${ROOT_CSB_CONSOLE}" "" graphical
+		return 0
+	fi
+	root_csb_cancelled "before the question" && return 0
+
+	cycle_flush_input
+	rc=0
+	cycle_ask_yes_no "Build and install these packages?" root_signal_seen || rc=$?
+	if [ "${rc}" -eq 2 ] || root_signal_seen; then
+		root_csb_end cancelled "stopped by a signal at the question"
+		return 0
+	fi
+	if [ "${rc}" -ne 0 ]; then
+		root_csb_end declined "declined at the question; the csb updates stay pending"
+		return 0
+	fi
+	# The builds come with the next part of this step.
+	root_csb_end skipped "the csb builds are not part of this version yet"
+}
+
 # root_run_end_state - set END_STATE, END_STEP and END_REASON from the
 # results: a failed step, else a failed kernel check, else a cancelled step,
 # else the warnings, else completed.
@@ -2159,13 +2606,16 @@ root_run_summary() {
 	failed) printf 'The run failed at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
 	cancelled) printf 'The run was cancelled at step %s: %s.\n' "${END_STEP}" "${END_REASON}" ;;
 	esac
-	# Without Flatpak, or without SBo, the summary is the one of a run before
+	# Without Flatpak, SBo or csb, the summary is the one of a run before
 	# that step existed.
 	for step in ${ROOT_STEPS}; do
 		if [ "${step}" = flatpak-system ] && [ "${width}" -eq 13 ]; then
 			continue
 		fi
 		if [ "${step}" = sbo ] && root_sbo_absent >/dev/null; then
+			continue
+		fi
+		if [ "${step}" = csb ] && root_csb_absent >/dev/null; then
 			continue
 		fi
 		if [ -n "${RUN_RESULT[${step}]+x}" ]; then
@@ -2289,7 +2739,8 @@ root_run_finish() {
 	return 2
 }
 
-# root_run [--no-clean-system] [--accepted=CODE,...] - the root phase of
+# root_run [--no-clean-system] [--accepted=CODE,...] [--graphical]
+# [--tmux-socket=PATH] [--csb-broken=NAME,...] - the root phase of
 # the upgrade: the run lock, the pre-flight and its questions, then the
 # steps, the kernel check and the end of the run. Exit codes: 0 completed,
 # 1 completed with warnings, 2 failed or cancelled, 3 refused, 64 usage.
@@ -2319,6 +2770,7 @@ root_run() {
 		root_step_kernel
 		root_step_sbo
 		root_step_flatpak_system
+		root_step_csb
 	fi
 	root_run_finish
 }

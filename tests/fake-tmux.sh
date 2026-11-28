@@ -6,8 +6,10 @@
 # runs its command in the foreground, with stdin and stdout passed through:
 # a command given as one word runs with bash, as tmux runs it with a shell; a
 # command of several words runs directly. has-session exits with the number
-# in the file FAKE_TMUX_HAS_SESSION, or 1 when there is no such file. Any
-# other command (attach) only logs.
+# in the file FAKE_TMUX_HAS_SESSION, or 1 when there is no such file.
+# list-clients prints FAKE_TMUX_CLIENTS (one client tty per line; nothing when
+# it is empty or unset) and exits with FAKE_TMUX_CLIENTS_STATUS (default 0).
+# Any other command (attach) only logs.
 #
 # Copyright (C) 2026 promano7
 #
@@ -57,6 +59,10 @@ new-session)
 	;;
 has-session)
 	exit "$(cat "${FAKE_TMUX_HAS_SESSION:-/nonexistent}" 2>/dev/null || echo 1)"
+	;;
+list-clients)
+	[ -z "${FAKE_TMUX_CLIENTS:-}" ] || printf '%s\n' "${FAKE_TMUX_CLIENTS}"
+	exit "${FAKE_TMUX_CLIENTS_STATUS:-0}"
 	;;
 esac
 exit 0

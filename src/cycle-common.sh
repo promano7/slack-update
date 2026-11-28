@@ -58,6 +58,7 @@ cycle_config() {
 	CY_CSB_TIMEOUT=60
 	CY_CSB_DEADLINE=120
 	CY_UPGRADEPKG=/sbin/upgradepkg
+	CY_PGREP=/usr/bin/pgrep
 	CY_LOCK_DIR=/var/lock
 	if [ -n "${CYCLE_ROOT_PHASE+x}" ]; then
 		CY_ROOT_PHASE=${CYCLE_ROOT_PHASE}
@@ -82,6 +83,7 @@ cycle_config() {
 		CY_CSB_TIMEOUT=${SLACK_UPDATE_CSB_TIMEOUT:-${CY_CSB_TIMEOUT}}
 		CY_CSB_DEADLINE=${SLACK_UPDATE_CSB_DEADLINE:-${CY_CSB_DEADLINE}}
 		CY_UPGRADEPKG=${SLACK_UPDATE_UPGRADEPKG:-${CY_UPGRADEPKG}}
+		CY_PGREP=${SLACK_UPDATE_PGREP:-${CY_PGREP}}
 		CY_LOCK_DIR=${SLACK_UPDATE_LOCK_DIR:-${CY_LOCK_DIR}}
 		if [ -n "${CY_ROOT_PHASE+x}" ]; then
 			CY_ROOT_PHASE=${SLACK_UPDATE_ROOT_PHASE:-${CY_ROOT_PHASE}}
@@ -114,7 +116,7 @@ cycle_print_config() {
 	local name
 	for name in CY_TEST CY_ROOT CY_SLACKPKG CY_SU CY_SUDO CY_TMUX CY_UPDATE_GRUB \
 		CY_DF CY_UNAME CY_SCRIPT CY_FLOCK CY_FLATPAK CY_SBOPKG CY_LOCK_DIR CY_ETC \
-		CY_SBO_ETC CY_PKG_DB CY_CSB_URL CY_UPGRADEPKG CY_CSB_DIR CY_CSB_WORK \
+		CY_SBO_ETC CY_PKG_DB CY_CSB_URL CY_UPGRADEPKG CY_PGREP CY_CSB_DIR CY_CSB_WORK \
 		CY_CSB_BUILT CY_STOCK_LIST CY_REMOVED_DB \
 		CY_SLACKPKG_LIB CY_STATE_DIR CY_LOG_DIR CY_BOOT CY_MODULES \
 		CY_FUNCTIONS_D; do
@@ -462,13 +464,16 @@ cycle_lock_take() {
 
 # Keys of run-state, in the order they are written. The names of the steps
 # in result_STEP and reason_STEP are update, install_new, upgrade_all,
-# clean_system, kernel, sbo and flatpak_system. sbo_counts is
+# clean_system, kernel, sbo, flatpak_system and csb. sbo_counts is
 # DONE,FAILED,SOURCE_MISSING,SKIPPED, the number of SBo packages of each
 # result. sbo_skip says why the step sbo was skipped after its heading:
 # config (the configuration of sbopkg does not fit) or blocked (every update
-# is blocked); it is empty in every other case. blacklist_lost is the number
-# of blacklist lines lost during the run; the lines are in the file
-# blacklist-lost of the run directory.
+# is blocked); it is empty in every other case. csb_counts is "DONE FAILED
+# SKIPPED", the number of csb packages of each result. csb_skip is graphical
+# when the step csb was skipped because the run is not on a text console
+# only, config when csb has no branch for the release, else empty.
+# blacklist_lost is the number of blacklist lines lost during the run; the
+# lines are in the file blacklist-lost of the run directory.
 # upgrade_pending is 1 from the moment a run brings new ChangeLog entries
 # until a run has finished upgrade-all: slackpkg check-updates cannot tell,
 # because update has already brought the local ChangeLog up to date. Each key
@@ -477,9 +482,9 @@ CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
 reason_clean_system result_kernel reason_kernel result_sbo reason_sbo
-sbo_counts sbo_skip result_flatpak_system reason_flatpak_system
-restart_needed dotnew blacklist_lost upgrade_pending modules_kernels
-modules_packages"
+sbo_counts sbo_skip result_flatpak_system reason_flatpak_system result_csb
+reason_csb csb_counts csb_skip restart_needed dotnew blacklist_lost
+upgrade_pending modules_kernels modules_packages"
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {

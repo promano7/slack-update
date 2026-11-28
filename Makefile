@@ -61,7 +61,7 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	tests/fake-bus.sh tests/fake-notify.sh tests/update-fixture.sh \
 	tests/cycle-fixture.sh tests/sbo-fixture.sh tests/csb-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
 	tests/fake-tmux.sh tests/fake-update-grub.sh tests/fake-df.sh \
-	tests/fake-uname.sh tests/fake-script.sh tests/check-root.sh \
+	tests/fake-uname.sh tests/fake-script.sh tests/fake-upgradepkg.sh tests/check-root.sh \
 	$(wildcard tests/test-*.sh) $(wildcard tests/tray/test-*.sh) \
 	$(wildcard prototype/*.sh)
 
