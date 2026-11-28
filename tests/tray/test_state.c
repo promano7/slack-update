@@ -116,6 +116,21 @@ static void with_sbo(const char *state, const char *reason, const char *failures
 	putstr("status", buf);
 }
 
+/* A status file with the csb keys. */
+static void with_csb(const char *state, const char *reason, const char *failures,
+	const char *since, const char *csb, const char *partial)
+{
+	char buf[1024];
+
+	snprintf(buf, sizeof(buf),
+		"format=1\nstate=%s\nreason=%s\ndetail=\nchecked=1762950002\n"
+		"succeeded=1762950000\nfailures=%s\nfailing_since=%s\nnotified=none\n"
+		"csb=%s\ncsb_packages=0\ncsb_branch=master\ncsb_unsupported=\n"
+		"partial=%s\nslackpkg_updates=0\n",
+		state, reason, failures, since, csb, partial);
+	putstr("status", buf);
+}
+
 static int unknown(const char *text)
 {
 	struct su_status st;
@@ -242,6 +257,18 @@ static void test_status(void)
 	with_sbo("check-failed", "sbo-other", "1", "1762951200", "check-failed",
 		"failed", "", "", "sbo-other");
 	unknown("check-failed with reason=sbo-other is unknown");
+
+	with_csb("check-failed", "csb-failed", "1", "1762951200", "failed", "");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_FAILED &&
+		st.failing_since == 1762951200, "check-failed with csb-failed is valid");
+	with_csb("check-failed", "csb-timeout", "1", "1762951200", "failed", "");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_FAILED &&
+		st.failing_since == 1762951200, "check-failed with csb-timeout is valid");
+	with_csb("updates-available", "", "0", "", "available", "csb-failed");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_AVAILABLE,
+		"updates-available with the csb keys is valid");
+	with_csb("check-failed", "csb-other", "1", "1762951200", "failed", "");
+	unknown("check-failed with reason=csb-other is unknown");
 }
 
 static void test_run(void)

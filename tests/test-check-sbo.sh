@@ -449,6 +449,6 @@ assert_equal "watch, SBo gone at the second check: sbo and sbo_repo" "absent|" \
 	"$(status_get sbo)|$(status_get sbo_repo)"
 
 # The default of the lock wait of watch.
-assert_contains "watch lock wait default" 'SLACK_UPDATE_WATCH_LOCK_WAIT:-1030' "$(cat "${SLACK_UPDATE}")"
+assert_contains "watch lock wait default" 'SLACK_UPDATE_WATCH_LOCK_WAIT:-$((1030 + CY_CSB_DEADLINE + 10))' "$(cat "${SLACK_UPDATE}")"
 
 finish

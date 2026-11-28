@@ -792,16 +792,22 @@ update_status_unknown() {
 	ST_SBO_REPO=""
 	ST_SBO_UNSUPPORTED=""
 	ST_SBO_NOTIFIED=""
+	ST_CSB=absent
+	ST_CSB_PACKAGES=0
+	ST_CSB_BRANCH=""
+	ST_CSB_UNSUPPORTED=""
 }
 
 # update_status_read FILE - read the status file into ST_STATE, ST_REASON,
 # ST_DETAIL, ST_CHECKED, ST_SUCCEEDED, ST_FAILURES, ST_FAILING_SINCE,
 # ST_NOTIFIED, ST_FLATPAK, ST_FLATPAK_REFS, ST_PARTIAL, ST_SLACKPKG_UPDATES,
 # ST_SBO, ST_SBO_PACKAGES, ST_SBO_REPO, ST_SBO_UNSUPPORTED and
-# ST_SBO_NOTIFIED. The four Flatpak keys may be missing (an older file): they
-# then read as absent, 0, empty, and 1 when the state is updates-available,
-# else 0. The five SBo keys may be missing too: they then read as absent, 0,
-# and three empty values. Returns 0 for a valid file. Otherwise the state is
+# ST_SBO_NOTIFIED, ST_CSB, ST_CSB_PACKAGES, ST_CSB_BRANCH and
+# ST_CSB_UNSUPPORTED. The four Flatpak keys may be missing (an older file):
+# they then read as absent, 0, empty, and 1 when the state is
+# updates-available, else 0. The five SBo keys may be missing too: they then
+# read as absent, 0, and three empty values; the four csb keys as absent, 0
+# and two empty values. Returns 0 for a valid file. Otherwise the state is
 # "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for a
 # missing file) and the return value is 1. The file is parsed line by line,
 # never sourced.
@@ -867,7 +873,8 @@ update_status_read() {
 			case "${kv[reason]}" in
 			slackpkg-running | stale-lock | config-outdated | no-mirror | \
 				several-mirrors | mirror-unreachable | timeout | no-slackpkg | \
-				unrecognised | flatpak-failed | flatpak-timeout | sbo-failed | sbo-timeout) ;;
+				unrecognised | flatpak-failed | flatpak-timeout | sbo-failed | sbo-timeout | \
+				csb-failed | csb-timeout) ;;
 			*) damaged=1 ;;
 			esac
 			;;
@@ -892,8 +899,9 @@ update_status_read() {
 		*) damaged=1 ;;
 		esac
 		[[ "${kv[flatpak_refs]:-0}" =~ ${num} ]] || damaged=1
-		# The known partial reasons, Flatpak's before SBo's.
-		local partial='^((flatpak-(failed|timeout))(,(sbo-(failed|timeout)))?|(sbo-(failed|timeout)))?$'
+		# The known partial reasons, Flatpak's before SBo's before csb's.
+		local fp='flatpak-(failed|timeout)' sb='sbo-(failed|timeout)' cb='csb-(failed|timeout)'
+		local partial="^((${fp})(,${sb})?(,${cb})?|(${sb})(,${cb})?|(${cb}))?\$"
 		[[ "${kv[partial]:-}" =~ ${partial} ]] || damaged=1
 		case "${kv[sbo]:-absent}" in
 		absent | unsupported | none | available | failed) ;;
@@ -905,6 +913,13 @@ update_status_read() {
 		# CODE MARKER EPOCH: the marker may hold blanks (size, date and time
 		# of a ChangeLog.txt).
 		[[ "${kv[sbo_notified]:-}" =~ ^(${codes}\ .+\ [0-9]{1,18})?$ ]] || damaged=1
+		case "${kv[csb]:-absent}" in
+		absent | unsupported | none | available | failed) ;;
+		*) damaged=1 ;;
+		esac
+		[[ "${kv[csb_packages]:-0}" =~ ${num} ]] || damaged=1
+		[[ "${kv[csb_branch]:-}" =~ ^(master|[0-9]+\.[0-9]+)?$ ]] || damaged=1
+		[[ "${kv[csb_unsupported]:-}" =~ ^(release-unknown|no-branch)?$ ]] || damaged=1
 		[ "${kv[state]}" != updates-available ] || default_slackpkg=1
 		case "${kv[slackpkg_updates]:-${default_slackpkg}}" in
 		0 | 1) ;;
@@ -935,6 +950,10 @@ update_status_read() {
 	ST_SBO_REPO=${kv[sbo_repo]:-}
 	ST_SBO_UNSUPPORTED=${kv[sbo_unsupported]:-}
 	ST_SBO_NOTIFIED=${kv[sbo_notified]:-}
+	ST_CSB=${kv[csb]:-absent}
+	ST_CSB_PACKAGES=${kv[csb_packages]:-0}
+	ST_CSB_BRANCH=${kv[csb_branch]:-}
+	ST_CSB_UNSUPPORTED=${kv[csb_unsupported]:-}
 	ST_UNKNOWN_WHY=""
 	return 0
 }
@@ -956,6 +975,8 @@ update_reason_text() {
 	flatpak-timeout) printf 'Flatpak did not answer in time\n' ;;
 	sbo-failed) printf 'the SBo query failed\n' ;;
 	sbo-timeout) printf 'SBo did not answer in time\n' ;;
+	csb-failed) printf 'the csb query failed\n' ;;
+	csb-timeout) printf 'csb did not answer in time\n' ;;
 	*) printf '%s\n' "$1" ;;
 	esac
 }
@@ -1061,6 +1082,99 @@ update_sbo_status_lines() {
 	return 0
 }
 
+# update_csb_plural COUNT - print "1 csb update is" or "N csb updates are".
+update_csb_plural() {
+	if [ "$1" -eq 1 ]; then
+		printf '1 csb update is\n'
+	else
+		printf '%s csb updates are\n' "$1"
+	fi
+}
+
+# update_csb_status_lines - print what csb said, as lines of `status`, when
+# the other lines do not already say it. The packages that are installed
+# newer, not in csb, not compared, new in csb, installed from another source
+# and the conflicts come from the cache of the last query; nothing is created.
+update_csb_status_lines() {
+	local reason cache line name rest installed new class word
+	case "${ST_CSB}" in
+	unsupported)
+		case "${ST_CSB_UNSUPPORTED}" in
+		no-branch)
+			printf 'csb: not checked; csb has no branch for %s\n' \
+				"$(sbo_release_text "$(cycle_installed_release)")"
+			;;
+		*) printf 'csb: not checked; the installed Slackware release is not known\n' ;;
+		esac
+		return 0
+		;;
+	failed)
+		case "${ST_REASON}" in
+		csb-*) ;;
+		*)
+			reason=csb-failed
+			case "${ST_PARTIAL}" in
+			*csb-timeout) reason=csb-timeout ;;
+			esac
+			printf 'csb: not counted; %s\n' "$(update_reason_text "${reason}" "")"
+			;;
+		esac
+		return 0
+		;;
+	available | none) ;;
+	*) return 0 ;;
+	esac
+
+	local newer="" missing="" other="" fresh="" foreign="" conflicts=""
+	if [ -n "${ST_CSB_BRANCH}" ] && cache=$(csb_cache_dir "${ST_CSB_BRANCH}") && [ -r "${cache}/result" ]; then
+		# Not `read` with a tab as the separator: it would merge the empty
+		# NEW field of a package that is not in csb.
+		while IFS= read -r line || [ -n "${line}" ]; do
+			name=${line%%$'\t'*}
+			rest=${line#*$'\t'}
+			installed=${rest%%$'\t'*}
+			rest=${rest#*$'\t'}
+			new=${rest%%$'\t'*}
+			class=${rest#*$'\t'}
+			case "${class}" in
+			installed-newer) newer="${newer:+${newer}, }${name}" ;;
+			not-in-csb) missing="${missing:+${missing}, }${name}" ;;
+			not-compared) other="${other:+${other}, }${name}" ;;
+			new) fresh="${fresh:+${fresh}, }${name}" ;;
+			other-source:*)
+				word=${class#other-source:}
+				[ "${word}" != none ] || word="no tag"
+				foreign="${foreign:+${foreign}, }${name} (${word})"
+				;;
+			conflict:stock | conflict:SBo)
+				conflicts+="  Conflict: ${name} ${installed} (_csb) and ${new} (${class#conflict:})"$'\n'
+				;;
+			conflict:*)
+				word=${class#conflict:}
+				[ "${word}" != none ] || word="no tag"
+				conflicts+="  Conflict: ${name} ${installed} (${word}) and ${new} (csb)"$'\n'
+				;;
+			esac
+		done <"${cache}/result" 2>/dev/null
+	fi
+	if [ "${ST_CSB}" = available ]; then
+		if [ "${ST_CSB_PACKAGES}" = 1 ]; then
+			printf 'csb: 1 update pending (%s)\n' "${ST_CSB_BRANCH}"
+		else
+			printf 'csb: %s updates pending (%s)\n' "${ST_CSB_PACKAGES}" "${ST_CSB_BRANCH}"
+		fi
+	elif [ -n "${newer}${missing}${other}${fresh}${foreign}${conflicts}" ]; then
+		printf 'csb: no update pending (%s)\n' "${ST_CSB_BRANCH}"
+	fi
+	[ -z "${newer}" ] || printf '  Installed newer than csb: %s\n' "${newer}"
+	[ -z "${missing}" ] || printf '  Not in csb: %s\n' "${missing}"
+	[ -z "${other}" ] || printf '  Not compared: %s\n' "${other}"
+	[ -z "${fresh}" ] || printf '  New in csb: %s\n' "${fresh}"
+	[ -z "${foreign}" ] || printf '  Installed from another source: %s\n' "${foreign}"
+	[ -z "${conflicts}" ] || printf '%s' "${conflicts}"
+	return 0
+}
+
 # update_date EPOCH - print a time as YYYY-MM-DD HH:MM in local time.
 update_date() {
 	date -d "@$1" '+%Y-%m-%d %H:%M'
@@ -1105,6 +1219,7 @@ status_main() {
 		printf '  There are no new ChangeLog entries since the last `slackpkg update`.\n'
 		printf '  This does not mean that every package is up to date.\n'
 		update_sbo_status_lines
+		update_csb_status_lines
 		update_modules_status_line
 		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
 		exit "${EXIT_CLEAN}"
@@ -1120,6 +1235,7 @@ status_main() {
 		fi
 		update_flatpak_status_line
 		update_sbo_status_lines
+		update_csb_status_lines
 		update_modules_status_line
 		printf 'Last check: %s, succeeded\n' "$(update_date "${ST_CHECKED}")"
 		exit "${EXIT_UPDATES}"
@@ -1130,6 +1246,7 @@ status_main() {
 			"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
 		update_flatpak_status_line
 		update_sbo_status_lines
+		update_csb_status_lines
 		update_modules_status_line
 		printf 'Last check: %s, failed\n' "$(update_date "${ST_CHECKED}")"
 		if [ -n "${ST_FAILING_SINCE}" ]; then
@@ -1164,9 +1281,10 @@ update_config() {
 	UPD_SLEEP=${SLACK_UPDATE_SLEEP:-sleep}
 	UPD_LOCK_DIR=${SLACK_UPDATE_LOCK_DIR:-/var/lock}
 	UPD_TIMEOUT=${SLACK_UPDATE_TIMEOUT:-120}
-	UPD_WATCH_LOCK_WAIT=${SLACK_UPDATE_WATCH_LOCK_WAIT:-1030}
 	# CY_STATE_DIR and CY_FLOCK: where the run lock and run-state are.
 	cycle_config
+	# A wake, a check and the csb query, which has a deadline of its own.
+	UPD_WATCH_LOCK_WAIT=${SLACK_UPDATE_WATCH_LOCK_WAIT:-$((1030 + CY_CSB_DEADLINE + 10))}
 }
 
 # update_now - print the current time in seconds since the epoch.
@@ -1381,16 +1499,56 @@ update_sbo_check() {
 	return 0
 }
 
-# update_pending_text FIRST SBO FLATPAK - print the parts that are due as one
-# sentence: FIRST (a sentence of slackpkg's, or empty), then "N SBo updates
-# are pending" when SBO is not 0 and "N Flatpak updates are pending" when
-# FLATPAK is not 0, as "A, B, and C." or "A, and B."
+# update_csb_check - ask csb (csb_query, after sbo_query) and set CK_CSB
+# (absent, unsupported, none, available or failed), CK_CSB_REASON (empty,
+# csb-failed or csb-timeout), CK_CSB_PACKAGES (the updates and the new names,
+# 0 when the answer failed), CK_CSB_BRANCH (empty for absent, unsupported and
+# a release that has no branch) and CK_CSB_UNSUPPORTED (release-unknown,
+# no-branch or empty).
+update_csb_check() {
+	CK_CSB=absent
+	CK_CSB_REASON=""
+	CK_CSB_PACKAGES=0
+	CK_CSB_BRANCH=""
+	CK_CSB_UNSUPPORTED=""
+	csb_query
+	case "${CB_ANSWER}" in
+	absent) return 0 ;;
+	unsupported)
+		CK_CSB=unsupported
+		CK_CSB_UNSUPPORTED=${CB_UNSUPPORTED}
+		return 0
+		;;
+	none) CK_CSB=none ;;
+	available)
+		CK_CSB=available
+		CK_CSB_PACKAGES=${CB_COUNT}
+		;;
+	timeout)
+		CK_CSB=failed
+		CK_CSB_REASON=csb-timeout
+		;;
+	*)
+		CK_CSB=failed
+		CK_CSB_REASON=csb-failed
+		;;
+	esac
+	CK_CSB_BRANCH=${CB_BRANCH}
+	return 0
+}
+
+# update_pending_text FIRST SBO FLATPAK CSB - print the parts that are due as
+# one sentence: FIRST (a sentence of slackpkg's, or empty), then "N SBo
+# updates are pending" when SBO is not 0, "N Flatpak updates are pending"
+# when FLATPAK is not 0 and "N csb updates are pending" when CSB is not 0, as
+# "A, B, and C." or "A, and B."
 update_pending_text() {
 	local -a parts=()
 	local text i last
 	[ -z "$1" ] || parts+=("$1")
 	[ "$2" -eq 0 ] || parts+=("$(update_sbo_plural "$2") pending.")
 	[ "$3" -eq 0 ] || parts+=("$(update_flatpak_plural "$3") pending.")
+	[ "$4" -eq 0 ] || parts+=("$(update_csb_plural "$4") pending.")
 	last=$((${#parts[@]} - 1))
 	text=${parts[0]}
 	for ((i = 1; i <= last; i++)); do
@@ -1401,13 +1559,13 @@ update_pending_text() {
 	printf '%s\n' "${text}"
 }
 
-# update_combine - after update_sbo_check: make one state for the machine out
-# of slackpkg's (CK_STATE, CK_REASON), Flatpak's and SBo's answers. A
+# update_combine - after update_csb_check: make one state for the machine out
+# of slackpkg's (CK_STATE, CK_REASON), Flatpak's, SBo's and csb's answers. A
 # slackpkg failure always wins; any source with updates gives
-# updates-available; otherwise the failure of Flatpak, then of SBo, gives
-# check-failed; an unsupported SBo counts as none. It sets CK_PARTIAL (the
-# failures of Flatpak and SBo that the updates of the state hide, comma
-# separated, or empty) and CK_SLACKPKG_AVAILABLE (1 when slackpkg's side has
+# updates-available; otherwise the failure of Flatpak, then of SBo, then of
+# csb gives check-failed; an unsupported SBo or csb counts as none. It sets
+# CK_PARTIAL (the failures of Flatpak, SBo and csb that the updates of the
+# state hide, comma separated, or empty) and CK_SLACKPKG_AVAILABLE (1 when slackpkg's side has
 # updates).
 update_combine() {
 	local partial=""
@@ -1415,15 +1573,17 @@ update_combine() {
 	CK_SLACKPKG_AVAILABLE=0
 	[ "${CK_FLATPAK}" != failed ] || partial=${CK_FLATPAK_REASON}
 	[ "${CK_SBO}" != failed ] || partial="${partial:+${partial},}${CK_SBO_REASON}"
+	[ "${CK_CSB}" != failed ] || partial="${partial:+${partial},}${CK_CSB_REASON}"
 	case "${CK_STATE}" in
 	updates-available)
 		CK_SLACKPKG_AVAILABLE=1
 		CK_PARTIAL=${partial}
 		;;
 	no-new-updates)
-		if [ "${CK_FLATPAK}" = available ] || [ "${CK_SBO}" = available ]; then
+		if [ "${CK_FLATPAK}" = available ] || [ "${CK_SBO}" = available ] ||
+			[ "${CK_CSB}" = available ]; then
 			CK_STATE=updates-available
-			CK_LINE=$(update_pending_text "" "${CK_SBO_PACKAGES}" "${CK_FLATPAK_REFS}")
+			CK_LINE=$(update_pending_text "" "${CK_SBO_PACKAGES}" "${CK_FLATPAK_REFS}" "${CK_CSB_PACKAGES}")
 			CK_PARTIAL=${partial}
 		elif [ "${CK_FLATPAK}" = failed ]; then
 			CK_STATE=check-failed
@@ -1433,6 +1593,10 @@ update_combine() {
 			CK_STATE=check-failed
 			CK_REASON=${CK_SBO_REASON}
 			CK_LINE="The SBo query did not get an answer."
+		elif [ "${CK_CSB}" = failed ]; then
+			CK_STATE=check-failed
+			CK_REASON=${CK_CSB_REASON}
+			CK_LINE="The csb query did not get an answer."
 		fi
 		;;
 	esac
@@ -1455,6 +1619,10 @@ update_apply() {
 	ST_SBO_PACKAGES=${CK_SBO_PACKAGES}
 	ST_SBO_REPO=${CK_SBO_REPO}
 	ST_SBO_UNSUPPORTED=${CK_SBO_UNSUPPORTED}
+	ST_CSB=${CK_CSB}
+	ST_CSB_PACKAGES=${CK_CSB_PACKAGES}
+	ST_CSB_BRANCH=${CK_CSB_BRANCH}
+	ST_CSB_UNSUPPORTED=${CK_CSB_UNSUPPORTED}
 	if [ "${CK_STATE}" = "check-failed" ]; then
 		ST_FAILURES=$((ST_FAILURES + 1))
 		[ -n "${ST_FAILING_SINCE}" ] || ST_FAILING_SINCE=${now}
@@ -1479,7 +1647,7 @@ update_notify_rule() {
 	case "${ST_STATE}" in
 	updates-available)
 		if [ "${ST_NOTIFIED}" != updates-available ]; then
-			local names="" first="" sbo_n=0 flatpak_n=0
+			local names="" first="" sbo_n=0 flatpak_n=0 csb_n=0 i
 			local -a sources=()
 			if [ "${ST_SLACKPKG_UPDATES}" -eq 1 ]; then
 				sources+=(Slackware)
@@ -1495,13 +1663,20 @@ update_notify_rule() {
 				sources+=(Flatpak)
 				flatpak_n=${ST_FLATPAK_REFS}
 			fi
-			case "${#sources[@]}" in
-			1) names=${sources[0]} ;;
-			2) names="${sources[0]} and ${sources[1]}" ;;
-			*) names="${sources[0]}, ${sources[1]} and ${sources[2]}" ;;
-			esac
+			if [ "${ST_CSB}" = available ]; then
+				sources+=(csb)
+				csb_n=${ST_CSB_PACKAGES}
+			fi
+			names=${sources[0]}
+			for ((i = 1; i < ${#sources[@]}; i++)); do
+				if [ "${i}" -eq $((${#sources[@]} - 1)) ]; then
+					names="${names} and ${sources[i]}"
+				else
+					names="${names}, ${sources[i]}"
+				fi
+			done
 			NOTE_SUMMARY="${names} updates available"
-			NOTE_BODY=$(update_pending_text "${first}" "${sbo_n}" "${flatpak_n}")
+			NOTE_BODY=$(update_pending_text "${first}" "${sbo_n}" "${flatpak_n}" "${csb_n}")
 			ST_NOTIFIED=updates-available
 		fi
 		;;
@@ -1624,13 +1799,14 @@ update_notify_send() {
 # file TMP. Returns 1, with TMP removed, when the write fails.
 update_status_stage() {
 	local tmp=$1 content
-	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\nflatpak=%s\nflatpak_refs=%s\npartial=%s\nslackpkg_updates=%s\nsbo=%s\nsbo_packages=%s\nsbo_repo=%s\nsbo_unsupported=%s\nsbo_notified=%s\n' \
+	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\nflatpak=%s\nflatpak_refs=%s\npartial=%s\nslackpkg_updates=%s\nsbo=%s\nsbo_packages=%s\nsbo_repo=%s\nsbo_unsupported=%s\nsbo_notified=%s\ncsb=%s\ncsb_packages=%s\ncsb_branch=%s\ncsb_unsupported=%s\n' \
 		"${UPDATE_STATUS_FORMAT}" "${ST_STATE}" "${ST_REASON}" "${ST_DETAIL}" \
 		"${ST_CHECKED}" "${ST_SUCCEEDED}" "${ST_FAILURES}" \
 		"${ST_FAILING_SINCE}" "${ST_NOTIFIED}" "${ST_FLATPAK}" \
 		"${ST_FLATPAK_REFS}" "${ST_PARTIAL}" "${ST_SLACKPKG_UPDATES}" \
 		"${ST_SBO}" "${ST_SBO_PACKAGES}" "${ST_SBO_REPO}" "${ST_SBO_UNSUPPORTED}" \
-		"${ST_SBO_NOTIFIED}"
+		"${ST_SBO_NOTIFIED}" "${ST_CSB}" "${ST_CSB_PACKAGES}" "${ST_CSB_BRANCH}" \
+		"${ST_CSB_UNSUPPORTED}"
 	if ! { printf '%s' "${content}" >"${tmp}"; } 2>/dev/null; then
 		rm -f "${tmp}"
 		return 1
@@ -1917,11 +2093,12 @@ update_check_once() {
 	update_status_read "${dir}/status" || true
 	update_classify
 	update_pending_apply
-	# Flatpak and SBo do not need the run lock: a run can start while they
+	# Flatpak, SBo and csb do not need the run lock: a run can start while they
 	# answer.
 	exec 6>&-
 	update_flatpak_check
 	update_sbo_check
+	update_csb_check
 	update_combine
 	now=$(update_now)
 	update_apply "${now}"
