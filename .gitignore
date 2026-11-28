@@ -7,3 +7,7 @@
 /intermediate_zoom_out_report.md
 /implementation_readiness_report.md
 /consolidated_review_report.md
+
+# Local worktrees and scratch files of the coding assistant.
+/.claude/
+/.superpowers/
