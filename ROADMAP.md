@@ -45,8 +45,11 @@ SBo kernel-module packages after a restart. The one-line command form
 `sbopkg -i "A B"` was kept after `sbopkg -i` was measured with two packages
 (facts 155 and 156), `sudo make check-root` passed (fact 157), and in the exit
 run the command that `broken` printed repaired a broken `_SBo` package (fact
-158). Milestone 8 is not started;
-a few measurements for it were made early and are already ticked.
+158). Milestone 8 (csb) has started: D24 was settled on 2026-11-28 (design in
+`docs/design/milestone-8-csb.md`, plan in
+`docs/superpowers/plans/2026-11-28-csb.md`). csb `master` already has newer
+Cinnamon packages than the installed ones, which can serve as the upstream
+update of its exit criteria.
 
 ## How to read this file
 
@@ -558,7 +561,7 @@ kernel-module package is installed on the test machine (fact 154).
 Goal: tell the user when csb has newer packages or when installed csb packages
 are broken, and rebuild Cinnamon on request.
 
-- [ ] Settle D24
+- [x] Settle D24 (2026-11-28, design in `docs/design/milestone-8-csb.md`)
 - [ ] Keep a root-owned checkout of the csb repository in a fixed location, and
       record the commit that was last built
 - [ ] Detect upstream changes by comparing package versions and build numbers,
@@ -623,7 +626,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D24 | M8 | csb checkout location, branch rule, baseline on first run, whole-set or single-package rebuild |
 
 ## Decision log
 
@@ -684,3 +686,4 @@ settled decision moves to the decision log.
 | 2026-11-24 | D22: the run syncs with `sbopkg -r` as root, after the kernel check and before `flatpak-system`, then shows every package it will build and asks once. The tool orders the packages itself from `REQUIRES` and runs `sbopkg -B -e stop -d` then `-i` once per package, with an empty queue directory and with the terminal, so sbopkg's own questions are seen. The `_SBo` packages an upgraded package needs are rebuilt with it and missing ones are installed; a dependency from any other source, csb among them, is never touched and is named in the question and the summary; sqg is not used. A failed build skips only the packages that need it. Details in `docs/design/milestone-6-sbo.md`. |
 | 2026-11-27 | D23: SBo upgrades come first, then the breakage check, then the rebuild advice, the order the run already has; broken packages are not added to the build set of `sbo`. `broken` adds, for the broken `_SBo` packages, one `sbopkg -i` command in dependency order, read from sbopkg's local copy of the repository, and says why a package gets none (older in the repository, not in it, blacklisted, kernel modules with a restart pending); `--tsv` and the exit codes do not change. The run's summary shows the same advice for the new findings. After a run that leaves a restart pending, `run-state` records the `_SBo` kernel-module packages; the summary gives their command for after the restart, and once the new kernel runs `watch` sends one notification per kernel and `status` names them until they are rebuilt. No new kind of finding (D5). Details in `docs/design/milestone-7-rebuild-advice.md`. |
 | 2026-11-27 | D23, the command form: the advice keeps one quoted `sbopkg -i "A B"` for several packages, not one line per package. Measured (facts 155 and 156): the packages are built in the order given, the queue question is asked only for a name with a queue file (as separate commands would), the question to proceed is asked once, and a failed build stops on sbopkg's own question to continue, abort or retry, with a warning about dependencies. The advice adds no line about a failed build. |
+| 2026-11-28 | D24: csb packages are rebuilt one at a time, in the order of `BUILD_ORDER`: the installed `_csb` packages that csb changed, the `_csb` packages the breakage check found broken before the run, and the names csb added since the last build; a name installed from another source is never built and is named. The tool runs each SlackBuild itself, not `build-cinnamon.sh`, and stops at the first failure. The rebuild is the last step of `slack-update upgrade`, after `flatpak-system`; it is skipped when the run was started from a graphical session or when a terminal that is not a text console is attached at its question. The checkout is a root-owned git clone in `/var/lib/slack-update/csb`, built in `/var/lib/slack-update/csb-work/`; the branch is `master` on -current and the release's branch on a stable release, and csb is not supported when that branch does not exist. No baseline is needed: each installed package is compared with its SlackBuild. Details in `docs/design/milestone-8-csb.md`. |
