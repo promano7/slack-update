@@ -176,6 +176,7 @@ missing: run sbopkg -r as root" (the builder's wording).
 | in the repository, older version or build | no | "the repository has V-B, older than the installed V-B: a rebuild would downgrade it" |
 | in the repository, version or build not recognised (`not-compared`) | no | "the version in the repository is not recognised" |
 | not in the repository | no | "not in the repository NAME BRANCH" |
+| not found, and a directory of the copy that may hold it cannot be read | no | "cannot read the repository" *(fix of 2026-11-28)* |
 | in `/etc/sbopkg/blacklist` | no | "blacklisted in /etc/sbopkg/blacklist" |
 | has files under `lib/modules/` and a restart is pending (`cycle_reboot_pending` succeeds, or the summary of a run with `restart_needed=1`) | no | "has kernel modules and a restart is pending: rebuild it after the restart" |
 | its SlackBuild's `KERNEL` default is not `$(uname -r)` in one of the spellings of the table above, for a package with files under `lib/modules/` | yes | "its SlackBuild does not build the kernel module by default: see its README" |
@@ -251,8 +252,11 @@ result or exit code.
 At the end of the root phase, after `sbo`, the phase writes two new
 `run-state` keys:
 
-- `modules_kernels`: the installed kernel versions (`CY_KERNEL_KNOWN`) other
-  than the running one, space-separated;
+- `modules_kernels`: the installed kernel versions (`CY_KERNEL_KNOWN`) newer
+  than the running one, or, when none is newer, those other than it,
+  space-separated. *(fix of 2026-11-28, from the final review: with every other
+  kernel, a package that only lacked modules for an older kernel kept as a
+  fallback was listed)*
 - `modules_packages`: the installed `_SBo` packages, not in
   `/etc/sbopkg/blacklist` (as `sbo_installed` leaves them out), with files
   under `lib/modules/` that have no files under `lib/modules/K/` for at least
@@ -305,7 +309,7 @@ summary such as "SBo kernel modules to rebuild" and a body that names `R`, the
 packages and the command. The command and the packages without one (with
 their reason) come from the case table of the advice, without the row for a
 pending restart, which no longer applies. When it cannot be sent, it is tried again at the
-next wake. The record of the last `R` notified is kept in the user's state
+next wake; `watch` warns once for each kernel and reason *(fix of 2026-11-28)*. The record of the last `R` notified is kept in the user's state
 directory: a key of `status` or a file of its own, the builder's choice, as
 long as a `check` and a `watch` running at once never lose each other's
 writes. A machine where the rule never applies writes nothing new.

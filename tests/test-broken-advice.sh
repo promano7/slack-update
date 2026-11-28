@@ -220,6 +220,22 @@ rm -rf "${copy}"
 run_broken
 assert_equal "no sbopkg: same as without a copy" "${without}" "${OUT}"
 
+# Several findings in one package: it is named once.
+setup
+fixture_package foo-1.0-x86_64-1_SBo usr/bin/foo usr/bin/foo2
+fixture_elf usr/bin/foo
+fixture_elf usr/bin/foo2
+fixture_ldd usr/bin/foo $'\tlibbar.so.3 => not found\n\tlibbaz.so.1 => not found'
+fixture_ldd usr/bin/foo2 $'\tlibbar.so.3 => not found'
+committed
+run_broken
+assert_equal "several findings: exit 1" 1 "${STATUS}"
+assert_equal "several findings: the lines of the findings" 3 \
+	"$(printf '%s\n' "${OUT}" | grep -c ': not found$')"
+assert_contains "several findings: one package" "1 broken third-party package" "${OUT}"
+assert_equal "several findings: the command names it once" "  sbopkg -i foo" \
+	"$(printf '%s\n' "${OUT}" | grep 'sbopkg -i')"
+
 # An unsupported repository.
 setup
 build_foo

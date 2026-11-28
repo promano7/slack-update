@@ -1029,27 +1029,34 @@ builds them.
 **SBo kernel modules after a restart.** A package such as `virtualbox-kernel`
 is built for the running kernel, so a run that leaves a restart pending does
 not build it (see "SlackBuilds.org"). At the end of such a run the root phase
-records the installed `_SBo` packages that have kernel modules but none for the
-running kernel, and the summary lists them under the restart line, "After the
-restart, rebuild these SBo kernel-module packages for the new kernel", with the
-command and the notes and reasons of the advice above; "Next" gets an item for
-it. The record covers every such package, whether or not it has an update. It
-needs sbopkg. Packages in `/etc/sbopkg/blacklist` are left out. After the
-restart the record is carried while the running kernel is one of its kernels,
-and it keeps the packages that still have no module for it.
+records the installed `_SBo` packages that have kernel modules but none for at
+least one of the new kernels (the installed kernels that are newer than the
+running one, so that an older kernel kept as a fallback does not count; when
+none is newer, the other ones), and the summary lists them under the restart
+line, "After the restart, rebuild these SBo kernel-module packages for the new
+kernel", with the command and the notes and reasons of the advice above; "Next"
+gets an item for it. The record covers every such package, whether or not it
+has an update. It needs sbopkg. Packages in `/etc/sbopkg/blacklist` are left
+out. After the restart the record is carried while the running kernel is one of
+its kernels, and it keeps the packages that still have no module for it. The
+summary of a run made then lists those under "These SBo kernel-module packages
+have no module for the running kernel K yet; rebuild them, as root:", with the
+same command, notes and reasons. Both headers stay when no package has a
+command.
 
 Once the new kernel runs, `slack-update watch` (on each wake, not only when a
 check is due) or `check` sends one notification for that kernel, "SBo kernel
 modules to rebuild", with the packages and the command. It is never sent while
 a run is in progress, and not again for the same kernel; when it cannot be
-sent, the next wake tries again. `slack-update status` prints one more line
-with the packages that have a command, and a line for each note, until they are
-rebuilt for the running kernel. Packages that cannot be rebuilt with a command
-(not in the repository, older there) are named in the notification only.
-A package leaves the record when it is rebuilt for the running kernel, no
-longer installed with the tag `_SBo`, or no longer has kernel modules. Only the
-root phase of a run writes the record, so a kernel changed outside a run, with
-slackpkg by hand for example, is not covered.
+sent, the next wake tries again, and `watch` writes the warning once for each
+kernel and reason. `slack-update status` prints one more line with the packages
+that have a command, and a line for each note, until they are rebuilt for the
+running kernel. Packages that cannot be rebuilt with a command (not in the
+repository, older there) are named in the notification only. A package leaves
+the record when it is rebuilt for the running kernel, no longer installed with
+the tag `_SBo`, or no longer has kernel modules. Only the root phase of a run
+writes the record, so a kernel changed outside a run, with slackpkg by hand for
+example, is not covered.
 
 ### Files
 
@@ -1095,7 +1102,7 @@ other keys appear when they have a value:
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
 | `upgrade_pending` | 1 from the moment a run brings new ChangeLog entries until a run ends `upgrade-all` as done or with nothing to do. It is kept from one run to the next. |
-| `modules_kernels`, `modules_packages` | The kernels of the record, and its `_SBo` kernel-module packages, space separated. While a restart is pending the kernels are the installed ones other than the running one and the packages have no module for at least one of them; after the restart the kernels are those recorded before, the running one among them, and the packages have no module for the running one; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
+| `modules_kernels`, `modules_packages` | The kernels of the record, and its `_SBo` kernel-module packages, space separated. While a restart is pending the kernels are the installed ones newer than the running one (the other ones, when none is newer) and the packages have no module for at least one of them; after the restart the kernels are those recorded before, the running one among them, and the packages have no module for the running one; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |
 
 A state `in-progress` while no run holds the lock means that the run stopped at

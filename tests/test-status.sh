@@ -217,6 +217,18 @@ assert_equal "modules: damaged status exits 3" 3 "${STATUS}"
 assert_contains "modules: the line when the status file is damaged" "${MODULES_LINE}" "${OUT}"
 rm -f "${XDG_STATE_HOME}/slack-update/status"
 
+# Without a state directory the line is printed too: the record is root's.
+saved_home=${HOME}
+saved_state=${XDG_STATE_HOME}
+unset HOME
+export XDG_STATE_HOME=relative
+run_update status
+export HOME=${saved_home}
+export XDG_STATE_HOME=${saved_state}
+assert_equal "modules, no state directory: exits 3" 3 "${STATUS}"
+assert_contains "modules, no state directory: the state" "give no state directory" "${OUT}"
+assert_contains "modules, no state directory: the line" "${MODULES_LINE}" "${OUT}"
+
 # A package without a command is not in the line.
 status_seed state=no-new-updates
 sbo_pkg_add baz 2.0 1 _SBo lib/modules/7.3.5/kernel/baz.ko

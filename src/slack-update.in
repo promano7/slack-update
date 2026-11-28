@@ -491,9 +491,9 @@ broken_plural() {
 	fi
 }
 
-# advice_block HEADER RESTART KEEP NAME... - print the rebuild advice for the
-# _SBo packages NAME (see sbo_advice; RESTART is 1 when a restart is pending):
-# the text of sbo_advice_text under HEADER, or, when the local copy of the
+# broken_advice_block HEADER RESTART KEEP NAME... - print the rebuild advice
+# for the _SBo packages NAME (see sbo_advice; RESTART is 1 when a restart is
+# pending): the text of sbo_advice_text under HEADER, or, when the local copy of the
 # repository cannot be used, one line "No rebuild command: REASON". Print
 # nothing when there is neither a command nor a name without one. KEEP is 0
 # for broken, where the findings above give the context: with no command the
@@ -505,8 +505,8 @@ broken_plural() {
 # only reads files, and a failure in it is shown as a reason. The caller runs
 # this in a command substitution and reads the status there, as
 # sbo_advice_source sets the SB_ variables and broken_advice and
-# modules_advice call cycle_config.
-advice_block() {
+# upgrade_modules_advice call cycle_config.
+broken_advice_block() {
 	local header=$1 restart=$2 keep=$3 block
 	shift 3
 	if ! sbo_advice_source; then
@@ -561,7 +561,7 @@ broken_advice() {
 		restart=1
 	fi
 	rc=0
-	block=$(advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" 0 "${names[@]}") || rc=$?
+	block=$(broken_advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" 0 "${names[@]}") || rc=$?
 	[ -n "${block}" ] || return 0
 	printf '%s\n' "${block}"
 	[ "${rc}" -ne 1 ] || return 0
@@ -1222,6 +1222,8 @@ status_main() {
 		update_status_unknown no-file
 		printf 'State: unknown\n'
 		printf '  There is no check result: HOME and XDG_STATE_HOME give no state directory.\n'
+		# The record of the kernel-module packages does not depend on it.
+		update_modules_status_line
 		exit "${EXIT_UNKNOWN}"
 	fi
 
@@ -1993,6 +1995,9 @@ update_user_run_live() {
 	return 0
 }
 
+# The kernel and the reason of the last warning of update_modules_notify.
+UPD_MODULES_WARNED=""
+
 # update_modules_notify DIR - send the notification about the SBo
 # kernel-module packages to rebuild, once for each running kernel. The caller
 # holds the check lock (descriptor 9), so a check and a watch never both send
@@ -2002,7 +2007,8 @@ update_user_run_live() {
 # does not hold the running kernel. The kernel goes to a temporary file before
 # anything is sent: a record that cannot be stored is not notified. A
 # notification that cannot be sent, or whose advice failed, removes the file
-# again, so the next wake tries again.
+# again, so the next wake tries again; a watch warns once for each kernel and
+# reason (UPD_MODULES_WARNED), not on every wake.
 update_modules_notify() {
 	local dir=$1 file=$1/modules-notified last="" err body name list=""
 	update_modules_pending || return 0
@@ -2035,6 +2041,8 @@ update_modules_notify() {
 	if ! err=$("${UPD_NOTIFY}" --app-name=slack-update "SBo kernel modules to rebuild" "${body}" 2>&1 >/dev/null); then
 		rm -f "${tmp}"
 		err=${err//$'\n'/ }
+		[ "${UPD_MODULES_WARNED}" != "${UPD_MODULES_KERNEL}: ${err}" ] || return 0
+		UPD_MODULES_WARNED="${UPD_MODULES_KERNEL}: ${err}"
 		update_warn "cannot send the notification${err:+: ${err}}"
 		return 0
 	fi
@@ -2743,8 +2751,8 @@ upgrade_summary_blacklist() {
 	fi
 }
 
-# modules_advice - print the advice for the SBo kernel-module packages of the
-# record in run-state (RS_MODULES_KERNELS, RS_MODULES_PACKAGES), or nothing:
+# upgrade_modules_advice - print the advice for the SBo kernel-module packages
+# of the record in run-state (RS_MODULES_KERNELS, RS_MODULES_PACKAGES), or nothing:
 # when sbopkg is not there, or the record is empty. While a restart is
 # pending (RS_RESTART_NEEDED is 1, or cycle_reboot_pending succeeds) it is
 # the header "After the restart, rebuild ..." with the command for all the
@@ -2752,14 +2760,14 @@ upgrade_summary_blacklist() {
 # RS_MODULES_KERNELS, the header names it and only the packages that still
 # have no files for it are listed (update_modules_pending, which holds the
 # rule); any other case prints nothing. The advice is computed with RESTART 0, as the command is for after
-# the restart, and as broken_advice computes it (see advice_block); the header
-# always stays, and when the copy of the repository cannot be used it is
+# the restart, and as broken_advice computes it (see broken_advice_block); the
+# header always stays, and when the copy of the repository cannot be used it is
 # followed by the names and one line "No rebuild command: REASON". The status
 # says what was printed: 10 a command under the header for after the restart,
 # 11 a command under the header for the running kernel, else 0. The caller
 # runs this in a command substitution and reads the status there, for
 # cycle_config's sake.
-modules_advice() {
+upgrade_modules_advice() {
 	local header block rc=0 form=10
 	local -a names=()
 	cycle_config
@@ -2774,20 +2782,20 @@ modules_advice() {
 		form=11
 		names=("${UPD_MODULES[@]}")
 	fi
-	block=$(advice_block "${header}" 0 1 "${names[@]}") || rc=$?
+	block=$(broken_advice_block "${header}" 0 1 "${names[@]}") || rc=$?
 	[ -n "${block}" ] || return 0
 	printf '%s\n' "${block}"
 	[ "${rc}" -ne 0 ] || return "${form}"
 	return 0
 }
 
-# upgrade_summary_modules - print the advice of modules_advice for the record
-# of the kernel-module packages, and set UPGRADE_MODULES to restart or after
+# upgrade_summary_modules - print the advice of upgrade_modules_advice for the
+# record of the kernel-module packages, and set UPGRADE_MODULES to restart or after
 # when it holds a command (the form of its header), else to nothing.
 upgrade_summary_modules() {
 	local advice rc=0
 	UPGRADE_MODULES=""
-	advice=$(modules_advice) || rc=$?
+	advice=$(upgrade_modules_advice) || rc=$?
 	[ -n "${advice}" ] || return 0
 	printf '\n%s\n' "${advice}"
 	case "${rc}" in

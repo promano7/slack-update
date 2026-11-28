@@ -3015,22 +3015,27 @@ root_prune() {
 
 # root_modules_record - set RUN_MODULES_KERNELS and RUN_MODULES_PACKAGES, the
 # record of the _SBo kernel-module packages to rebuild after a restart. While
-# a restart is pending: the kernels installed other than the running one, and
-# the module packages without files for at least one of them. Else, when the
+# a restart is pending: the kernels installed that are newer than the running
+# one (the other ones, when none is newer), so that an older kernel kept as a
+# fallback does not count, and the module packages without files for at least
+# one of them. Else, when the
 # running kernel is one of those of the previous record (RS_MODULES_*, read
 # before this run began): those kernels, and the packages of the record still
 # without files for the running kernel. Both are empty when no package is
 # left.
 root_modules_record() {
 	local running kernel name found list=""
-	local -a kernels=() packages=() lacking=()
+	local -a kernels=() newer=() packages=() lacking=()
 	RUN_MODULES_KERNELS=""
 	RUN_MODULES_PACKAGES=""
 	running=$("${CY_UNAME}" -r)
 	if [ "${RUN_RESTART}" -eq 1 ] || cycle_reboot_pending; then
 		while IFS= read -r kernel; do
-			[ -n "${kernel}" ] && [ "${kernel}" != "${running}" ] && kernels+=("${kernel}")
+			[ -n "${kernel}" ] && [ "${kernel}" != "${running}" ] || continue
+			kernels+=("${kernel}")
+			[ "$(sbo_version_cmp "${running}" 1 "${kernel}" 1)" != newer ] || newer+=("${kernel}")
 		done < <(cycle_kernel_versions)
+		[ "${#newer[@]}" -eq 0 ] || kernels=("${newer[@]}")
 		[ "${#kernels[@]}" -gt 0 ] || return 0
 		while IFS= read -r name; do
 			packages+=("${name}")

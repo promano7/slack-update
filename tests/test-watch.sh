@@ -291,6 +291,40 @@ wait "${holder}" 2>/dev/null
 assert_equal "modules, check lock busy: exit 0" 0 "${STATUS}"
 assert_equal "modules, check lock busy: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 
+# A notification that cannot be sent is tried again on each wake, but warned
+# about once; a warning of another kind is written.
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+T0=$(clock_now)
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed checked=$((T0 + 60)) succeeded=$((T0 + 60))
+printf '4\n' >"${FAKE_BUS_ANSWERS}"
+printf '#!/bin/sh\nprintf "x\\n" >>"%s/tries"\nprintf "no daemon\\n" >&2\nexit 1\n' "${FIXTURE}" >"${FIXTURE}/notify"
+chmod +x "${FIXTURE}/notify"
+UPD_MODULES_WARNED="7.3.6: no daemon" SLACK_UPDATE_NOTIFY="${FIXTURE}/notify" run_update watch
+assert_equal "failed send: exit 0" 0 "${STATUS}"
+tries=$(wc -l <"${FIXTURE}/tries")
+if [ "${tries}" -ge 3 ]; then
+	pass "failed send: tried on each wake"
+else
+	fail "failed send: tried on each wake" "got ${tries}"
+fi
+assert_equal "failed send: one warning" 1 \
+	"$(printf '%s\n' "${ERR}" | grep -c 'cannot send the notification: no daemon')"
+
+modules_env_new
+export FAKE_UNAME_R=7.3.6
+T0=$(clock_now)
+run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
+status_seed checked=$((T0 + 60)) succeeded=$((T0 + 60))
+printf '4\n' >"${FAKE_BUS_ANSWERS}"
+printf '#!/bin/sh\nprintf "x\\n" >>"%s/tries"\nprintf "failure %%s\\n" "$(wc -l <"%s/tries")" >&2\nexit 1\n' \
+	"${FIXTURE}" "${FIXTURE}" >"${FIXTURE}/notify"
+chmod +x "${FIXTURE}/notify"
+SLACK_UPDATE_NOTIFY="${FIXTURE}/notify" run_update watch
+assert_equal "failed send for another reason: warned again" "$(wc -l <"${FIXTURE}/tries")" \
+	"$(printf '%s\n' "${ERR}" | grep -c 'cannot send the notification: failure')"
+
 # A run holds the run lock on a wake with no check due: no notification and
 # no record; after the lock is released, the next wake sends.
 modules_env_new

@@ -331,4 +331,28 @@ assert_equal "rsync: repository" "SBo 15.0" "${SB_ADV_REPO}"
 sbo_advice 0 foo
 assert_equal "rsync: order" "foo" "${SB_ADV_ORDER[*]-}"
 
+# A category directory that cannot be read may hold the package.
+sbo_pkg_add gone 1.0 1 _SBo
+mkdir -p "${dir}/zz-locked"
+sbo_advice 0 foo gone
+assert_equal "rsync, readable categories: not in the repository" \
+	"not in the repository SBo 15.0" "${SB_ADV_NONE[gone]-}"
+chmod 000 "${dir}/zz-locked"
+sbo_advice 0 foo gone
+chmod 755 "${dir}/zz-locked"
+assert_equal "rsync, unreadable category: reason" "cannot read the repository" "${SB_ADV_NONE[gone]-}"
+assert_equal "rsync, unreadable category: the others keep their command" "foo" "${SB_ADV_ORDER[*]-}"
+mkdir -p "${dir}/misc/gone"
+chmod 000 "${dir}/misc/gone"
+sbo_advice 0 gone
+chmod 755 "${dir}/misc/gone"
+assert_equal "rsync, unreadable package directory: reason" "cannot read the repository" "${SB_ADV_NONE[gone]-}"
+
+# A copy with no category directory at all is readable.
+rm -rf "${dir}"
+mkdir -p "${dir}"
+sbo_advice 0 gone
+assert_equal "rsync, empty copy: not in the repository" \
+	"not in the repository SBo 15.0" "${SB_ADV_NONE[gone]-}"
+
 finish

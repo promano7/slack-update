@@ -217,4 +217,48 @@ run
 assert_equal "foo has modules for 7.3.6, not for 7.3.6-smp: still listed" \
 	"7.3.6-smp foo" "$(record)"
 
+# --- a fallback kernel kept installed ---
+# foo has modules for the new kernel already, but none for the older one.
+new_run
+pkg_add kernel-fallback-7.2.0-x86_64-1 boot/vmlinuz-7.2.0 lib/modules/7.2.0/
+pkg_add foo-1.0-x86_64-1_SBo usr/bin/foo lib/modules/7.3.6/extra/foo.ko
+upgrade_run
+assert_equal "a fallback kernel: foo lacks modules for it only: no record" "- -" "$(record)"
+
+new_run
+pkg_add kernel-fallback-7.2.0-x86_64-1 boot/vmlinuz-7.2.0 lib/modules/7.2.0/
+upgrade_run
+assert_equal "a fallback kernel: only the newer kernel is recorded" "7.3.6 foo" "$(record)"
+
+# --- a kernel taken back to an older one ---
+new_run
+pkg_remove kernel-generic-7.3.5-x86_64-1
+pkg_add kernel-generic-7.3.4-x86_64-1 boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+run
+assert_equal "only an older kernel is installed: it is recorded" "7.3.4 foo" "$(record)"
+
+# --- several new kernels ---
+# bar has modules for both, foo for one of them, baz for none.
+several() {
+	new_run
+	pkg_remove kernel-generic-7.3.5-x86_64-1
+	pkg_add kernel-generic-7.3.6-x86_64-1 boot/vmlinuz-7.3.6 lib/modules/7.3.6/
+	pkg_add kernel-next-7.4.0-x86_64-1 boot/vmlinuz-7.4.0 lib/modules/7.4.0/
+	pkg_add foo-1.0-x86_64-1_SBo usr/bin/foo lib/modules/7.3.6/extra/foo.ko
+	pkg_add bar-1.0-x86_64-1_SBo lib/modules/7.3.6/extra/bar.ko lib/modules/7.4.0/extra/bar.ko
+	pkg_add baz-1.0-x86_64-1_SBo lib/modules/7.3.5/extra/baz.ko
+	run
+}
+several
+assert_equal "several kernels: the record" "7.3.6 7.4.0 baz foo" "$(record)"
+restart_to 7.3.6
+next_run
+run
+assert_equal "several kernels, restart to one: what lacks it" "7.3.6 7.4.0 baz" "$(record)"
+several
+restart_to 7.4.0
+next_run
+run
+assert_equal "several kernels, restart to the other: what lacks it" "7.3.6 7.4.0 baz foo" "$(record)"
+
 finish

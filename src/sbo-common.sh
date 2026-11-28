@@ -571,9 +571,10 @@ sbo_source_set() {
 
 # sbo_path NAME - print CATEGORY/NAME for the first, in sorted order, of
 # */NAME/NAME.info in the source, or return 1; return 2 when the source cannot
-# be read. NAME is a fixed string.
+# be read, or when NAME is not found and a category directory or a directory
+# NAME, which may hold it, cannot be read. NAME is a fixed string.
 sbo_path() {
-	local name=$1 line category listing
+	local name=$1 line category listing unreadable=0
 	case "${SB_SRC_KIND:-}" in
 	git)
 		listing=$(git --git-dir="${SB_SRC_ARG}" ls-tree -r --name-only HEAD 2>/dev/null) || return 2
@@ -587,13 +588,18 @@ sbo_path() {
 		;;
 	dir)
 		for line in "${SB_SRC_ARG}"/*/; do
+			[ -d "${line}" ] || continue
 			category=${line%/}
 			category=${category##*/}
 			if [ -f "${SB_SRC_ARG}/${category}/${name}/${name}.info" ]; then
 				printf '%s/%s\n' "${category}" "${name}"
 				return 0
 			fi
+			if [ ! -x "${line}" ] || { [ -d "${line}${name}" ] && [ ! -x "${line}${name}" ]; }; then
+				unreadable=1
+			fi
 		done
+		[ "${unreadable}" -eq 0 ] || return 2
 		;;
 	esac
 	return 1
