@@ -37,6 +37,7 @@ csb_repo_new() {
 	shift 2
 	mkdir -p "${dir}"
 	[ -d "${dir}/.git" ] || git init -q -b "${branch}" "${dir}" >/dev/null
+	git -C "${dir}" checkout -q -B "${branch}" >/dev/null 2>&1
 	: >"${dir}/BUILD_ORDER"
 	for name in "$@"; do
 		printf '%s\n' "${name}" >>"${dir}/BUILD_ORDER"
@@ -80,9 +81,10 @@ FAKE
 }
 
 # csb_repo_commit DIR MESSAGE - commit everything in DIR. The repository
-# serves partial clones.
+# serves partial clones and the fetch of a commit by its name, as GitHub does.
 csb_repo_commit() {
 	git -C "$1" config uploadpack.allowFilter true
+	git -C "$1" config uploadpack.allowAnySHA1InWant true
 	git -C "$1" add -A
 	git -C "$1" -c user.name=test -c user.email=test@example.invalid \
 		commit -q --allow-empty -m "$2" >/dev/null
