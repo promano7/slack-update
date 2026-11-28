@@ -47,9 +47,8 @@ SBo kernel-module packages after a restart. The one-line command form
 run the command that `broken` printed repaired a broken `_SBo` package (fact
 158). Milestone 8 (csb; D24 settled on 2026-11-28, design in
 `docs/design/milestone-8-csb.md`, plan in
-`docs/superpowers/plans/2026-11-28-csb.md`) has its code written on the branch
-`milestone-8`: the csb check, the step `csb` of the run and the advice of
-`broken`, tested in `make check` with a fake csb repository, fake SlackBuilds and
+`docs/superpowers/plans/2026-11-28-csb.md`) has its code written: the csb
+check, the step `csb` of the run and the advice of `broken`, tested in `make check` with a fake csb repository, fake SlackBuilds and
 a fake `upgradepkg`. What is left is the author's: the measurements of Task 1
 of the plan (they confirm the free-space limit and that no SlackBuild asks a
 question), `sudo make check-root`
