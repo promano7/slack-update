@@ -122,7 +122,7 @@ broken_config() {
 }
 
 # broken_preflight - check everything the scan needs before it starts. Sets
-# BROKEN_STOCK_NAMES and BROKEN_PYTHON_VERSION.
+# BROKEN_STOCK and BROKEN_PYTHON_VERSION.
 broken_preflight() {
 	if [ "${EUID}" -eq 0 ]; then
 		broken_fail "the breakage check never runs as root; run it as a normal user"
@@ -135,13 +135,18 @@ broken_preflight() {
 		broken_fail "cannot read the stock package list: ${BROKEN_STOCK_LIST} (run 'slackpkg update' as root first)"
 	fi
 
-	declare -gA BROKEN_STOCK_NAMES=()
-	local name
-	while read -r _ name _; do
-		[ -n "${name}" ] && BROKEN_STOCK_NAMES["${name}"]=1
-	done <"${BROKEN_STOCK_LIST}"
-	if [ "${#BROKEN_STOCK_NAMES[@]}" -eq 0 ]; then
-		broken_fail "the stock package list is empty: ${BROKEN_STOCK_LIST} (run 'slackpkg update' as root first)"
+	# The name and the tag of every stock line, separated by a tab (D28).
+	declare -gA BROKEN_STOCK=()
+	local line
+	while IFS= read -r line; do
+		BROKEN_STOCK["${line}"]=1
+	done < <(awk -v first="${CY_STOCK_FIRST}" '$1 ~ first && NF >= 5 {
+		tag = $5
+		sub(/^[0-9]+/, "", tag)
+		print $2 "\t" tag
+	}' "${BROKEN_STOCK_LIST}")
+	if [ "${#BROKEN_STOCK[@]}" -eq 0 ]; then
+		broken_fail "the stock package list has no stock line: ${BROKEN_STOCK_LIST} (run 'slackpkg update' as root first)"
 	fi
 
 	command -v "${BROKEN_LDD}" >/dev/null 2>&1 ||
@@ -165,6 +170,13 @@ readonly BROKEN_SKIP_PREFIXES='^(install/|usr/doc/|usr/man/|usr/info/|usr/includ
 # is the full name without its version, arch and build fields.
 broken_package_name() {
 	printf '%s\n' "${1%-*-*-*}"
+}
+
+# broken_stock FULL - true when the package of the full name FULL is stock: its
+# name and its tag (see broken_tag) are on one stock line of the list (D28).
+broken_stock() {
+	[[ "${1##*-}" =~ ^[0-9]*(.*)$ ]]
+	[ -n "${BROKEN_STOCK["${1%-*-*-*}"$'\t'"${BASH_REMATCH[1]}"]:-}" ]
 }
 
 # broken_is_elf FILE - true when FILE starts with the ELF magic number.
@@ -225,8 +237,7 @@ broken_scan() {
 	for record in "${BROKEN_PKG_DB}"/*; do
 		[ -f "${record}" ] || continue
 		full=${record##*/}
-		[ -n "${BROKEN_STOCK_NAMES["$(broken_package_name "${full}")"]:-}" ] &&
-			continue
+		broken_stock "${full}" && continue
 		[ -r "${record}" ] || broken_fail "cannot read the package record ${record}"
 		BROKEN_COUNT_PACKAGES=$((BROKEN_COUNT_PACKAGES + 1))
 

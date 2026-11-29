@@ -54,6 +54,85 @@ assert_equal "tsv lists the third-party findings only" \
 python-dir${tab}bar-2.0-x86_64-1${tab}/usr/lib64/python3.11${tab}python=3.12${tab}-${tab}unknown" \
 	"${OUT}"
 
+# The stock rule (D28): a package is stock when its name and its tag are on one
+# stock line of the list.
+# stock_line FIRST NAME VERSION BUILD - add a line to the list.
+stock_line() {
+	printf '%s %s %s x86_64 %s %s-%s-x86_64-%s ./%s/x txz\n' "$1" "$2" "$3" "$4" \
+		"$2" "$3" "$4" "$1" >>"${FIXTURE}/pkglist"
+}
+
+# broken_package FULLNAME - install a package with a program that needs a
+# library that is not there.
+broken_package() {
+	local file=usr/bin/$1
+	fixture_package "$1" "${file}"
+	fixture_elf "${file}"
+	fixture_ldd "${file}" $'\tlibgone.so.1 => not found'
+}
+
+# checked NAME FULLNAMES - the packages that the check reports, one per line.
+checked() {
+	run_broken --tsv
+	assert_equal "stock rule: $1" "$2" "$(printf '%s\n' "${OUT}" | cut -f 2)"
+}
+
+# A repository package with the name of a stock one; the stock one of another
+# version is not checked.
+new_case
+stock_line slackware64 glibc 2.42 5
+stock_line slackware64 ffmpeg 8.0 1
+stock_line SLACKPKGPLUS_multilib glibc 2.42_multilib 5alien
+broken_package glibc-2.42_multilib-x86_64-5alien
+broken_package ffmpeg-7.1-x86_64-3
+checked "a stock name with another tag is checked" glibc-2.42_multilib-x86_64-5alien
+
+# A name that only a repository line has, whatever its tag.
+new_case
+stock_line SLACKPKGPLUS_repo foo 1.0 1alien
+stock_line SLACKPKGPLUS_repo bar 1.0 1
+broken_package foo-1.0-x86_64-1alien
+broken_package bar-1.0-x86_64-1
+checked "the lines of a repository are not stock" "bar-1.0-x86_64-1
+foo-1.0-x86_64-1alien"
+
+# Stock packages that carry a tag, and two stock lines of one name.
+new_case
+stock_line extra emacs 31.1 2_regular
+stock_line slackware64 emacs 31.1 1
+stock_line extra slackpkg+ 1.8.4 1alien
+stock_line patches openssl 3.5 2_slack16.0
+broken_package emacs-31.1-x86_64-2_regular
+broken_package slackpkg+-1.8.4-noarch-1alien
+broken_package openssl-3.4-x86_64-1_slack16.0
+checked "a tag on a stock line is stock" ""
+broken_package emacs-31.1-x86_64-1
+checked "each of two stock lines counts" ""
+broken_package emacs-31.1-x86_64-1alien
+checked "a tag of another stock name does not count" emacs-31.1-x86_64-1alien
+
+# Every first field that is stock.
+new_case
+for first in slackware slackware64 extra pasture patches testing; do
+	stock_line "${first}" "in-${first}" 1.0 1
+	broken_package "in-${first}-1.0-x86_64-1"
+done
+for first in slackware64x source SLACKPKGPLUS_slackware64 slack.are; do
+	stock_line "${first}" "not-${first}" 1.0 1
+	broken_package "not-${first}-1.0-x86_64-1"
+done
+checked "the first fields that are stock" "not-SLACKPKGPLUS_slackware64-1.0-x86_64-1
+not-slack.are-1.0-x86_64-1
+not-slackware64x-1.0-x86_64-1
+not-source-1.0-x86_64-1"
+
+# A line that is too short says nothing about its package.
+new_case
+printf 'slackware64 short\nslackware64 short 1.0 x86_64\n\nslackware64\n' >>"${FIXTURE}/pkglist"
+broken_package short-1.0-x86_64-1
+checked "a short line is not a stock line" short-1.0-x86_64-1
+assert_equal "stock rule: a short line gives no message" "" "${ERR}"
+
 # A Python directory of the system version is not a finding.
 new_case
 fixture_package ok-1.0-x86_64-1_SBo usr/lib/python3.12/site-packages/ok.py

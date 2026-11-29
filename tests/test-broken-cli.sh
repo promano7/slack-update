@@ -66,6 +66,15 @@ assert_equal "nothing on stdout when the check failed" "" "${OUT}"
 SLACK_UPDATE_STOCK_LIST="${FIXTURE}/empty-pkglist" run_broken
 assert_equal "empty stock list exits 2" 2 "${STATUS}"
 
+printf 'SLACKPKGPLUS_repo foo 1.0 x86_64 1 foo-1.0-x86_64-1 ./SLACKPKGPLUS_repo txz\n' \
+	>"${FIXTURE}/repo-pkglist"
+SLACK_UPDATE_STOCK_LIST="${FIXTURE}/repo-pkglist" run_broken
+assert_equal "a list with no stock line exits 2" 2 "${STATUS}"
+assert_contains "a list with no stock line says so" \
+	"the stock package list has no stock line" "${ERR}"
+assert_contains "a list with no stock line says not completed" \
+	"${not_completed}" "${ERR}"
+
 SLACK_UPDATE_PKG_DB="${FIXTURE}/none" run_broken
 assert_equal "missing package database exits 2" 2 "${STATUS}"
 assert_contains "missing package database says not completed" \

@@ -54,9 +54,9 @@ new_upgrade() {
 	PKGS="${R}/var/lib/pkgtools/packages"
 	RUN_STATE="${R}/var/lib/slack-update/run-state"
 	{
-		printf 'a aaa_base 16.0 x86_64 1 aaa_base-16.0-x86_64-1 ./a txz\n'
-		printf 'ap slackpkg 16.0.1 noarch 1 slackpkg-16.0.1-noarch-1 ./ap txz\n'
-		printf 'a kernel-generic 7.3.4 x86_64 1 kernel-generic-7.3.4-x86_64-1 ./a txz\n'
+		printf 'slackware64 aaa_base 16.0 x86_64 1 aaa_base-16.0-x86_64-1 ./slackware64/a txz\n'
+		printf 'slackware64 slackpkg 16.0.1 noarch 1 slackpkg-16.0.1-noarch-1 ./slackware64/ap txz\n'
+		printf 'slackware64 kernel-generic 7.3.4 x86_64 1 kernel-generic-7.3.4-x86_64-1 ./slackware64/a txz\n'
 	} >"${R}/var/lib/slackpkg/pkglist"
 	program check-updates stdout $'Slackpkg: No updated packages since last check.\n'
 	program clean-system.1 stdout $'Looking for packages to remove. Please wait... DONE\n\nNo packages match the pattern for clean-system\n'

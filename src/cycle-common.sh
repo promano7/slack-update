@@ -26,6 +26,12 @@
 CY_BUILT_TEST_ROOT=""
 CY_BUILT_UPDATE_GRUB=""
 
+# The first field of a stock line of pkglist (D28), an extended regular
+# expression: the directories of a Slackware mirror. A repository of slackpkg+,
+# or any other first field, is not stock, whatever the variant is now, as
+# pkglist is rewritten only by "slackpkg update".
+CY_STOCK_FIRST='^(slackware|slackware64|extra|pasture|patches|testing)$'
+
 cycle_common_loaded() {
 	return 0
 }
