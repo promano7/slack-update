@@ -1,50 +1,93 @@
 # slack-update
 
 slack-update is an update helper for Slackware, modelled on
-[Arch Update](https://github.com/Antiz96/arch-update). Its goal is to tell the
-user when updates exist, run the update steps in order with safety checks, and
-report third-party packages that an update has broken.
+[Arch Update](https://github.com/Antiz96/arch-update). It tells you when updates
+exist, runs the update steps in order with safety checks, and reports third-party
+packages that an update has broken. slackpkg keeps its own dialogs, and you keep
+the decisions.
 
-## Status
+```
+$ slack-update status
+State: updates available
+  There are new ChangeLog entries since the last `slackpkg update`.
+Last check: 2026-11-29 14:05, succeeded
 
-The project has closed milestones 0 to 9. The installed command can run the
-stock Slackware update cycle in a terminal with checks, guards and a summary
-(`slack-update upgrade` and `attach`, below), report third-party packages that
-an upgrade has broken (`slack-update broken`) and tell when new Slackware
-updates exist (`slack-update check`, `status` and `watch`). `upgrade` runs
-commands as root, so it runs only on the tested configuration: Slackware
--current with GRUB on EFI and plain slackpkg. What has been tested so far: `make
-check`, with fakes for slackpkg, su, sudo, tmux and update-grub, and `make
-check-root`, which runs a test copy of the root phase as root with the real
-slackpkg and `script` on dummy packages in a separate root (first passed on
-2026-11-14). The front end, `slack-update upgrade` with the real tmux, su and
-sudo, has done 28 real runs on the author's machine (recorded in
-[docs/verified-facts.md](docs/verified-facts.md)). Flatpak updates are in the
-check and in the cycle, and are tested in `make check` with a fake Flatpak and
-in five real runs (facts 115 and 118 to 121). SlackBuilds.org (SBo) updates are
-in the check and in the cycle, through sbopkg, and are tested in `make check`
-with a fake sbopkg and in real runs (facts 145 to 150). Cinnamon SlackBuilds
-(csb) updates are in the check and in the cycle, and are tested in `make check`
-with a fake csb repository, fake SlackBuilds and a fake `upgradepkg`; two real
-runs, from a text console, updated and rebuilt csb packages (facts 170 and 171).
-The tray icon (`slack-update-tray`, see "Tray icon") is tested in `make check`
-and ran on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland. It is not
-part of `make install` yet.
+$ slack-update upgrade
+```
 
-[ROADMAP.md](ROADMAP.md) lists what is done and what comes next.
+## What it covers
 
-## What it will cover
-
-- Stock Slackware packages, through `slackpkg`.
-- SlackBuilds.org packages, through `sbopkg`, when it is installed.
-- Flatpak applications, when flatpak is installed.
+- Stock Slackware packages, through `slackpkg`: `update`, `install-new`,
+  `upgrade-all` and `clean-system`, with a check of the kernel and of the boot
+  loader after them.
+- [SlackBuilds.org](https://slackbuilds.org/) packages, through `sbopkg`, when it
+  is installed.
+- Flatpak applications, when Flatpak is installed.
 - The Cinnamon desktop built from
-  [Cinnamon SlackBuilds](https://github.com/CinnamonSlackBuilds/csb), when it is
-  installed.
+  [Cinnamon SlackBuilds](https://github.com/CinnamonSlackBuilds/csb) (csb), when
+  it is installed.
+- A breakage check of third-party packages, before and after the upgrade or by
+  itself.
+- A notification when updates become available, and an optional tray icon.
 
-It is developed and tested on Slackware -current. Slackware 16.0 is a target
-that is not tested yet; the support matrix in [ROADMAP.md](ROADMAP.md) shows
-what has been tested. It depends only on packages that are part of Slackware.
+It depends only on packages that are part of Slackware; sbopkg and Flatpak are
+used when they are there.
+
+## Tested configurations
+
+Everything was tested on **one machine**, the author's. `upgrade` runs commands as
+root, so it runs only on what was tested there: **Slackware64 -current, GRUB on
+EFI, and plain slackpkg**. On anything else it refuses before it asks for a
+password, and says which value it found. Slackware 16.0, lilo and elilo are among
+them.
+
+| Desktop | Tray tested |
+| --- | --- |
+| Cinnamon, X11 | 2026-11-21 |
+| Cinnamon, Wayland, Muffin 6.8.0 or later | 2026-11-21 |
+| KDE Plasma, X11 and Wayland | 2026-11-21 |
+| Xfce, X11 and Wayland | 2026-11-21 |
+
+The update cycle has done real runs on the same machine since 2026-11-14.
+The full support matrix is in [ROADMAP.md](ROADMAP.md#support-matrix), and the
+[test record](docs/manual.md#test-record) says how each part was tested.
+
+`check`, `status`, `watch`, `broken` and the tray need no root and do not refuse
+elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses;
+`check`, `status` and `broken` were measured with slackpkg+ 1.8.4 (see
+[slackpkg+](docs/manual.md#slackpkg)).
+
+## What it guarantees
+
+- No command that changes packages or boot files runs without your confirmation,
+  in the tool's own question or in that of slackpkg, sbopkg or Flatpak. `upgrade`
+  refuses when slackpkg is set to answer its own prompts
+  ([pre-flight checks](docs/manual.md#pre-flight-checks)).
+- A result that is not recognised is a failure, never "nothing to do": a step is
+  done only when its result can be seen ([upgrade](docs/manual.md#upgrade)).
+- Root is used only on a tested configuration, obtained once, and
+  [every command run as root](docs/manual.md#every-command-run-as-root) is listed.
+- The tool itself never downgrades a package, never moves one to another source,
+  never edits `/etc/slackpkg/blacklist` and never resolves a `.new` file
+  ([limits](docs/manual.md#limits)).
+- `broken`, `check`, `watch` and the tray refuse to run as root.
+
+## What it does not guarantee
+
+- That the system works, or boots, after an upgrade. The tool checks the kernel,
+  its modules, its initrd and `grub.cfg`, and says what it found
+  ([kernel and boot loader](docs/manual.md#kernel-and-boot-loader)).
+- That an upgrade can be undone. There is no rollback: make a backup or a snapshot
+  first.
+- That every breakage is found. `broken` ends with the list of what it does not
+  check ([breakage check](docs/manual.md#breakage-check)).
+- That "no new updates" means that every package is up to date
+  ([states](docs/manual.md#states)).
+- The safety of what others publish. The sources of csb are downloaded as root
+  with no checksum ([csb](docs/manual.md#cinnamon-slackbuilds-csb-1)).
+- Protection from your own account: any process of your user can type into the
+  tmux session of a run, the part that runs as root included
+  ([if the terminal closes](docs/manual.md#if-the-terminal-closes)).
 
 ## Install
 
@@ -53,37 +96,106 @@ make
 make install        # as root
 ```
 
-This installs `/usr/bin/slack-update`, the root phase of `upgrade`
-`/usr/libexec/slack-update/slack-update-root` (see "Upgrade") and the
-autostart entry `/etc/xdg/autostart/slack-update-watch.desktop` (see "Update
-check"). To
-install somewhere else, or to remove it, see [BUILD.md](BUILD.md).
+The tray is optional, and has its own targets:
+
+```sh
+make tray
+make install-tray   # as root
+```
+
+Then log out and in again, so that the update check (`slack-update watch`), and the
+tray, start. [BUILD.md](BUILD.md) has the requirements and the directories.
 
 ## Run
 
+As a normal user:
+
+| Command | Does |
+| --- | --- |
+| `slack-update upgrade` | Runs the update cycle. `--sudo` gets root with `sudo` instead of `su`; `--no-clean-system` leaves out `clean-system`. |
+| `slack-update attach` | Goes back to a run whose terminal was closed. |
+| `slack-update broken` | Reports third-party packages that an upgrade has broken. |
+| `slack-update check` | Asks now whether there are updates. |
+| `slack-update status` | Shows the result of the last check. |
+| `slack-update watch` | Checks now and then, and notifies. Started at login. |
+
+`man slack-update` has the options and the exit statuses, and
+[docs/manual.md](docs/manual.md) everything else. To turn off what starts at login,
+see "Autostart" there, for [watch](docs/manual.md#autostart) and for the
+[tray](docs/manual.md#autostart-1).
+
+## Update and uninstall
+
+To install a newer version, run the commands of "Install" again in its source, and
+log out and in again: the running `watch` and tray are still the old ones. Do not
+do it while an `upgrade` is running.
+
+To remove it, as root:
+
 ```sh
-slack-update upgrade
-slack-update attach
-slack-update check
-slack-update status
-slack-update watch
-slack-update broken
-slack-update --help
-slack-update --version
+make uninstall
+make uninstall-tray   # when the tray was installed
 ```
+
+These stay, and can be removed by hand:
+
+| Path | Content |
+| --- | --- |
+| `/var/log/slack-update/` | The journals of the runs. Keep them if you want to know what a run did. |
+| `/var/lib/slack-update/` | The state of the last run, and root's copy of the csb repository. |
+| `~/.local/state/slack-update/` | Each user's check results and logs. |
+| `~/.cache/slack-update/` | Each user's copies of the SBo and csb repositories. |
+
+## Troubleshooting
+
+- **`installed release is 16.0; only current is supported`**, or the same of the
+  mirror, the bootloader or the slackpkg variant. `upgrade` runs only on the
+  [tested configurations](#tested-configurations).
+- **`slackpkg+ is installed, and upgrade does not run on a system that has it`.**
+  Turning slackpkg+ off in its configuration does not change this; removing the
+  package does. See [slackpkg+](docs/manual.md#slackpkg).
+- **`State: check failed`.** `slack-update status` gives the reason; the reasons are
+  in [states](docs/manual.md#states). With
+  `slackpkg cannot answer until the next slackpkg update`, run `slackpkg update` as
+  root.
+- **`a slackpkg lock file names a process that is not running`**, or
+  `a slackpkg lock exists`. If no slackpkg is running, as root remove the file that
+  it left, `/var/lock/slackpkg.` and a number. slackpkg leaves it when its window is
+  closed.
+- **The terminal was closed during a run.** The run goes on:
+  `slack-update attach`.
+- **`another run of slack-update is in progress`.** Use `slack-update attach`.
+- **`A restart is needed to use the new kernel.`** Restart when you can.
+- **`Do not restart the machine`.** The check of the kernel or of the boot loader
+  failed. Follow the commands of the summary before you restart; see
+  [kernel and boot loader](docs/manual.md#kernel-and-boot-loader).
+- **No tray icon.** The panel must show StatusNotifier items; on Cinnamon, the XApp
+  status applet must be on it. `~/.local/state/slack-update/tray.log` says
+  `no tray host on the session bus` when none was found. See
+  [when there is no tray](docs/manual.md#when-there-is-no-tray).
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Configuration | One row of the [support matrix](ROADMAP.md#support-matrix): release, boot loader, slackpkg variant and desktop. |
+| Former stock | A package with no tag, not in Slackware's package list, that the ChangeLog records as removed. |
+| Restart pending | The running kernel is not the installed one. |
+| Root phase | The one part of `upgrade` that runs as root, the program `slack-update-root`. |
+| Run | One execution of `slack-update upgrade`, from its checks to its summary. |
+| Stock | A package whose name and tag are on one stock line of Slackware's package list. |
+| Tag | What follows the build number and names where a package comes from: `_SBo` for SlackBuilds.org, `_csb` for Cinnamon SlackBuilds. Most stock packages have none. |
+| Third-party | Every other installed package. |
 
 ## Documents
 
-- [ROADMAP.md](ROADMAP.md): the ordered plan and its progress.
-- [BUILD.md](BUILD.md): how to build, test and install.
-- [docs/design/milestone-4-tray-icon.md](docs/design/milestone-4-tray-icon.md):
-  the design of the tray icon.
-- [docs/design/milestone-3-slackpkg-cycle.md](docs/design/milestone-3-slackpkg-cycle.md):
-  the design of the upgrade cycle.
-- [docs/design/milestone-2-update-check.md](docs/design/milestone-2-update-check.md):
-  the design of the update check.
+- [docs/manual.md](docs/manual.md): the manual.
+- [CHANGELOG.md](CHANGELOG.md): what each version brought.
+- [BUILD.md](BUILD.md): how to build, test, install and release.
+- [ROADMAP.md](ROADMAP.md): the plan, its progress and its decisions.
 - [docs/verified-facts.md](docs/verified-facts.md): behaviour of Slackware's
   tools as checked on a real machine.
+- [docs/design/](docs/design): the design of each milestone.
 - [concepts_brief.md](concepts_brief.md): the design review behind the plan.
 
 ## Licence
