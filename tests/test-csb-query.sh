@@ -190,6 +190,19 @@ assert_equal "reuse: answer" "available:2" "${CB_ANSWER}:${CB_COUNT}"
 assert_equal "reuse: one csb call" "1" "$(csb_calls | wc -l)"
 assert_contains "reuse: it is ls-remote" "ls-remote" "$(csb_calls)"
 
+# a result that other code wrote, with a key of no format or of another one
+for sed_key in 1d '1s/.*/format 1/'; do
+	sed -i "${sed_key}" "${cache}/key"
+	printf 'old\t1.0-1\t9.9-1\tconflict:stock\n' >"${cache}/result"
+	q
+	case "$(result)" in
+	old*) fail "key after sed ${sed_key}: the old result is not used" "$(result)" ;;
+	*) pass "key after sed ${sed_key}: the old result is not used" ;;
+	esac
+	assert_equal "key after sed ${sed_key}: answer" "available:2" "${CB_ANSWER}:${CB_COUNT}"
+	assert_equal "the key begins with its format" "format 2" "$(head -n 1 "${cache}/key")"
+done
+
 # the stock list changes: the result is computed again
 csb_stock_add gtk4-layer-shell 1.4.0 2
 touch -d '2030-01-01' "${CY_STOCK_LIST}"

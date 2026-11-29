@@ -115,6 +115,14 @@ csb_stock_add gtk4-layer-shell 1.4.0 1
 csb_stock_add gtk4 4.0 2
 assert_equal "stock version" "1.4.0	1" "$(csb_stock_version gtk4-layer-shell)"
 assert_equal "stock name is exact" "" "$(csb_stock_version gtk)"
+# The lines of a slackpkg+ repository are not stock, before or after the stock one.
+printf 'SLACKPKGPLUS_repo muffin 9.9 x86_64 1alien muffin-9.9-x86_64-1alien ./SLACKPKGPLUS_repo txz\n' \
+	>>"${CY_STOCK_LIST}"
+assert_equal "a repository line is not stock" "" "$(csb_stock_version muffin)"
+csb_stock_add muffin 6.8.1 2
+assert_equal "the stock line after a repository line" "6.8.1	2" "$(csb_stock_version muffin)"
+printf 'extra muffin 6.8.2 x86_64 1 muffin-6.8.2-x86_64-1 ./extra txz\n' >>"${CY_STOCK_LIST}"
+assert_equal "the first stock line with the name" "6.8.1	2" "$(csb_stock_version muffin)"
 
 # conflict_is INSTALLED OTHER yes|no - whether status shows the conflict.
 conflict_is() {

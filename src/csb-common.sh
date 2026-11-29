@@ -190,11 +190,14 @@ csb_new_names() {
 }
 
 # csb_stock_version NAME - print VERSION<TAB>BUILD of NAME in the stock
-# package list CY_STOCK_LIST (fields 2, 3 and 5 of its lines), or nothing.
-# NAME is a fixed string.
+# package list CY_STOCK_LIST (fields 2, 3 and 5 of its lines), or nothing. Only
+# stock lines count (D28), and of several the first. NAME is a fixed string.
 csb_stock_version() {
 	[ -r "${CY_STOCK_LIST}" ] || return 0
-	N=$1 awk '$2 == ENVIRON["N"] { printf "%s\t%s\n", $3, $5; exit }' "${CY_STOCK_LIST}"
+	N=$1 awk -v first="${CY_STOCK_FIRST}" '$1 ~ first && NF >= 5 && $2 == ENVIRON["N"] {
+		printf "%s\t%s\n", $3, $5
+		exit
+	}' "${CY_STOCK_LIST}"
 }
 
 # csb_cache_dir BRANCH - print the cache directory of BRANCH below
@@ -506,7 +509,10 @@ csb_query_run() {
 	built_order=""
 	[ -z "${built}" ] || built_order=$(csb_built_order)
 
-	key="${head}
+	# The first line is the format of the result: it changes when the code gives
+	# another result for the same state, so that an older one is not used.
+	key="format 2
+${head}
 ${installed}
 "
 	while IFS= read -r name || [ -n "${name}" ]; do
