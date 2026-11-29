@@ -306,6 +306,17 @@ gate_refused "a lilo configuration" "bootloader is several"
 new_upgrade
 : >"${R}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
 gate_refused "a slackpkg+ file" "slackpkg variant is slackpkg+"
+# What slackpkg+ means for upgrade, after the blocks.
+assert_equal "slackpkg+: the whole refusal" \
+	"slack-update: slackpkg variant is slackpkg+; only plain is supported
+slack-update: slackpkg+ is installed, and upgrade does not run on a system that has it; its SBo, Flatpak and csb steps do not run there either
+slack-update: check, status, watch, broken and the tray still run here without root; they have not been tested with slackpkg+
+slack-update: the run was not started" "${ERR}"
+
+new_upgrade
+: >"${R}/usr/libexec/slackpkg/functions.d/other.sh"
+gate_refused "another plug-in" "slackpkg variant is unknown:other.sh"
+assert_equal "another plug-in: nothing about slackpkg+" 0 "$(count "slackpkg+" "${ERR}")"
 
 new_upgrade
 hold_lock

@@ -178,6 +178,7 @@ assert_equal "unstorable result: every stderr line is ours" 0 \
 
 # Updates that a run left uninstalled notify once, and say what happened.
 update_fixture_new
+supported_system "${SLACK_UPDATE_ROOT}"
 slackpkg_no_updates
 run_state_seed state=cancelled upgrade_pending=1
 run_update check

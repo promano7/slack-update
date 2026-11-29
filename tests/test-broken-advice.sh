@@ -48,7 +48,7 @@ setup() {
 	local root=${SLACK_UPDATE_ROOT}
 	copy=${root}/var/lib/sbopkg/SBo-git
 	mkdir -p "${root}/etc/sbopkg/repos.d"
-	printf 'VERSION_ID=16.0\nVERSION_CODENAME=current\n' >"${root}/etc/os-release"
+	supported_system "${root}"
 	: >"${root}/etc/sbopkg/blacklist"
 	printf 'REPO_NAME=${REPO_NAME:-SBo-git}\nREPO_BRANCH=${REPO_BRANCH:-current}\n' \
 		>"${root}/etc/sbopkg/sbopkg.conf"
@@ -199,6 +199,24 @@ assert_equal "mixed: the SBo block, then the csb line" \
 	"To rebuild the broken SBo packages, run as root:|Then run slack-update broken again to see what remains.|To rebuild the broken csb packages, run slack-update upgrade from a text console." \
 	"$(printf '%s\n' "${OUT}" | grep -e '^To rebuild' -e '^Then run' | paste -sd'|')"
 assert_equal "mixed: one SBo line" 1 "$(printf '%s\n' "${OUT}" | grep -c 'sbopkg -i')"
+
+# Where upgrade refuses, the csb line does not send the user to it. The SBo
+# block is the same.
+refused="The broken csb packages are not rebuilt here: slack-update upgrade does not run on this system."
+setup
+build_foo
+broken_foo bar-1.0-x86_64-1_csb
+committed
+: >"${SLACK_UPDATE_ROOT}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+run_broken
+assert_equal "slackpkg+: the SBo block, then the csb line" \
+	"To rebuild the broken SBo packages, run as root:|Then run slack-update broken again to see what remains.|${refused}" \
+	"$(printf '%s\n' "${OUT}" | grep -e '^To rebuild' -e '^Then run' -e 'broken csb' | paste -sd'|')"
+assert_equal "slackpkg+: exit 1" 1 "${STATUS}"
+rm -f "${SLACK_UPDATE_ROOT}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+: >"${SLACK_UPDATE_ROOT}/etc/lilo.conf"
+run_broken
+assert_contains "lilo: the csb line" "${refused}" "${OUT}"
 
 # --tsv of csb packages has no advice and keeps its exit code.
 assert_equal "csb tsv: no advice" 0 "$(printf '%s\n' "${tsv_two}" | grep -c 'To rebuild')"

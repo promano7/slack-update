@@ -62,11 +62,59 @@ assert_equal "updates exits 1" 1 "${STATUS}"
 assert_contains "updates state" "State: updates available" "${OUT}"
 assert_contains "updates wording" "There are new ChangeLog entries" "${OUT}"
 
+supported_system "${SLACK_UPDATE_ROOT}"
 run_state_seed state=cancelled upgrade_pending=1
 run_update status
 assert_equal "pending upgrade: exits 1" 1 "${STATUS}"
 assert_contains "pending upgrade: says what is left" \
 	"their packages are not installed yet" "${OUT}"
+
+# Where upgrade refuses, the packages are not counted, and status says so.
+not_counted="  The last update run did not install the packages of its ChangeLog entries.
+  They are not counted, because slack-update upgrade does not run on this system."
+# not_counted_is NAME YES|NO - whether status has the two lines, whatever the
+# state of the last check.
+not_counted_is() {
+	local seed have
+	for seed in "state=no-new-updates" "state=updates-available" \
+		"state=check-failed reason=timeout failures=1 failing_since=1794484800"; do
+		# shellcheck disable=SC2086 # the words of seed are the arguments
+		status_seed ${seed}
+		run_update status
+		case "${OUT}" in
+		*"${not_counted}"*) have=yes ;;
+		*) have=no ;;
+		esac
+		assert_equal "$1, ${seed%% *}: the packages that are not counted" "$2" "${have}"
+	done
+}
+not_counted_is "supported system" no
+plugin="${SLACK_UPDATE_ROOT}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+: >"${plugin}"
+not_counted_is "slackpkg+" yes
+status_seed state=no-new-updates
+run_update status
+assert_equal "slackpkg+, pending: exit 0" 0 "${STATUS}"
+status_seed state=updates-available
+run_update status
+assert_contains "slackpkg+, pending: what the check found" \
+	"The last check found Slackware updates." "${OUT}"
+assert_equal "slackpkg+, pending: no claim about the ChangeLog" 0 \
+	"$(printf '%s\n' "${OUT}" | grep -c "new ChangeLog entries")"
+rm -f "${RUN_STATE_DIR}/run-state"
+status_seed state=updates-available
+run_update status
+assert_contains "slackpkg+, nothing pending: the entries are those of the check" \
+	"There are new ChangeLog entries" "${OUT}"
+not_counted_is "slackpkg+, nothing pending" no
+rm -f "${plugin}"
+run_state_seed state=cancelled upgrade_pending=1
+: >"${SLACK_UPDATE_ROOT}/etc/lilo.conf"
+not_counted_is "lilo" yes
+rm -f "${SLACK_UPDATE_ROOT}/etc/lilo.conf" "${SLACK_UPDATE_ROOT}/boot/efi/EFI/GRUB/grubx64.efi"
+not_counted_is "no boot loader found" no
+supported_system "${SLACK_UPDATE_ROOT}"
+rm -f "${RUN_STATE_DIR}/run-state"
 rm -f "${RUN_STATE_DIR}/run-state"
 
 status_seed state=check-failed reason=mirror-unreachable failures=2 \

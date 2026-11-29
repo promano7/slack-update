@@ -487,6 +487,7 @@ assert_equal "check released the run lock" 0 \
 # run-state says the packages of those entries are not installed, the check
 # still says that updates are available.
 update_fixture_new
+supported_system "${SLACK_UPDATE_ROOT}"
 slackpkg_no_updates
 run_state_seed state=cancelled upgrade_pending=1
 run_update check
@@ -511,6 +512,60 @@ slackpkg_unreachable
 run_update check
 assert_equal "pending upgrade: a failed check stays failed" check-failed \
 	"$(status_get state)"
+
+# Where upgrade refuses, no run can clear it: it does not count there, and
+# run-state stays as it is.
+# not_pending NAME - the check of the fixture as changed by the caller.
+not_pending() {
+	run_update check
+	assert_equal "pending upgrade, $1: exit 0" 0 "${STATUS}"
+	assert_equal "pending upgrade, $1: state" no-new-updates "$(status_get state)"
+	assert_contains "pending upgrade, $1: the log has the answer of slackpkg" \
+		"No updated packages since last check" "$(tail -n 1 "${XDG_STATE_HOME}/slack-update/check.log")"
+	assert_contains "pending upgrade, $1: run-state is kept" upgrade_pending=1 \
+		"$(cat "${RUN_STATE_DIR}/run-state")"
+}
+update_fixture_new
+supported_system "${SLACK_UPDATE_ROOT}"
+slackpkg_no_updates
+run_state_seed state=cancelled upgrade_pending=1
+: >"${SLACK_UPDATE_ROOT}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+not_pending "slackpkg+"
+rm -f "${SLACK_UPDATE_ROOT}/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+: >"${SLACK_UPDATE_ROOT}/etc/lilo.conf"
+not_pending "lilo"
+slackpkg_updates
+run_update check
+assert_equal "pending upgrade, lilo: new entries still count" updates-available \
+	"$(status_get state)"
+slackpkg_no_updates
+rm -f "${SLACK_UPDATE_ROOT}/etc/lilo.conf"
+run_update check
+assert_equal "pending upgrade: it counts again on a supported system" \
+	updates-available "$(status_get state)"
+printf 'VERSION_ID=16.0\nVERSION_CODENAME=stable\n' >"${SLACK_UPDATE_ROOT}/etc/os-release"
+not_pending "a stable release"
+
+# A mismatch of the gate that can be a passing one does not hide the packages:
+# an EFI partition that is not mounted, the mirrors being edited, an os-release
+# that cannot be read.
+# still_pending NAME - the check of the fixture as changed by the caller.
+still_pending() {
+	run_update check
+	assert_equal "pending upgrade, $1: it still counts" updates-available \
+		"$(status_get state)"
+	supported_system "${SLACK_UPDATE_ROOT}"
+}
+supported_system "${SLACK_UPDATE_ROOT}"
+rm -f "${SLACK_UPDATE_ROOT}/boot/efi/EFI/GRUB/grubx64.efi"
+still_pending "no boot loader found"
+: >"${SLACK_UPDATE_ROOT}/etc/slackpkg/mirrors"
+still_pending "no mirror"
+printf 'https://mirrors.slackware.com/slackware/slackware64-15.0/\n' \
+	>"${SLACK_UPDATE_ROOT}/etc/slackpkg/mirrors"
+still_pending "a mirror of another release"
+rm -f "${SLACK_UPDATE_ROOT}/etc/os-release"
+still_pending "an unknown release"
 
 # Under timeout, wget sees a terminal whose foreground group is not its own
 # and writes a wget-log in the current directory (fact 116). So slackpkg gets

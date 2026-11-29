@@ -70,6 +70,18 @@ assert_contains() {
 	esac
 }
 
+# supported_system ROOT - the files below ROOT that the gate of the cycle reads,
+# as on a tested system: -current, its mirror, GRUB on EFI and plain slackpkg.
+supported_system() {
+	mkdir -p "$1/etc/slackpkg" "$1/boot/grub" "$1/boot/efi/EFI/GRUB" \
+		"$1/usr/libexec/slackpkg/functions.d"
+	printf 'VERSION_ID=16.0\nVERSION_CODENAME=current\n' >"$1/etc/os-release"
+	printf 'https://mirrors.slackware.com/slackware/slackware64-current/\n' \
+		>"$1/etc/slackpkg/mirrors"
+	: >"$1/boot/grub/grub.cfg"
+	: >"$1/boot/efi/EFI/GRUB/grubx64.efi"
+}
+
 # net_guard_check - one check that no command of the test file was refused
 # by the network guard; the record is removed.
 net_guard_check() {

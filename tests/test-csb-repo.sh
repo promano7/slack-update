@@ -115,6 +115,8 @@ csb_stock_add gtk4-layer-shell 1.4.0 1
 csb_stock_add gtk4 4.0 2
 assert_equal "stock version" "1.4.0	1" "$(csb_stock_version gtk4-layer-shell)"
 assert_equal "stock name is exact" "" "$(csb_stock_version gtk)"
+printf 'slackware64 muffin 6.8\n' >>"${CY_STOCK_LIST}"
+assert_equal "a short line is not a stock line" "" "$(csb_stock_version muffin)"
 # The lines of a slackpkg+ repository are not stock, before or after the stock one.
 printf 'SLACKPKGPLUS_repo muffin 9.9 x86_64 1alien muffin-9.9-x86_64-1alien ./SLACKPKGPLUS_repo txz\n' \
 	>>"${CY_STOCK_LIST}"

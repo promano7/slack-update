@@ -584,7 +584,8 @@ broken_advice() {
 # missing-lib and python-dir lines of the file FINDINGS (as broken_advice
 # reads them), one line however many there are, or nothing when there is none.
 # The step csb of the run rebuilds them, from a text console; no command is
-# given, as the front end builds nothing.
+# given, as the front end builds nothing. Where upgrade refuses, the line says
+# so instead.
 broken_csb_advice() {
 	local kind full rest
 	while IFS=$'\t' read -r kind full rest; do
@@ -593,7 +594,11 @@ broken_csb_advice() {
 		*) continue ;;
 		esac
 		[ "$(broken_tag "${full}")" = "_csb" ] || continue
-		printf 'To rebuild the broken csb packages, run %s upgrade from a text console.\n' "${PROGRAM_NAME}"
+		if update_upgrade_refused; then
+			printf 'The broken csb packages are not rebuilt here: %s upgrade does not run on this system.\n' "${PROGRAM_NAME}"
+		else
+			printf 'To rebuild the broken csb packages, run %s upgrade from a text console.\n' "${PROGRAM_NAME}"
+		fi
 		return 0
 	done <"$1"
 	return 0
@@ -1257,6 +1262,7 @@ status_main() {
 		printf 'State: no new updates\n'
 		printf '  There are no new ChangeLog entries since the last `slackpkg update`.\n'
 		printf '  This does not mean that every package is up to date.\n'
+		update_pending_status_lines
 		update_sbo_status_lines
 		update_csb_status_lines
 		update_modules_status_line
@@ -1266,12 +1272,17 @@ status_main() {
 	updates-available)
 		printf 'State: updates available\n'
 		if [ "${ST_SLACKPKG_UPDATES}" = 1 ]; then
-			if update_upgrade_pending; then
+			if update_upgrade_pending && update_pending_ignored; then
+				# Entries of the check, or the packages that were counted
+				# when it ran: the stored result does not tell which.
+				printf '  The last check found Slackware updates.\n'
+			elif update_upgrade_pending; then
 				printf '  A run brought new ChangeLog entries, and their packages are not installed yet.\n'
 			else
 				printf '  There are new ChangeLog entries since the last `slackpkg update`.\n'
 			fi
 		fi
+		update_pending_status_lines
 		update_flatpak_status_line
 		update_sbo_status_lines
 		update_csb_status_lines
@@ -1283,6 +1294,7 @@ status_main() {
 		printf 'State: check failed\n'
 		printf '  The check did not get an answer: %s.\n' \
 			"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
+		update_pending_status_lines
 		update_flatpak_status_line
 		update_sbo_status_lines
 		update_csb_status_lines
@@ -1445,13 +1457,48 @@ update_upgrade_pending() {
 	)
 }
 
+# update_upgrade_refused - succeed when upgrade refuses on this system: the
+# gate of the cycle finds a mismatch. In a subshell, as update_upgrade_pending.
+update_upgrade_refused() {
+	(
+		cycle_config
+		! cycle_gate >/dev/null
+	)
+}
+
+# update_pending_ignored - succeed when a pending upgrade is not counted: no run
+# of upgrade could clear it, as the gate of the cycle finds a mismatch that
+# lasts: a known release other than current, a lilo or elilo configuration next
+# to GRUB, or a slackpkg variant that is not plain. A boot loader that is not
+# found (an EFI partition that is not mounted), an unknown release and the
+# mirrors can be passing: they do not hide the packages. In a subshell, as
+# update_upgrade_pending.
+update_pending_ignored() {
+	(
+		cycle_config
+		release=$(cycle_installed_release)
+		[ "${release:-current}" != current ] ||
+			[ "$(cycle_bootloader)" = several ] ||
+			[ "$(cycle_variant)" != plain ]
+	)
+}
+
+# update_pending_status_lines - the lines of `status` about an upgrade that a
+# run left pending and that is not counted, or nothing.
+update_pending_status_lines() {
+	update_upgrade_pending && update_pending_ignored || return 0
+	printf '  The last update run did not install the packages of its ChangeLog entries.\n'
+	printf '  They are not counted, because %s upgrade does not run on this system.\n' "${PROGRAM_NAME}"
+}
+
 # update_pending_apply - after update_classify: slackpkg finds nothing new
 # once a run has updated the ChangeLog, so when the packages of those entries
-# are not installed yet, the updates are still available.
+# are not installed yet, the updates are still available. Not where
+# update_pending_ignored: no run could end that answer there.
 update_pending_apply() {
 	CK_PENDING=0
 	[ "${CK_STATE}" = no-new-updates ] || return 0
-	update_upgrade_pending || return 0
+	update_upgrade_pending && ! update_pending_ignored || return 0
 	CK_PENDING=1
 	CK_STATE=updates-available
 	CK_LINE="The ChangeLog is up to date, but the packages of its new entries are not installed."
@@ -2480,6 +2527,10 @@ upgrade_preflight() {
 		upgrade_refuse "the pre-flight checks did not finish"
 	fi
 	if [ "${blocked}" -eq 1 ]; then
+		if [ "$(cycle_variant)" = slackpkg+ ]; then
+			printf '%s: slackpkg+ is installed, and upgrade does not run on a system that has it; its SBo, Flatpak and csb steps do not run there either\n' "${PROGRAM_NAME}" >&2
+			printf '%s: check, status, watch, broken and the tray still run here without root; they have not been tested with slackpkg+\n' "${PROGRAM_NAME}" >&2
+		fi
 		printf '%s: the run was not started\n' "${PROGRAM_NAME}" >&2
 		exit "${EXIT_REFUSED}"
 	fi
