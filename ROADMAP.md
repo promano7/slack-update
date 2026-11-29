@@ -692,7 +692,8 @@ make targets of its own. The design is
       `sudo make check-root` and a real run (2026-11-29, facts 187 and 188). It was not
       tagged: the messages about the text console then got "(tty)", at the author's
       request
-- [ ] Check the new release commit of 0.1.0 in the same way
+- [x] Check the new release commit of 0.1.0, `9f21118`, in the same way (2026-11-29,
+      facts 189 and 190)
 - [ ] Author: tag `v0.1.0` and push it
 - [ ] Author: make the repository public (the remote is private)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
