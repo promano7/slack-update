@@ -48,6 +48,7 @@ check_file() {
 check_file "${tray_dest}/usr/bin/slack-update-tray" 755
 check_file "${tray_dest}/usr/libexec/slack-update/slack-update-terminal" 755
 check_file "${tray_dest}/etc/xdg/autostart/slack-update-tray.desktop" 644
+check_file "${tray_dest}/usr/man/man1/slack-update-tray.1" 644
 for icon in ${icons}; do
 	check_file "${tray_dest}/usr/share/icons/hicolor/scalable/status/slack-update-${icon}.svg" 644
 done
@@ -88,6 +89,9 @@ make -C "${repo}" uninstall-tray DESTDIR="${other_dest}" >/dev/null 2>&1
 assert_equal "uninstall-tray keeps a libexec directory that is not empty" \
 	"slack-update-root" \
 	"$(ls "${other_dest}/usr/libexec/slack-update" 2>/dev/null)"
+assert_equal "uninstall-tray keeps the page of the command" \
+	"slack-update.1" \
+	"$(ls "${other_dest}/usr/man/man1" 2>/dev/null)"
 
 make -C "${repo}" uninstall-tray DESTDIR="${tray_dest}" >"${work}/out3" 2>&1
 assert_equal "uninstall-tray succeeds" 0 "$?"

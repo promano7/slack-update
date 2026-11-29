@@ -1,0 +1,262 @@
+.\" slack-update.1.in - the man page of slack-update
+.\"
+.\" Copyright (C) 2026 promano7
+.\"
+.\" This program is free software: you can redistribute it and/or modify
+.\" it under the terms of the GNU General Public License as published by
+.\" the Free Software Foundation, either version 3 of the License, or
+.\" (at your option) any later version.
+.\"
+.\" This program is distributed in the hope that it will be useful,
+.\" but WITHOUT ANY WARRANTY; without even the implied warranty of
+.\" MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+.\" GNU General Public License for more details.
+.\"
+.\" You should have received a copy of the GNU General Public License
+.\" along with this program.  If not, see <https://www.gnu.org/licenses/>.
+.TH SLACK-UPDATE 1 "" "slack-update @VERSION@"
+.SH NAME
+slack-update \- tell about, run and check Slackware updates
+.SH SYNOPSIS
+.B slack-update upgrade
+.RB [ \-\-sudo ]
+.RB [ \-\-no\-clean\-system ]
+.br
+.B slack-update attach
+.br
+.B slack-update broken
+.RB [ \-\-tsv ]
+.br
+.BR "slack-update check" " | " status " | " watch
+.br
+.BR "slack-update \-\-help" " | " \-\-version
+.SH DESCRIPTION
+.B slack-update
+tells you when updates exist, runs the update steps of Slackware in order with
+checks before and after them, and reports third-party packages that an upgrade
+has broken.
+It covers the stock packages through
+.BR slackpkg ,
+and when they are installed, the packages of SlackBuilds.org through
+.BR sbopkg ,
+Flatpak, and the Cinnamon SlackBuilds (csb).
+.PP
+Run it as a normal user.
+.B upgrade
+asks for root itself, once, and runs as root only on a configuration that has
+been tested; see
+.BR NOTES .
+.SH COMMANDS
+.TP
+.B upgrade
+Run
+.BR "slackpkg update" ,
+.BR install\-new ,
+.B upgrade\-all
+and
+.B clean\-system
+as root, in a
+.BR tmux (1)
+session, then check the kernel and the boot loader, update the SBo packages and
+Flatpak, and rebuild the csb packages when the run was started from a text
+console.
+slackpkg, sbopkg and Flatpak keep their own dialogs.
+A breakage check runs before and after, and a summary ends the run.
+.TP
+.B attach
+Attach again to the tmux session of a run, for example when its terminal was
+closed.
+.TP
+.B broken
+Report installed third-party packages that look broken: a library that they
+need no longer exists, or they have files for another version of Python.
+Nothing is changed.
+.TP
+.B check
+Ask slackpkg whether the mirror has new updates, ask also about SBo, Flatpak
+and csb, and store the result.
+.TP
+.B status
+Show the result of the last check.
+.TP
+.B watch
+Check now and then, and notify when updates become available.
+It is started at login by its autostart entry.
+.SH OPTIONS
+.TP
+.B \-\-sudo
+With
+.BR upgrade :
+get root with
+.BR sudo (8)
+instead of
+.BR su (1).
+.TP
+.B \-\-no\-clean\-system
+With
+.BR upgrade :
+do not run
+.BR "slackpkg clean\-system" .
+.TP
+.B \-\-tsv
+With
+.BR broken :
+print one line per finding, its fields separated by tabs: the kind
+.RB ( missing\-lib ,
+.B python\-dir
+or
+.BR bundled\-lib ),
+the package, the path, the missing library or
+.BR python=X.Y ,
+the package that shipped the library or
+.BR \- ,
+and
+.BR new ,
+.B known
+or
+.BR unknown .
+.TP
+.BR \-h ", " \-\-help
+Show a short help and exit.
+.TP
+.BR \-V ", " \-\-version
+Show the version and exit.
+.SH EXIT STATUS
+Every command exits with 64 on a wrong command line.
+.SS upgrade
+.TP
+.B 0
+Completed.
+.TP
+.B 1
+Completed with warnings.
+.TP
+.B 2
+Failed or cancelled at a step, or the run recorded no result.
+.TP
+.B 3
+Refused before anything ran.
+.TP
+.B 4
+The terminal was detached and the run goes on.
+.SS attach
+.TP
+.B 0
+Attached.
+.TP
+.B 3
+No run in progress.
+.SS broken
+.TP
+.B 0
+No broken package found.
+.TP
+.B 1
+At least one broken package.
+.TP
+.B 2
+The check was not completed.
+.SS check
+.TP
+.B 0
+No new updates.
+.TP
+.B 1
+Updates available.
+.TP
+.B 2
+The check failed or its result could not be stored; also as root, or while a
+run is in progress.
+.SS status
+.TP
+.B 0
+No new updates.
+.TP
+.B 1
+Updates available.
+.TP
+.B 2
+The last check failed.
+.TP
+.B 3
+Unknown: there is no valid check result.
+.SS watch
+.TP
+.B 0
+Normal end, or another watch of the same user is already running.
+.TP
+.B 2
+Refused: run as root, no state directory, its lock cannot be opened, or no
+session bus.
+.SH ENVIRONMENT
+.TP
+.B XDG_STATE_HOME
+The base of the state directory, by default
+.IR ~/.local/state .
+.TP
+.B XDG_CACHE_HOME
+The base of the caches, by default
+.IR ~/.cache .
+.SH FILES
+.TP
+.I ~/.local/state/slack\-update/
+The state directory: the last check result, the logs, and the files of the last
+run of this user.
+.TP
+.I ~/.cache/slack\-update/
+The copies of the SBo and csb repositories that the check reads.
+They can be deleted.
+.TP
+.I /var/lib/slack\-update/run.lock
+Held by root for a whole run.
+.TP
+.I /var/lib/slack\-update/run\-state
+The state of the last run.
+.TP
+.I /var/lib/slack\-update/csb/
+Root's copy of the csb repository.
+.TP
+.I /var/lib/slack\-update/csb\-work/
+The build directories of the csb step.
+.TP
+.I /var/lib/slack\-update/csb\-built
+The record of the last csb step that built something.
+.TP
+.I /var/log/slack\-update/run\-*/
+The journal and the logs of each of the last 50 runs.
+.TP
+.I @LIBEXECDIR@/slack\-update/slack\-update\-root
+The part of
+.B upgrade
+that runs as root.
+It is not meant to be run by hand.
+.TP
+.I @SYSCONFDIR@/xdg/autostart/slack\-update\-watch.desktop
+Starts
+.B slack-update watch
+at login.
+.SH NOTES
+.B upgrade
+runs only on Slackware \-current with GRUB on EFI and plain slackpkg.
+On anything else it refuses before it asks for a password, and says which value
+it found.
+It also refuses while slackpkg+ is installed.
+.PP
+No other command needs root.
+.BR broken ,
+.B check
+and
+.B watch
+refuse to run as root.
+.PP
+"No breakage detected" means only that the checks of
+.B broken
+found nothing; its report lists what they do not see.
+.PP
+The manual of the program is
+.I docs/manual.md
+in the source.
+.SH SEE ALSO
+.BR slack-update-tray (1),
+.BR slackpkg (8),
+.BR tmux (1)

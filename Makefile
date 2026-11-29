@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-VERSION = 0.0.1
+VERSION = 0.1.0
 
 PREFIX  = /usr
 BINDIR  = $(PREFIX)/bin
@@ -23,6 +23,8 @@ LIBEXECDIR = $(PREFIX)/libexec
 DESTDIR =
 SYSCONFDIR = /etc
 DATADIR = $(PREFIX)/share
+# Slackware keeps its pages here; /usr/share/man is a link to it.
+MANDIR  = $(PREFIX)/man
 
 BUILD_DIR = build
 
@@ -69,7 +71,7 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 .PHONY: all check check-root check-tray tray lint install uninstall \
 	install-tray uninstall-tray clean
 
-all: $(SCRIPTS)
+all: $(SCRIPTS) $(BUILD_DIR)/slack-update.1
 
 # Each script is its .in file with the version and the libexec directory
 # filled in, the line "# @CYCLE_COMMON@" replaced by src/cycle-common.sh and
@@ -91,6 +93,13 @@ $(BUILD_DIR)/slack-update-root: src/slack-update-root.in src/cycle-common.sh src
 		-e '/^# @CSB_COMMON@$$/{r src/csb-common.sh' -e 'd;}' $< > $@
 	chmod 755 $@
 
+# The man pages, with the version and the directories filled in.
+$(BUILD_DIR)/%.1: man/%.1.in Makefile
+	mkdir -p $(BUILD_DIR)
+	sed -e 's|@VERSION@|$(VERSION)|g' -e 's|@LIBEXECDIR@|$(LIBEXECDIR)|g' \
+		-e 's|@SYSCONFDIR@|$(SYSCONFDIR)|g' -e 's|@DATADIR@|$(DATADIR)|g' \
+		$< > $@
+
 check: all lint
 	SLACK_UPDATE=$(CURDIR)/$(BUILD_DIR)/slack-update \
 	SLACK_UPDATE_ROOT_PHASE_BUILT=$(CURDIR)/$(BUILD_DIR)/slack-update-root \
@@ -102,7 +111,8 @@ check: all lint
 		echo "check: gio-2.0 or dbusmenu-glib-0.4 not found; the tray tests were skipped"; \
 	fi
 
-tray: $(BUILD_DIR)/slack-update-tray $(BUILD_DIR)/slack-update-terminal
+tray: $(BUILD_DIR)/slack-update-tray $(BUILD_DIR)/slack-update-terminal \
+		$(BUILD_DIR)/slack-update-tray.1
 
 # The wrapper that keeps the terminal window open after a run.
 $(BUILD_DIR)/slack-update-terminal: src/slack-update-terminal.in Makefile
@@ -162,12 +172,15 @@ install: all
 	install -d $(DESTDIR)$(SYSCONFDIR)/xdg/autostart
 	install -m 644 data/slack-update-watch.desktop \
 		$(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-watch.desktop
+	install -d $(DESTDIR)$(MANDIR)/man1
+	install -m 644 $(BUILD_DIR)/slack-update.1 $(DESTDIR)$(MANDIR)/man1/slack-update.1
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/slack-update
 	rm -f $(DESTDIR)$(LIBEXECDIR)/slack-update/slack-update-root
 	-rmdir $(DESTDIR)$(LIBEXECDIR)/slack-update
 	rm -f $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-watch.desktop
+	rm -f $(DESTDIR)$(MANDIR)/man1/slack-update.1
 
 # The tray has install rules of its own, as it has build rules of its own.
 TRAY_ICONS = running available failed none unknown
@@ -181,6 +194,9 @@ install-tray: tray
 	install -d $(DESTDIR)$(SYSCONFDIR)/xdg/autostart
 	install -m 644 data/slack-update-tray.desktop \
 		$(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-tray.desktop
+	install -d $(DESTDIR)$(MANDIR)/man1
+	install -m 644 $(BUILD_DIR)/slack-update-tray.1 \
+		$(DESTDIR)$(MANDIR)/man1/slack-update-tray.1
 	install -d $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/status
 	for icon in $(TRAY_ICONS); do \
 		install -m 644 data/icons/slack-update-$$icon.svg \
@@ -195,6 +211,7 @@ uninstall-tray:
 	rm -f $(DESTDIR)$(LIBEXECDIR)/slack-update/slack-update-terminal
 	-rmdir $(DESTDIR)$(LIBEXECDIR)/slack-update
 	rm -f $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/slack-update-tray.desktop
+	rm -f $(DESTDIR)$(MANDIR)/man1/slack-update-tray.1
 	for icon in $(TRAY_ICONS); do \
 		rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/status/slack-update-$$icon.svg; \
 	done

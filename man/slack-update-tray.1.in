@@ -1,0 +1,107 @@
+.\" slack-update-tray.1.in - the man page of slack-update-tray
+.\"
+.\" Copyright (C) 2026 promano7
+.\"
+.\" This program is free software: you can redistribute it and/or modify
+.\" it under the terms of the GNU General Public License as published by
+.\" the Free Software Foundation, either version 3 of the License, or
+.\" (at your option) any later version.
+.\"
+.\" This program is distributed in the hope that it will be useful,
+.\" but WITHOUT ANY WARRANTY; without even the implied warranty of
+.\" MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+.\" GNU General Public License for more details.
+.\"
+.\" You should have received a copy of the GNU General Public License
+.\" along with this program.  If not, see <https://www.gnu.org/licenses/>.
+.TH SLACK-UPDATE-TRAY 1 "" "slack-update @VERSION@"
+.SH NAME
+slack-update-tray \- show the Slackware update state in the tray
+.SH SYNOPSIS
+.B slack-update-tray
+.RB [ \-\-version ]
+.SH DESCRIPTION
+.B slack-update-tray
+shows the result of the last update check as an icon in the tray, and starts
+.B slack-update upgrade
+from its menu.
+It displays what
+.B check
+and
+.B upgrade
+of
+.BR slack-update (1)
+write.
+It checks nothing itself, sends no notification and never runs as root.
+Everything that its menu does is also a command.
+.PP
+It waits up to 120 seconds for a tray host, a panel that shows StatusNotifier
+items.
+When there is none, it writes one line to its log and ends.
+.SH MENU
+The left and the right click open the same menu.
+.TP
+.B Check now
+Runs
+.BR "slack-update check" ,
+with no terminal.
+.TP
+.B Show status
+Opens a terminal that runs
+.BR "slack-update status" .
+.TP
+.B Update
+Opens a terminal that runs
+.BR "slack-update upgrade" .
+While a run is going on the entry reads
+.B Show the running update
+and runs
+.BR "slack-update attach" .
+.PP
+The terminal is the one your desktop is set to on Cinnamon, KDE Plasma and
+Xfce, and
+.BR xterm (1)
+elsewhere, or when that terminal is not found.
+.SH OPTIONS
+.TP
+.B \-\-version
+Show the version and exit.
+.SH EXIT STATUS
+.TP
+.B 0
+Normal end, no tray host was found, or another tray is already running in this
+session.
+.TP
+.B 2
+Refused: run as root, or no session bus.
+.TP
+.B 64
+Wrong command line.
+.SH ENVIRONMENT
+.TP
+.B XDG_CURRENT_DESKTOP
+The desktop, which decides the terminal.
+.TP
+.B XDG_STATE_HOME
+The base of the state directory, by default
+.IR ~/.local/state .
+.SH FILES
+.TP
+.I ~/.local/state/slack\-update/
+The state directory of
+.BR slack-update (1),
+which the tray reads.
+.TP
+.I ~/.local/state/slack\-update/tray.log
+What the tray did, at most its last 1100 lines.
+.TP
+.I @SYSCONFDIR@/xdg/autostart/slack\-update\-tray.desktop
+Starts the tray at login.
+.TP
+.I @LIBEXECDIR@/slack\-update/slack\-update\-terminal
+Keeps the terminal open after a command started from the menu.
+.TP
+.I @DATADIR@/icons/hicolor/scalable/status/slack\-update\-*.svg
+The icons.
+.SH SEE ALSO
+.BR slack-update (1)
