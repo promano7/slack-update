@@ -169,11 +169,15 @@ about Slackware. The status file keeps which case it is:
 | --- | --- | --- |
 | `no-list` | `/var/lib/slackpkg/pkglist` is missing or empty; slackpkg would update its lists instead of checking | a `slackpkg update` as root |
 | `old-list` | the stored lists were made with slackpkg+, which is removed or turned off | the same |
-| `unknown-marker` | `/var/lib/slackpkg/CHECKSUMS.md5.asc` does not say clearly whether slackpkg+ made it, or is missing or empty while slackpkg+ is installed | the same |
+| `unknown-marker` | `/var/lib/slackpkg/CHECKSUMS.md5.asc` does not say clearly whether slackpkg+ made it; or it is missing, empty or not readable by you while slackpkg+ is installed | the same; for a file you cannot read, its permissions |
 | `other-directory` | slackpkg+ is installed and `WORKDIR` in `slackpkg.conf` is not `/var/lib/slackpkg` | removing slackpkg+, or the standard `WORKDIR` |
 
 On a system without slackpkg+ that has another `WORKDIR`, the check does not look at
 the lists and calls slackpkg as usual.
+
+The status file also keeps what is known of the slackpkg+ repositories: `plus` is
+`absent` (nothing to say), `none` (no change seen), `changed` or `unknown`, and
+`plus_repos` holds the names, separated by commas, when `plus` is `changed`.
 
 ### SlackBuilds.org
 

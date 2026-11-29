@@ -148,6 +148,11 @@ lines, so slackpkg always finds a difference (facts 181 and 182). The answer say
 nothing about Slackware, so it is a failed check and not "updates available". After
 a removal, `slack-update upgrade` runs and its `slackpkg update` clears it.
 
+No table means that nothing but blank lines follows the sentence, the first one when
+there are two. Other text after it, with no header or with a header that is not the
+known one, is `unrecognised` (decided while building: the text of `old-list` would
+say that slackpkg+ is removed when only its output changed).
+
 The mirror was measured with 404, a refused connection, a captive portal page and
 no answer (fact 180); the four outputs are the same. Any other FATAL stays
 `unrecognised`.

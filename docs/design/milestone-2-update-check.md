@@ -91,6 +91,12 @@ together):
 | `slackpkg` cannot be run | `check-failed` | `no-slackpkg` |
 | anything else | `check-failed` | `unrecognised` |
 
+Milestone 9b ([milestone-9b-check.md](milestone-9b-check.md)) adds to this: slackpkg
+may not be called at all (reason `update-needed`, whose code is in `detail`), the
+first two rows are read differently where slackpkg+ has a part in the answer, and
+exit 2 with its text about the mirror is `mirror-unreachable`. The status file gets
+the keys `plus` and `plus_repos`, and field 5 of the log the names of repositories.
+
 The exact lines of the first two rows are matched as whole lines. A process
 named by a lock file is running when `/proc/<pid>` exists.
 
@@ -269,7 +275,7 @@ notified=updates-available
 | `format` | `1`. |
 | `state` | One of the states above, except `unknown`. |
 | `reason` | The reason for `check-failed`; empty otherwise. |
-| `detail` | The stored output line for `unrecognised`, in printable ASCII; empty otherwise. |
+| `detail` | The stored output line for `unrecognised`, in printable ASCII; the code of the case for `update-needed`; empty otherwise. |
 | `checked` | Time of the last check, in seconds since the epoch. |
 | `succeeded` | Time of the last check that was not `check-failed`; `0` if none. |
 | `failures` | Number of consecutive failed checks; `0` after a success. |
@@ -295,10 +301,6 @@ temporary file is removed, the old `status` is left as it was, and `check`
 exits 2.
 
 ### The log
-
-Milestone 9b adds the reason `update-needed`, the keys `plus` and `plus_repos` and,
-in field 5 below, the names of slackpkg+ repositories; see
-[milestone-9b-check.md](milestone-9b-check.md).
 
 `check.log` has one tab-separated line per check:
 

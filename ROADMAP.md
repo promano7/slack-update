@@ -59,8 +59,9 @@ passes `make check`, and `sudo make check-root` passed (fact 173). slackpkg+
 1.8.4 was measured on the test machine (facts 176 to 182). D29 to D32 were settled
 the same day, and the design of stage 9b is
 `docs/design/milestone-9b-check.md` (plan in
-`docs/superpowers/plans/2026-11-29-milestone-9b.md`); it is not built yet.
-Publication is now Milestone 10 and comes after it.
+`docs/superpowers/plans/2026-11-29-milestone-9b.md`). It is built and passes
+`make check`; the milestone waits for the author's confirmation on the test
+machine. Publication is now Milestone 10 and comes after it.
 
 ## How to read this file
 
@@ -643,11 +644,12 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
       steps of the brief, and record the facts (2026-11-29, facts 176 to 182)
 - [x] Settle D29 to D32, and write the design from the measurement (2026-11-29;
       [docs/design/milestone-9b-check.md](docs/design/milestone-9b-check.md))
-- [ ] 9b, after the measurement: a check that can never become `slackpkg update`
+- [x] 9b, after the measurement: a check that can never become `slackpkg update`
       (D31, and a missing package list on any system), the reading of its output,
-      and the repositories with news in `status` (D29 and D30)
-- [ ] Fixtures from the captured output in `make check`; `sudo make check-root`
-      when the shared files have changed
+      and the repositories with news in `status` (D29 and D30) (2026-11-29)
+- [x] Fixtures from the captured output in `make check` (2026-11-29, passed at
+      `4b204ea`); `sudo make check-root` is not needed, as the shared files and the
+      root phase have not changed
 - [ ] Author: confirm the build on the test machine with slackpkg+ 1.8.4, after a
       snapshot, and record the facts
 
