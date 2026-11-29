@@ -58,8 +58,9 @@ purpose (fact 171), both from a text console. Milestone 9
 passes `make check`, and `sudo make check-root` passed (fact 173). slackpkg+
 1.8.4 was measured on the test machine (facts 176 to 182). D29 to D32 were settled
 the same day, and the design of stage 9b is
-`docs/design/milestone-9b-check.md`; it is not built yet. Publication is now
-Milestone 10 and comes after it.
+`docs/design/milestone-9b-check.md` (plan in
+`docs/superpowers/plans/2026-11-29-milestone-9b.md`); it is not built yet.
+Publication is now Milestone 10 and comes after it.
 
 ## How to read this file
 
