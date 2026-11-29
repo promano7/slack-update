@@ -692,6 +692,13 @@ prints nothing about csb: no step, no question and no line in the summary.
   found csb updates, or the breakage check before it found broken `_csb`
   packages), "Next" says "csb updates are pending: run slack-update upgrade
   from a text console".
+  When it is known that there was nothing to do, the summary at the end of the
+  run says `nothing` ("no csb update is pending; csb packages are built only
+  from a text console") instead of `skipped`: the update check after the run
+  found no csb update, and the breakage checks before and after it finished and
+  found no broken `_csb` package. The summary of the root phase, printed before
+  those checks, and the recorded result (`result_csb`) say `skipped` in both
+  cases.
 - A terminal that is not a text console is attached to the run's tmux session
   at the question, for example `slack-update attach` from a terminal of the
   desktop, or from an ssh login: the tool cannot tell those apart, and any
@@ -989,7 +996,7 @@ in both cases. With at least one `_csb` package installed, a line `csb` follows
 | Result of a step | Meaning |
 | --- | --- |
 | `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
-| `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. |
+| `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. For `csb`, in the summary at the end of the run only: the step was skipped because the run was not on a text console, and nothing was pending. |
 | `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak, `sbo` and `csb`: you answered no to the question. |
 | `unchanged` | Flatpak only: it exited with 0 and changed nothing. The refs still pending are named. |
 | `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The `sbo`, a Flatpak or the `csb` step was not run: an earlier step failed, the kernel check failed, there is no sbopkg or Flatpak, the configuration of sbopkg does not fit, or (for `sbo`) every update is blocked, or (for `csb`) the run was started from a graphical session or a terminal that is not a text console is attached. The reason says which. |

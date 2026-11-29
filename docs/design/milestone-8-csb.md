@@ -286,6 +286,12 @@ The packages are built in the order of `BUILD_ORDER`.
    run found csb updates or the run passed broken `_csb` packages to the root
    phase; the same holds for the skips of step 6. *(fix after the final
    review, 2026-11-28)*
+   When the skip is known to have had no effect, the summary of the front end
+   says `nothing` instead of `skipped`: `ST_CSB` is `none` in an update check
+   not older than the end of the run, both breakage checks finished with no
+   broken `_csb` package, and the step left no `csb-results`. `run-state` and
+   the root phase's own summary keep `skipped`. *(2026-11-29: a run from the
+   desktop said `skipped` each time, also with nothing to build)*
    The run lives in tmux and `slack-update attach` can join it from a
    terminal inside the desktop, so the session is checked a second time at
    step 6 (below). (Settled on the designer's advice, accepted by the author

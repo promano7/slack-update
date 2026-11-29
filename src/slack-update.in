@@ -3123,6 +3123,22 @@ upgrade_csb_new_broken() {
 	return 1
 }
 
+# upgrade_csb_not_needed - succeed when the step csb was skipped for a
+# graphical session (csb_skip in run-state) but is known to have had nothing
+# to do: the step did not begin (it left no csb-results), the update check
+# after the run found no csb update (ST_CSB none, from a check not older than
+# the end of the run), and the breakage checks before and after the run, both
+# finished, found no broken _csb package.
+upgrade_csb_not_needed() {
+	[ "${RS_RESULT_CSB}|${RS_CSB_SKIP}" = "skipped|graphical" ] || return 1
+	[ "${ST_CSB:-absent}" = none ] || return 1
+	[[ "${ST_CHECKED:-}" =~ ^[0-9]+$ ]] && [[ "${RS_ENDED}" =~ ^[0-9]+$ ]] || return 1
+	[ "${ST_CHECKED}" -ge "${RS_ENDED}" ] || return 1
+	[ "${UPGRADE_BREAKAGE:-}" = compared ] && [ -z "${UPGRADE_CSB_BROKEN:-}" ] || return 1
+	! upgrade_csb_new_broken || return 1
+	! upgrade_csb_results_read
+}
+
 # upgrade_csb_next DIR - add the Next items for the csb step to the array
 # "next" of upgrade_summary_next, which calls it. DIR is the run directory.
 # csb_skip in run-state, written by the root step, says that the step was
@@ -3250,7 +3266,8 @@ upgrade_summary_next() {
 # UPGRADE_CODE: the code of the root phase's result (0 completed, 1 completed
 # with warnings, 2 otherwise), at least 1 after a warning of the breakage
 # check or a failed or cancelled flatpak-user step. run-state keeps the root
-# phase's result only.
+# phase's result only. A csb step skipped for a graphical session is shown as
+# nothing when upgrade_csb_not_needed succeeds; run-state keeps the skip.
 upgrade_summary() {
 	# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
 	local state=${RS_STATE} reason=${RS_REASON} breakage=0 sbo=0 csb=0 step key result why warning width=13
@@ -3299,6 +3316,9 @@ upgrade_summary() {
 		why=RS_REASON_${key^^}
 		if [ "${state}" = in-progress ] && [ "${step}" = "${RS_STEP}" ] && [ -z "${!result}" ]; then
 			upgrade_result_line "${step}" interrupted "" "${width}"
+		elif [ "${step}" = csb ] && upgrade_csb_not_needed; then
+			upgrade_result_line csb nothing \
+				"no csb update is pending; csb packages are built only from a text console" "${width}"
 		else
 			upgrade_result_line "${step}" "${!result}" "${!why}" "${width}"
 		fi

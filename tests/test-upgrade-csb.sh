@@ -324,6 +324,72 @@ assert_equal "graphical, nothing pending: the summary asks for no text-console r
 	"$(summary | grep -c 'run slack-update upgrade from a text console')"
 assert_equal "graphical, nothing pending: no --csb-broken" 0 "$(phase_args | grep -c -e '--csb-broken')"
 
+# new_no_update - a fresh fixture whose csb has no update for foo. The clock
+# of the update check is in the future, so that its answer is not older than
+# the end of the run.
+new_no_update() {
+	new_upgrade
+	csb_dir="${FIXTURE}/csb-remote"
+	csb_repo_new "${csb_dir}" master foo
+	csb_repo_pkg "${csb_dir}" foo 1.0 1
+	csb_repo_commit "${csb_dir}" first
+	export SLACK_UPDATE_CSB_URL="file://${csb_dir}"
+	clock_set 9000000000
+	seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
+}
+
+NOTHING_LINE="csb           nothing (no csb update is pending; csb packages are built only from a text console)"
+SKIPPED_LINE="csb           skipped (${GRAPHICAL_REASON})"
+
+# --- skipped for a graphical session, the check found no csb update ---
+new_no_update
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "no update: exit 0" 0 "${STATUS}"
+assert_contains "no update: the csb line says nothing is pending" "${NOTHING_LINE}" "$(summary)"
+assert_equal "no update: no skipped csb line" 0 "$(summary | grep -cE '^  csb +skipped')"
+assert_equal "no update: no csb Next line" 0 "$(next_lines | grep -c 'csb')"
+assert_equal "no update: run-state keeps the skip" skipped \
+	"$(sed -n 's/^result_csb=//p' "${RUN_STATE}")"
+
+# --- the same, where one condition of "nothing" does not hold: skipped ---
+new_no_update
+break_file foo
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "no update, broken before: skipped" "${SKIPPED_LINE}" "$(summary)"
+
+new_no_update
+break_after foo
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "no update, broken by the run: skipped" "${SKIPPED_LINE}" "$(summary)"
+
+new_no_update
+printf 'exit 1\n' >"${FIXTURE}/bin/python3"
+run_with $'y\ny\n\n' upgrade
+assert_contains "no update, no comparison: the run went on" "==> Summary of the run" "${OUT}"
+assert_contains "no update, no comparison: skipped" "${SKIPPED_LINE}" "$(summary)"
+
+new_no_update
+export SLACK_UPDATE_CSB_URL="file://${FIXTURE}/no-such-csb"
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "the csb query failed: skipped" "${SKIPPED_LINE}" "$(summary)"
+
+new_no_update
+clock_set 1794484800
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "no update, an answer older than the run: skipped" "${SKIPPED_LINE}" "$(summary)"
+
+new_no_update
+seed "" "" skipped "the kernel check failed" ""
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "no update, skipped for another reason: skipped" \
+	"csb           skipped (the kernel check failed)" "$(summary)"
+
+new_no_update
+seed "" "" skipped "no terminal is attached to the run; csb packages are built only from a text console" "" graphical
+result bar - 1.0-1 - note "not installed" -
+run_with "${ANSWERS_OK}" upgrade
+assert_contains "no update, the step began: skipped" "csb           skipped (no terminal" "$(summary)"
+
 # --- skipped for a graphical session, only broken csb packages pending ---
 # The update check after the run fails (no csb repository), so only the
 # names passed with --csb-broken are pending.
