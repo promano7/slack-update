@@ -51,8 +51,10 @@ run the command that `broken` printed repaired a broken `_SBo` package (fact
 check, the step `csb` of the run and the advice of `broken`. `sudo make
 check-root` passed with its two csb runs (fact 168), real run 27 updated eight
 csb packages (fact 170), and real run 28 rebuilt three that were broken on
-purpose (fact 171), both from a text console. What is left is the
-publication.
+purpose (fact 171), both from a text console. Milestone 9
+(coexistence with slackpkg+; brief in
+`docs/design/milestone-9-slackpkgplus-brief.md`) was agreed on 2026-11-29 and is
+not started. Publication is now Milestone 10 and comes after it.
 
 ## How to read this file
 
@@ -611,7 +613,31 @@ the three in `BUILD_ORDER` order, and `broken` then reported no breakage (fact
 check-root` passed (fact 168). The branch of a stable release is tested in
 `make check` only.
 
-## Publication
+## Milestone 9 - Coexistence with slackpkg+
+
+Goal: on a system with slackpkg+ installed, slack-update gives correct results,
+shows which slackpkg+ repositories have news, and runs nothing as root.
+`slack-update upgrade` goes on refusing there, its SBo, Flatpak and csb steps
+included, and says that slackpkg+ is the reason and what still works. Brief:
+[docs/design/milestone-9-slackpkgplus-brief.md](docs/design/milestone-9-slackpkgplus-brief.md).
+
+- [x] Write the brief and run its review (2026-11-29)
+- [ ] Settle D28
+- [ ] 9a, no measurement needed: the stock rule of `broken` and the source named
+      by a csb conflict (D28), `upgrade_pending` on a system where `upgrade`
+      refuses, the text of the refusal, the csb advice of `broken`, and the README
+- [ ] Author: measure slackpkg+ on the test machine after a snapshot, with the
+      steps of the brief, and record the facts
+- [ ] Settle D29 to D32, and write the design from the measurement
+- [ ] 9b, after the measurement: a check that can never become `slackpkg update`
+      (D31), the reading of its output, and the repositories with news in
+      `status` (D29 and D30)
+- [ ] Fixtures from the captured output in `make check`; `sudo make check-root`
+      when the shared files have changed
+
+Exit criteria: proposed in the brief, settled with the design.
+
+## Milestone 10 - Publication
 
 The first public version contains Milestones 1, 2 and 3. It has no tray icon.
 Milestones 4 to 8 are added to later versions one at a time.
@@ -663,6 +689,11 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
+| D28 | Milestone 9a | Is a package stock when its name and its tag are on a stock line of `pkglist`? Today `broken` takes every name in that file as stock, and slackpkg+ adds its repositories to it. Stock packages can carry a tag (`emacs 2_regular`, `slackpkg+ 1alien`), so the terms above change too. |
+| D29 | Milestone 9b | Does news of a slackpkg+ repository change the state, the icon or a notification? Recommended: no, a line of `status` only. |
+| D30 | Milestone 9b | What does the check say when a repository, or the mirror, does not answer? |
+| D31 | Milestone 9b | What does the check do when slackpkg+ would turn `check-updates` into `update` (just installed, or turned off)? |
+| D32 | Milestone 9 | Do the corrections of `broken` and `check` ship with the first public version, and is there a support matrix row for slackpkg+? |
 
 ## Decision log
 
@@ -724,3 +755,4 @@ settled decision moves to the decision log.
 | 2026-11-27 | D23: SBo upgrades come first, then the breakage check, then the rebuild advice, the order the run already has; broken packages are not added to the build set of `sbo`. `broken` adds, for the broken `_SBo` packages, one `sbopkg -i` command in dependency order, read from sbopkg's local copy of the repository, and says why a package gets none (older in the repository, not in it, blacklisted, kernel modules with a restart pending); `--tsv` and the exit codes do not change. The run's summary shows the same advice for the new findings. After a run that leaves a restart pending, `run-state` records the `_SBo` kernel-module packages; the summary gives their command for after the restart, and once the new kernel runs `watch` sends one notification per kernel and `status` names them until they are rebuilt. No new kind of finding (D5). Details in `docs/design/milestone-7-rebuild-advice.md`. |
 | 2026-11-27 | D23, the command form: the advice keeps one quoted `sbopkg -i "A B"` for several packages, not one line per package. Measured (facts 155 and 156): the packages are built in the order given, the queue question is asked only for a name with a queue file (as separate commands would), the question to proceed is asked once, and a failed build stops on sbopkg's own question to continue, abort or retry, with a warning about dependencies. The advice adds no line about a failed build. |
 | 2026-11-28 | D24: csb packages are rebuilt one at a time, in the order of `BUILD_ORDER`: the installed `_csb` packages that csb changed, the `_csb` packages the breakage check found broken before the run, and the names csb added since the last build; a name installed from another source is never built and is named. The tool runs each SlackBuild itself, not `build-cinnamon.sh`, and stops at the first failure. The rebuild is the last step of `slack-update upgrade`, after `flatpak-system`; it is skipped when the run was started from a graphical session or when a terminal that is not a text console is attached at its question. The checkout is a root-owned git clone in `/var/lib/slack-update/csb`, built in `/var/lib/slack-update/csb-work/`; the branch is `master` on -current and the release's branch on a stable release, and csb is not supported when that branch does not exist. No baseline is needed: each installed package is compared with its SlackBuild. Details in `docs/design/milestone-8-csb.md`. |
+| 2026-11-29 | Milestone 9 is coexistence with slackpkg+, and Publication becomes Milestone 10. The author first proposed to integrate slackpkg+ in the cycle; that was dropped for now because slackpkg+ 1.8.4 (read in source, not run) accepts a repository without a signature, aborts the whole update on one bad signature, makes `clean-system` list the packages of an unreachable repository and refuses `ROOT`, and the tool cannot rebuild a broken binary package. Conflicts with the slackpkg+ repositories were part of the proposal and were removed after the review: nothing is installed there, so the warning would protect nothing. |
