@@ -7,6 +7,7 @@
 # SUB.N.status or SUB.status (default 0). Every call is logged in calls.log.
 # SUB is the first argument that does not start with a dash; the options
 # before it are logged as one extra field, opts=OPTIONS.
+# SLACKPKGPLUS of the environment, when it is set, is logged as the last field.
 #
 # Copyright (C) 2026 promano7
 #
@@ -48,6 +49,7 @@ clock=-
 [ -n "${FAKE_CLOCK_FILE:-}" ] && [ -f "${FAKE_CLOCK_FILE}" ] && clock=$(cat "${FAKE_CLOCK_FILE}")
 extra=""
 [ "${#opts[@]}" -eq 0 ] || extra=$(printf '\topts=%s' "${opts[*]}")
+[ -z "${SLACKPKGPLUS+x}" ] || extra=${extra}$(printf '\tSLACKPKGPLUS=%s' "${SLACKPKGPLUS}")
 printf '%s\tLC_ALL=%s\tclock=%s%s\n' "${sub}" "${LC_ALL:-}" "${clock}" "${extra}" >>"${dir}/calls.log"
 
 # pick EXT - print the path of SUB.N.EXT, else SUB.EXT, if either exists.

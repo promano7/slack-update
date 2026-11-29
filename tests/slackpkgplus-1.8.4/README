@@ -1,0 +1,13 @@
+What "slackpkg check-updates" printed with slackpkg+ 1.8.4 and slackpkg 16.0.1
+on Slackware64 -current, captured on 2026-11-29 (fact 176 of
+docs/verified-facts.md). The commands were run as a user, with LC_ALL=C,
+standard input from /dev/null, and standard output and error on one stream.
+The files are the captures, unchanged; do not edit them. The first part of a
+name is the step of the measurement in
+docs/design/milestone-9-slackpkgplus-brief.md.
+
+NAME.out      the output
+NAME.status   the exit code
+marker.asc    the stored CHECKSUMS.md5.asc after an update with slackpkg+
+invalid.asc   the same, after an update with both repositories down
+plain.asc     the same file before slackpkg+ was installed

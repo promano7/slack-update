@@ -1,0 +1,5 @@
+
+mkdir: cannot create directory '//var/lib/slackpkg/cache': Permission denied
+find: '//var/lib/slackpkg/cache': No such file or directory
+Slackpkg: No updated packages since last check.
+

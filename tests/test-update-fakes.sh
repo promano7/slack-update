@@ -55,6 +55,16 @@ assert_contains "slackpkg logs LC_ALL" "LC_ALL=C" \
 assert_contains "slackpkg logs the clock" "clock=1794484800" \
 	"$(sed -n 1p "${FAKE_SLACKPKG_DIR}/calls.log")"
 
+SLACKPKGPLUS=off "${SLACK_UPDATE_SLACKPKG}" check-updates >/dev/null 2>&1
+assert_equal "slackpkg logs SLACKPKGPLUS last" "SLACKPKGPLUS=off" \
+	"$(tail -n 1 "${FAKE_SLACKPKG_DIR}/calls.log" | awk -F '\t' '{ print $NF }')"
+SLACKPKGPLUS="" "${SLACK_UPDATE_SLACKPKG}" check-updates >/dev/null 2>&1
+assert_equal "slackpkg logs an empty SLACKPKGPLUS" "SLACKPKGPLUS=" \
+	"$(tail -n 1 "${FAKE_SLACKPKG_DIR}/calls.log" | awk -F '\t' '{ print $NF }')"
+env -u SLACKPKGPLUS "${SLACK_UPDATE_SLACKPKG}" check-updates >/dev/null 2>&1
+assert_equal "slackpkg logs no SLACKPKGPLUS when it is unset" 0 \
+	"$(tail -n 1 "${FAKE_SLACKPKG_DIR}/calls.log" | grep -c SLACKPKGPLUS)"
+
 # A .run script and a .sleep file.
 printf 'echo ran >"${FAKE_SLACKPKG_DIR}/ran"\n' >"${FAKE_SLACKPKG_DIR}/update.run"
 "${SLACK_UPDATE_SLACKPKG}" update >/dev/null 2>&1
