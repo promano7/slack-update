@@ -59,9 +59,9 @@ passes `make check`, and `sudo make check-root` passed (fact 173). slackpkg+
 1.8.4 was measured on the test machine (facts 176 to 182). D29 to D32 were settled
 the same day, and the design of stage 9b is
 `docs/design/milestone-9b-check.md` (plan in
-`docs/superpowers/plans/2026-11-29-milestone-9b.md`). It is built and passes
-`make check`; the milestone waits for the author's confirmation on the test
-machine. Publication is now Milestone 10 and comes after it.
+`docs/superpowers/plans/2026-11-29-milestone-9b.md`). It passes `make check`,
+and the confirmation on the test machine with slackpkg+ 1.8.4 closed the milestone
+on 2026-11-29 (fact 184). Publication is now Milestone 10 and comes next.
 
 ## How to read this file
 
@@ -650,13 +650,13 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
 - [x] Fixtures from the captured output in `make check` (2026-11-29, passed at
       `4b204ea`); `sudo make check-root` is not needed, as the shared files and the
       root phase have not changed
-- [ ] Author: confirm the build on the test machine with slackpkg+ 1.8.4, after a
-      snapshot, and record the facts
+- [x] Author: confirm the build on the test machine with slackpkg+ 1.8.4, after a
+      snapshot, and record the facts (2026-11-29, fact 184)
 
 Exit criteria, settled with the design (2026-11-29): every captured output has its
 expected result in `make check` and every changed copy gives `unrecognised`; the
 tests of a plain system pass unchanged; the confirmation above shows the three
-cases that the design names.
+cases that the design names. All met on 2026-11-29 (fact 184).
 
 ## Milestone 10 - Publication
 

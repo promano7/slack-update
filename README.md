@@ -7,7 +7,7 @@ report third-party packages that an update has broken.
 
 ## Status
 
-The project has closed milestones 0 to 8. The installed command can run the
+The project has closed milestones 0 to 9. The installed command can run the
 stock Slackware update cycle in a terminal with checks, guards and a summary
 (`slack-update upgrade` and `attach`, below), report third-party packages that
 an upgrade has broken (`slack-update broken`) and tell when new Slackware
@@ -1346,7 +1346,8 @@ slack-update does not use slackpkg+. `check`, `status`, `broken` and the refusal
 `upgrade` were measured with slackpkg+ 1.8.4 and slackpkg 16.0.1 on 2026-11-29, on
 Slackware64 -current (facts 176 to 182 of
 [docs/verified-facts.md](docs/verified-facts.md)); `check` and `status` were then
-changed from that measurement, and the changes are tested with the captured output.
+changed from that measurement. The changes are tested with the captured output, and
+were confirmed on the same versions (fact 184).
 Not measured: any other version, a system without the 32-bit loader, `watch` and the
 tray (they use the same check).
 
