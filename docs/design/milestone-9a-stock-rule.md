@@ -55,7 +55,10 @@ taken as stock and is not checked. The README says so.
 
 The preflight keeps the pairs of name and tag of the stock lines. A list with no
 stock line ends the check with exit 2, as an empty list does. The baseline files
-do not change; a package that the rule newly checks is reported as new once.
+do not change; a finding in a package that the rule newly checks is marked like
+any other. Two consequences on a plain system: a broken `_csb` package whose name
+Slackware also ships now gets the csb advice, and the step `csb` of a run rebuilds
+it; an `_SBo` package whose name has become stock gets the `sbopkg -i` advice.
 
 ## The csb conflict
 
@@ -69,20 +72,31 @@ not used.
 
 `run-state` keeps `upgrade_pending` until a run ends `upgrade-all`. Where
 `upgrade` refuses, no run can clear it, and the check would answer "updates
-available" for ever. So the check ignores it where `cycle_gate` finds a mismatch
-(the brief named the variant only; a lilo system or a 16.0 release is stuck in the
-same way), and `status` says so in two lines, in each of its three states:
+available" for ever. So the check ignores it where a mismatch of the gate lasts:
+a variant that is not `plain`, a known release other than current, or a lilo or
+elilo configuration next to GRUB (the brief named the variant only). `status` says
+so in two lines, in each of its three states:
 
 ```
   The last update run did not install the packages of its ChangeLog entries.
   They are not counted, because slack-update upgrade does not run on this system.
 ```
 
-`run-state` itself is not changed. When the gate passes again, it counts again.
+`run-state` itself is not changed, and it counts again when the mismatch is gone.
+The first version used `cycle_gate` as a whole. The review of the branch found that
+an EFI partition that is not mounted would then turn "updates available" into "no
+new updates" on a plain system, so a boot loader that is not found, an unknown
+release and the mirrors do not count as a mismatch here. A system with lilo and no
+GRUB at all is therefore still stuck.
+
+With a result stored before the mismatch appeared, `status` cannot tell new entries
+from the packages that were counted; until the next check it says "The last check
+found Slackware updates."
 
 ## The csb advice of `broken`
 
-The same test decides the line about `_csb` packages. Where `upgrade` refuses:
+`cycle_gate` decides the line about `_csb` packages. Where it finds any mismatch,
+`upgrade` refuses now, and the line is:
 
 ```
 The broken csb packages are not rebuilt here: slack-update upgrade does not run on this system.

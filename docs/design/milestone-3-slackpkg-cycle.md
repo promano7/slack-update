@@ -287,6 +287,8 @@ support table, so the root cycle is blocked, and the message names the file
 found. The unprivileged check of Milestone 2 is not changed: it already treats
 any output it does not recognise as a failed check. Supporting slackpkg+ is a
 later row of the support matrix, not part of this milestone.
+*(Milestone 9, 2026-11-29: the refusal says what slackpkg+ means for `upgrade`, see
+`milestone-9a-stock-rule.md`)*
 
 ## Former stock (D26)
 

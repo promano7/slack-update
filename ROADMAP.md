@@ -53,8 +53,11 @@ check-root` passed with its two csb runs (fact 168), real run 27 updated eight
 csb packages (fact 170), and real run 28 rebuilt three that were broken on
 purpose (fact 171), both from a text console. Milestone 9
 (coexistence with slackpkg+; brief in
-`docs/design/milestone-9-slackpkgplus-brief.md`) was agreed on 2026-11-29 and is
-not started. Publication is now Milestone 10 and comes after it.
+`docs/design/milestone-9-slackpkgplus-brief.md`) was agreed on 2026-11-29. Stage
+9a (D28 settled, design in `docs/design/milestone-9a-stock-rule.md`) is built and
+passes `make check`; `sudo make check-root` has not been run since, as
+`cycle-common.sh` and `csb-common.sh` changed. Stage 9b waits for the measurement
+of slackpkg+. Publication is now Milestone 10 and comes after it.
 
 ## How to read this file
 
@@ -77,10 +80,12 @@ Terms used by the rules:
 
 - A **tag** is the suffix after a package's build number that names where the
   package came from: `_SBo` for SlackBuilds.org (SBo), `_csb` for Cinnamon
-  SlackBuilds (csb). Stock Slackware packages have no tag.
-- A **stock** package is in Slackware's current package list. A **former stock**
-  package has no tag, is not in that list, and is recorded as removed in
-  Slackware's ChangeLog. Every other installed package is **third-party**.
+  SlackBuilds (csb). Most stock Slackware packages have no tag; a few have one
+  (`emacs`, build `2_regular`), and so do the patches of a stable release.
+- A **stock** package has its name and its tag on one stock line of Slackware's
+  current package list (D28). A **former stock** package has no tag, its name is
+  not in that list, and it is recorded as removed in Slackware's ChangeLog. Every
+  other installed package is **third-party**.
 - A **configuration** is one row of the [support matrix](#support-matrix).
 - A milestone is **tested** on a configuration when it has met its exit criteria
   there.
@@ -624,9 +629,11 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
 - [x] Write the brief and run its review (2026-11-29)
 - [x] Settle D28 (2026-11-29; design in
       [docs/design/milestone-9a-stock-rule.md](docs/design/milestone-9a-stock-rule.md))
-- [ ] 9a, no measurement needed: the stock rule of `broken` and the source named
+- [x] 9a, no measurement needed: the stock rule of `broken` and the source named
       by a csb conflict (D28), `upgrade_pending` on a system where `upgrade`
       refuses, the text of the refusal, the csb advice of `broken`, and the README
+      (2026-11-29)
+- [ ] Author: run `sudo make check-root` after 9a
 - [ ] Author: measure slackpkg+ on the test machine after a snapshot, with the
       steps of the brief, and record the facts
 - [ ] Settle D29 to D32, and write the design from the measurement
@@ -757,3 +764,4 @@ settled decision moves to the decision log.
 | 2026-11-28 | D24: csb packages are rebuilt one at a time, in the order of `BUILD_ORDER`: the installed `_csb` packages that csb changed, the `_csb` packages the breakage check found broken before the run, and the names csb added since the last build; a name installed from another source is never built and is named. The tool runs each SlackBuild itself, not `build-cinnamon.sh`, and stops at the first failure. The rebuild is the last step of `slack-update upgrade`, after `flatpak-system`; it is skipped when the run was started from a graphical session or when a terminal that is not a text console is attached at its question. The checkout is a root-owned git clone in `/var/lib/slack-update/csb`, built in `/var/lib/slack-update/csb-work/`; the branch is `master` on -current and the release's branch on a stable release, and csb is not supported when that branch does not exist. No baseline is needed: each installed package is compared with its SlackBuild. Details in `docs/design/milestone-8-csb.md`. |
 | 2026-11-29 | Milestone 9 is coexistence with slackpkg+, and Publication becomes Milestone 10. The author first proposed to integrate slackpkg+ in the cycle; that was dropped for now because slackpkg+ 1.8.4 (read in source, not run) accepts a repository without a signature, aborts the whole update on one bad signature, makes `clean-system` list the packages of an unreachable repository and refuses `ROOT`, and the tool cannot rebuild a broken binary package. Conflicts with the slackpkg+ repositories were part of the proposal and were removed after the review: nothing is installed there, so the warning would protect nothing. |
 | 2026-11-29 | D28: a package is stock when its name and its tag (the build field without its leading digits) are on one stock line of `pkglist`, a line whose first field is `slackware`, `slackware64`, `extra`, `pasture`, `patches` or `testing`. This changes the rule by name of D25. On the test machine both rules give the same 1915 of 1976 installed packages. A repository package without a tag that has a stock name is still taken as stock. |
+| 2026-11-29 | Stage 9a: `upgrade_pending` is not counted where no run could clear it (a slackpkg variant that is not plain, a known release other than current, lilo or elilo next to GRUB), and `status` says so. Any other mismatch of the gate, such as an EFI partition that is not mounted, can be a passing one and changes nothing. The refusal and the README say that `check`, `status`, `watch`, `broken` and the tray run with slackpkg+ and are not tested there; they do not say that they work. |

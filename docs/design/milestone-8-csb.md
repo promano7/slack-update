@@ -62,7 +62,8 @@ These become facts in `docs/verified-facts.md` when the code starts.
 - A run started from a graphical session does everything else, skips the csb
   step, and says so in the summary and in "Next".
 - `slack-update broken` gives, for broken `_csb` packages, the advice to run
-  `slack-update upgrade` from a text console.
+  `slack-update upgrade` from a text console *(since Milestone 9a, where `upgrade`
+  refuses, it says that they are not rebuilt there)*.
 
 ## Non-goals
 
@@ -194,6 +195,8 @@ Like D21 for SBo, with one transport, git.
   the tool already reads to tell stock packages apart; the `[0-9]+_csb`
   blacklist line hides that version from slackpkg) or the SBo repository of
   D21. A change of the package list also invalidates the cached result.
+  *(D28, 2026-11-29: only stock lines of the list are read, and the key of the
+  cached result begins with a format word)*
   *(designer's call after the builder check: the roadmap says "another
   source")* `status` lists each with both versions and both sources. It is not
   an update, changes no state and sends nothing. A name of `BUILD_ORDER`
@@ -367,7 +370,7 @@ not refuse. *(designer's call)*
 For a finding in a `_csb` package, the advice block of Milestone 7 adds one
 line: "rebuild it with slack-update upgrade, from a text console". No
 command is given, since the run is what builds it. `--tsv` and the exit code
-do not change.
+do not change. *(Milestone 9a: another line where `upgrade` refuses)*
 
 ## Overrides for tests
 

@@ -114,8 +114,8 @@ need not be in your `PATH`.
 | State | Meaning |
 | --- | --- |
 | `unknown` | No valid result is stored: no check has run yet, or the file is missing, damaged or of a newer format. A check never ends in this state. |
-| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled, and Flatpak, SBo and csb have no pending update (or are not installed, or SBo or csb is not checked, see below). |
-| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet, or Flatpak, SBo or csb has a pending update. |
+| `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`, no run left the packages of earlier entries uninstalled (not counted on a system where no run could install them, see "What it does" under "Upgrade"), and Flatpak, SBo and csb have no pending update (or are not installed, or SBo or csb is not checked, see below). |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet (not counted on a system where no run could install them, see "What it does" under "Upgrade"), or Flatpak, SBo or csb has a pending update. |
 | `check-failed` | The check did not get a recognised answer from `slackpkg`, or from Flatpak, SBo or csb when slackpkg has nothing. The reason is stored with it. |
 
 "No new updates" does **not** mean that every package is up to date. It means
@@ -271,8 +271,8 @@ instead:
 
 The same line, the other way round, is shown for an installed `_csb` package
 that Slackware itself, or SlackBuilds.org, ships at a newer version (the stock
-version is read from the package list of the mirror in
-`/var/lib/slackpkg/pkglist`; the SBo version from the cache of the SBo check). A
+version is read from the stock lines of the package list of the mirror in
+`/var/lib/slackpkg/pkglist`, see "Breakage check"; the SBo version from the cache of the SBo check). A
 source that has an older version is not shown. Versions that cannot be compared,
 because a build is not a number, are shown. A conflict changes no state, sends
 nothing and changes nothing on the system: it is shown for you to decide.
@@ -396,7 +396,7 @@ on a configuration that has been tested: Slackware -current, GRUB on EFI, and
 plain slackpkg (no `slackpkg+` and no other plug-in in
 `/usr/libexec/slackpkg/functions.d`). On anything else it refuses before it
 asks for a password, and says which value it found. Slackware 16.0, lilo and
-elilo are not supported yet.
+elilo are not supported yet. See "slackpkg+" for a system that has it.
 
 The tool is written so that nothing it does not recognise counts as success: a
 step is "done" only when the result can be seen, not because slackpkg exited
@@ -423,7 +423,10 @@ The steps of the root phase, in order:
    only when `check-updates` says that the local copy matches the mirror.
    Then the new ChangeLog entries are shown, and you are asked whether to
    continue. Until a run finishes `upgrade-all`, `check` and the tray keep
-   saying that updates are available.
+   saying that updates are available. On a system where no run could finish it
+   any more (slackpkg+ or another plug-in was installed, the release is not
+   -current, or lilo or elilo was set up next to GRUB), the packages are not
+   counted, and `status` says so.
 2. `install-new`: `slackpkg install-new`.
 3. `upgrade-all`: `slackpkg upgrade-all`. When slackpkg upgrades itself (exit
    code 50), the pre-flight checks run again and `upgrade-all` runs once more.
@@ -1183,9 +1186,13 @@ for example after a system upgrade. Run it as a normal user: it reads only
 world-readable files, changes nothing on the system, and refuses to run as
 root.
 
-A package is third-party when its name is not in the stock package list
-(`/var/lib/slackpkg/pkglist`, written by `slackpkg update`). For each one it
-checks:
+A package is stock when its name and its tag are on one stock line of the
+package list (`/var/lib/slackpkg/pkglist`, written by `slackpkg update`). A stock
+line begins with `slackware`, `slackware64`, `extra`, `pasture`, `patches` or
+`testing`: a line of a slackpkg+ repository is not one. The tag is what follows
+the digits of the build number; a few stock packages have one (`emacs`, build
+`2_regular`). Every other package is third-party, also one that has the name of a
+stock package and another tag. For each third-party package it checks:
 
 - every ELF program and library, with `ldd`: a needed library that no longer
   exists makes the package broken;
@@ -1230,7 +1237,7 @@ Exit status:
 | 64 | Wrong command line |
 
 The check is not completed, for example, when the stock package list is
-missing, when a file of a third-party package cannot be read, or when `ldd`
+missing or has no stock line, when a file of a third-party package cannot be read, or when `ldd`
 fails for a reason other than "not a dynamic executable". The message says why.
 
 ### New and known findings
@@ -1305,8 +1312,38 @@ For a `missing-lib` or `python-dir` finding in a package with the tag `_csb`, th
 report has one line instead of a command: "To rebuild the broken csb packages,
 run slack-update upgrade from a text console." The run builds them in its step
 `csb` (see "Cinnamon SlackBuilds (csb)" under "Upgrade"); the tool gives no
-command because it is the run that builds. `--tsv` and the exit status do not
-change.
+command because it is the run that builds. Where `upgrade` refuses, the line is
+"The broken csb packages are not rebuilt here: slack-update upgrade does not run
+on this system." `--tsv` and the exit status do not change.
+
+## slackpkg+
+
+slack-update does not use slackpkg+, and
+has not been tested on a system that has it. What follows was written from the
+code of slack-update and from the source of slackpkg+, which was not run.
+
+- **`upgrade` refuses** while slackpkg+ is installed (the file
+  `/usr/libexec/slackpkg/functions.d/slackpkgplus.sh` exists), with its SBo,
+  Flatpak and csb steps, before it asks for a password. Turning slackpkg+ off in
+  its configuration does not change this; removing the package does. The reason
+  is that slackpkg+ changes what `slackpkg` does as root, and that a repository
+  package cannot be rebuilt by this tool.
+- **`check`, `watch`, `status` and the tray** still run, without root, and are not
+  tested there. They call `slackpkg check-updates`, which slackpkg+ changes. From
+  its source: when slackpkg+ has just been installed or is turned off, that call
+  may become a `slackpkg update` (run without root); "no new updates" may be said
+  when a mirror or a repository did not answer; and news of a repository may be
+  announced as news of Slackware. Until this is measured, do not rely on their
+  answer there. The tool still counts SBo, Flatpak and csb updates, although
+  `upgrade` does not install them there.
+- **`broken`** still runs, and is not tested there. It checks the packages of the
+  repositories, also one that replaces a stock package under the same name, when
+  it has a tag of its own. **A repository package that has the name of a stock
+  package and no tag is taken as stock and is not checked.** The tool gives no
+  advice to rebuild a repository package.
+- A conflict of csb with stock Slackware looks at the stock lines only. What the
+  repositories offer is not looked at; a repository package that is installed
+  under a name that csb builds is listed like one of any other source.
 
 ## Tray icon
 

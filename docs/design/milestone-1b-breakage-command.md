@@ -40,7 +40,7 @@ project is built on. The checks are the same; what changes is the contract
 - New kinds of check. The checks are the prototype's (D5).
 - Telling former stock packages from other untagged third-party packages. That
   evidence is D26, in Milestone 3. Here every package whose name is not in the
-  stock list is checked.
+  stock list is checked (since D28, whose name and tag are not).
 - Changing the breakage journal procedure. It keeps using the prototype until
   part 1c decides otherwise.
 - Anything that needs root.
@@ -88,6 +88,8 @@ The checks are those of the prototype:
 - **Third-party packages.** Every record in the package database whose package
   name is not in the stock package list. The package name is the record name
   without its last three dash-separated fields (version, arch, build and tag).
+  *(changed by D28, 2026-11-29: the name and the tag must be on one stock line of
+  the list, see `milestone-9a-stock-rule.md`)*
 - **`missing-lib`.** For each regular file (not a symlink) of a third-party
   package that starts with the ELF magic number, `ldd` is run. Each line
   `LIBRARY => not found` is a finding, unless the same package ships a file
@@ -116,7 +118,7 @@ report on standard output, and does not touch the baseline.
   never runs as root.
 - The package database directory is missing or cannot be listed, or a package
   record cannot be read.
-- The stock package list is missing, cannot be read, or holds no package name.
+- The stock package list is missing, cannot be read, or holds no stock line.
   The message tells the user to run `slackpkg update` as root.
 - `ldd` or `python3` is not found, or the Python version cannot be read.
 - A file that the check would open exists but cannot be read, or its existence

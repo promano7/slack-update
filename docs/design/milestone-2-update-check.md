@@ -54,7 +54,7 @@ The design has failed, even if it works, if any of these happens:
 | --- | --- |
 | `unknown` | No valid status file: no check has run yet, or the file is missing, damaged, or of a newer format. Never the result of a check. |
 | `no-new-updates` | There are no new ChangeLog entries since the last `slackpkg update`. It does not mean that every package is up to date (see the concept brief: an `upgrade-all` cancelled after `update` leaves packages pending). |
-| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet (`upgrade_pending` in `run-state`, fact 109). |
+| `updates-available` | The mirror has changed since the last `slackpkg update`, or a run brought new ChangeLog entries and their packages are not installed yet (`upgrade_pending` in `run-state`, fact 109; not counted where no run could clear it, see `milestone-9a-stock-rule.md`). |
 | `check-failed` | The check did not get a recognised answer. A reason is stored with it. |
 
 ## `slack-update check`
