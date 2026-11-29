@@ -99,17 +99,30 @@ elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses
 
 ## Install
 
+Download the version in a directory of your own, as a normal user, and unpack it:
+
+```sh
+wget https://github.com/promano7/slack-update/archive/refs/tags/v0.1.0.tar.gz
+tar xf v0.1.0.tar.gz
+cd slack-update-0.1.0
+```
+
+The [list of versions](https://github.com/promano7/slack-update/tags) shows whether there
+is a newer one. Then build it, and install it as root:
+
 ```sh
 make
-make install        # as root
+su -c "make install"        # asks for the root password
 ```
 
 The tray is optional, and has its own targets:
 
 ```sh
 make tray
-make install-tray   # as root
+su -c "make install-tray"
 ```
+
+If you use `sudo`, write `sudo make install` and `sudo make install-tray` instead.
 
 Then log out and in again, so that the update check (`slack-update watch`), and the
 tray, start. [BUILD.md](BUILD.md) has the requirements and the directories.
@@ -153,16 +166,16 @@ If you start your desktop with `startx`, leaving it brings you back to a text co
 
 ## Update and uninstall
 
-To install a newer version, run the commands of "Install" again in its source, and
+To install a newer version, run the commands of "Install" again with its number, and
 log out and in again: the running `watch` and tray are still the old ones. Do not
 do it while an `upgrade` is running.
 
-To remove it, as root, and then log out, as the running `watch` and tray go on until
-then:
+To remove it, run these in the directory of its source (`slack-update-0.1.0`, or unpack
+it again), and then log out, as the running `watch` and tray go on until then:
 
 ```sh
-make uninstall
-make uninstall-tray   # when the tray was installed
+su -c "make uninstall"
+su -c "make uninstall-tray"   # when the tray was installed
 ```
 
 These stay, and can be removed by hand:

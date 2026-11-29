@@ -317,9 +317,9 @@ and `MINOR` when it brings something new. 1.0.0 is for a version tested on Slack
 16.0. A release is a tag `v<version>`; GitHub makes its tarball, whose directory is
 `slack-update-<version>`.
 
-1. Set `VERSION` in the `Makefile`, write the version and the date in its section of
-   `CHANGELOG.md`, and commit. This is the release commit. `git status --short` prints
-   nothing. When a later step finds a defect, correct it, make a new release commit
+1. Set `VERSION` in the `Makefile` and the version in the commands of `README.md`, write
+   the version and the date in its section of `CHANGELOG.md`, and commit. This is the release commit.
+   `git status --short` prints nothing. When a later step finds a defect, correct it, make a new release commit
    and start again at step 2.
 2. Run `make clean` and `make check`, and, after a snapshot (see "Before the test"),
    `make` and `sudo make check-root`.
