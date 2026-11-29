@@ -686,7 +686,8 @@ make targets of its own. The design is
       `BUILD.md`, `CHANGELOG.md`)
 - [x] Try the tarball of the release (2026-11-29, fact 185), and look for personal data
       in the whole history (fact 186)
-- [ ] Author: decide about the login name that fact 186 found
+- [x] Author: decide about the login name that fact 186 found (2026-11-29: it stays,
+      in the texts and in the history)
 - [ ] Author: release 0.1.0 (`make check-root`, a real run, the tag)
 - [ ] Author: make the repository public (the remote is private)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate

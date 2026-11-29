@@ -3,7 +3,7 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
-## 0.1.0 - not released yet
+## 0.1.0 - 2026-11-29
 
 The first public version. `upgrade` runs only on Slackware -current with GRUB on
 EFI and plain slackpkg, and was tested on one machine.
