@@ -31,10 +31,12 @@ page=$(dirname "${SLACK_UPDATE_TRAY_BUILT}")/slack-update-tray.1
 source_text=$(cat "${page}" 2>/dev/null)
 
 assert_contains "the page names the version" \
-	"slack-update ${EXPECTED_VERSION}" "${source_text}"
+	"slack\-update ${EXPECTED_VERSION}" "${source_text}"
 assert_contains "option --version is in the page, its hyphens escaped" \
 	'\-\-version' "${source_text}"
 assert_equal "no unescaped -- is left" "" "$(grep -nE '(^|[^\\])--' "${page}" 2>&1)"
+assert_equal "the name of a program is never written with an unescaped hyphen" "" \
+	"$(grep -nvF '.\"' "${page}" 2>&1 | grep -E '(slack|SLACK|update|UPDATE)-(update|UPDATE|tray|TRAY)')"
 assert_equal "no marker is left" "" "$(grep -nE '@[A-Z]+@' "${page}" 2>&1)"
 
 if command -v groff >/dev/null 2>&1; then
@@ -47,6 +49,13 @@ if command -v groff >/dev/null 2>&1; then
 		assert_contains "menu entry \"${entry}\" is in the rendered page" \
 			"${entry}" "${text}"
 	done
+	# A command is never hyphenated at the end of a line, at any usual width.
+	broken=""
+	for width in {50..100}; do
+		broken+=$(LC_ALL=C.UTF-8 groff -man -Tutf8 -P-c -P-b -P-u -P-o -rLL="${width}n" "${page}" 2>&1 |
+			grep -E '(^|[^a-z])(slack|slack-[a-z-]+)‐$')
+	done
+	assert_equal "no command is hyphenated at the end of a line" "" "${broken}"
 else
 	echo "note: groff not installed, the rendered page is not checked"
 fi

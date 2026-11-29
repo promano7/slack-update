@@ -14,23 +14,23 @@
 .\"
 .\" You should have received a copy of the GNU General Public License
 .\" along with this program.  If not, see <https://www.gnu.org/licenses/>.
-.TH SLACK-UPDATE-TRAY 1 "" "slack-update @VERSION@"
+.TH SLACK\-UPDATE\-TRAY 1 "" "slack\-update @VERSION@"
 .SH NAME
-slack-update-tray \- show the Slackware update state in the tray
+slack\-update\-tray \- show the Slackware update state in the tray
 .SH SYNOPSIS
-.B slack-update-tray
+.B \%slack\-update\-tray
 .RB [ \-\-version ]
 .SH DESCRIPTION
-.B slack-update-tray
+.B \%slack\-update\-tray
 shows the result of the last update check as an icon in the tray, and starts
-.B slack-update upgrade
+.B \%slack\-update upgrade
 from its menu.
 It displays what
 .B check
 and
 .B upgrade
 of
-.BR slack-update (1)
+.BR \%slack\-update (1)
 write.
 It checks nothing itself, sends no notification and never runs as root.
 Everything that its menu does is also a command.
@@ -43,20 +43,20 @@ The left and the right click open the same menu.
 .TP
 .B Check now
 Runs
-.BR "slack-update check" ,
+.BR "\%slack\-update check" ,
 with no terminal.
 .TP
 .B Show status
 Opens a terminal that runs
-.BR "slack-update status" .
+.BR "\%slack\-update status" .
 .TP
 .B Update
 Opens a terminal that runs
-.BR "slack-update upgrade" .
+.BR "\%slack\-update upgrade" .
 While a run is going on the entry reads
 .B Show the running update
 and runs
-.BR "slack-update attach" .
+.BR "\%slack\-update attach" .
 .PP
 The terminal is the one your desktop is set to on Cinnamon, KDE Plasma and
 Xfce, and
@@ -85,23 +85,24 @@ The desktop, which decides the terminal.
 .B XDG_STATE_HOME
 The base of the state directory, by default
 .IR ~/.local/state .
+A value that is not an absolute path is ignored.
 .SH FILES
 .TP
-.I ~/.local/state/slack\-update/
+.I \%~/.local/state/slack\-update/
 The state directory of
-.BR slack-update (1),
+.BR \%slack\-update (1),
 which the tray reads.
 .TP
-.I ~/.local/state/slack\-update/tray.log
+.I \%~/.local/state/slack\-update/tray.log
 What the tray did, at most its last 1100 lines.
 .TP
-.I @SYSCONFDIR@/xdg/autostart/slack\-update\-tray.desktop
+.I \%@SYSCONFDIR@/xdg/autostart/slack\-update\-tray.desktop
 Starts the tray at login.
 .TP
-.I @LIBEXECDIR@/slack\-update/slack\-update\-terminal
+.I \%@LIBEXECDIR@/slack\-update/slack\-update\-terminal
 Keeps the terminal open after a command started from the menu.
 .TP
-.I @DATADIR@/icons/hicolor/scalable/status/slack\-update\-*.svg
+.I \%@DATADIR@/icons/hicolor/scalable/status/slack\-update\-*.svg
 The icons.
 .SH SEE ALSO
-.BR slack-update (1)
+.BR \%slack\-update (1)

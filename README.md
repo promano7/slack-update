@@ -137,7 +137,8 @@ To install a newer version, run the commands of "Install" again in its source, a
 log out and in again: the running `watch` and tray are still the old ones. Do not
 do it while an `upgrade` is running.
 
-To remove it, as root:
+To remove it, as root, and then log out, as the running `watch` and tray go on until
+then:
 
 ```sh
 make uninstall
@@ -152,6 +153,7 @@ These stay, and can be removed by hand:
 | `/var/lib/slack-update/` | The state of the last run, and root's copy of the csb repository. |
 | `~/.local/state/slack-update/` | Each user's check results and logs. |
 | `~/.cache/slack-update/` | Each user's copies of the SBo and csb repositories. |
+| `~/.config/autostart/slack-update-*.desktop` | Each user's copies, when the start at login was turned off. |
 
 ## Troubleshooting
 
@@ -174,7 +176,8 @@ These stay, and can be removed by hand:
   closed.
 - **The terminal was closed during a run.** The run goes on:
   `slack-update attach`.
-- **`another run of slack-update is in progress`.** Use `slack-update attach`.
+- **`another run of slack-update is in progress`.** Use `slack-update attach`, when the
+  run is yours.
 - **`A restart is needed to use the new kernel.`** Restart when you can.
 - **`Do not restart the machine`.** The check of the kernel or of the boot loader
   failed. Follow the commands of the summary before you restart; see

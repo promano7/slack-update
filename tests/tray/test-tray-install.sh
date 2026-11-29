@@ -33,10 +33,14 @@ tray_dest="${work}/tray"
 other_dest="${work}/other"
 mkdir -p "${tray_dest}" "${other_dest}"
 
+# run_make ARG... - run make here without the variables that the make of this
+# test was called with, such as MANDIR=...
+run_make() { env -u MAKEFLAGS -u MAKEOVERRIDES make -C "${repo}" "$@"; }
+
 # mode_of FILE - the octal mode.
 mode_of() { stat -c %a "$1"; }
 
-if ! make -C "${repo}" install-tray DESTDIR="${tray_dest}" >"${work}/out" 2>&1; then
+if ! run_make install-tray DESTDIR="${tray_dest}" >"${work}/out" 2>&1; then
 	fail "make install-tray succeeds"
 	cat "${work}/out"
 fi
@@ -79,13 +83,13 @@ for icon in ${icons}; do
 done
 
 # The plain install leaves the tray out.
-make -C "${repo}" install DESTDIR="${other_dest}" >"${work}/out2" 2>&1
+run_make install DESTDIR="${other_dest}" >"${work}/out2" 2>&1
 assert_equal "plain install has no tray binary" "" \
 	"$(find "${other_dest}" \( -name 'slack-update-tray*' -o -name 'slack-update-terminal' -o -name 'slack-update-*.svg' \) | sort)"
 
 # The root phase of make install shares the libexec directory.
-make -C "${repo}" install-tray DESTDIR="${other_dest}" >/dev/null 2>&1
-make -C "${repo}" uninstall-tray DESTDIR="${other_dest}" >/dev/null 2>&1
+run_make install-tray DESTDIR="${other_dest}" >/dev/null 2>&1
+run_make uninstall-tray DESTDIR="${other_dest}" >/dev/null 2>&1
 assert_equal "uninstall-tray keeps a libexec directory that is not empty" \
 	"slack-update-root" \
 	"$(ls "${other_dest}/usr/libexec/slack-update" 2>/dev/null)"
@@ -93,7 +97,7 @@ assert_equal "uninstall-tray keeps the page of the command" \
 	"slack-update.1" \
 	"$(ls "${other_dest}/usr/man/man1" 2>/dev/null)"
 
-make -C "${repo}" uninstall-tray DESTDIR="${tray_dest}" >"${work}/out3" 2>&1
+run_make uninstall-tray DESTDIR="${tray_dest}" >"${work}/out3" 2>&1
 assert_equal "uninstall-tray succeeds" 0 "$?"
 assert_equal "uninstall-tray leaves directories only" "" \
 	"$(find "${tray_dest}" ! -type d)"

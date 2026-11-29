@@ -688,8 +688,7 @@ make targets of its own. The design is
       in the whole history (fact 186)
 - [ ] Author: decide about the login name that fact 186 found
 - [ ] Author: release 0.1.0 (`make check-root`, a real run, the tag)
-- [ ] Author: make the repository public (the private remote exists since
-      2026-11-14)
+- [ ] Author: make the repository public (the remote is private)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).

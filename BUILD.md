@@ -53,7 +53,7 @@ tray out, so that they need none of its libraries; it has targets of its own:
 `$(LIBEXECDIR)/slack-update/slack-update-terminal`, the autostart entry
 `slack-update-tray.desktop` in `$(SYSCONFDIR)/xdg/autostart`, its man page in
 `$(MANDIR)/man1`, and the five icons in
-`$(PREFIX)/share/icons/hicolor/scalable/status`. It uses the same variables as
+`$(DATADIR)/icons/hicolor/scalable/status`. It uses the same variables as
 `make install`, and `DESTDIR` works the same way. The tray starts the command
 and the wrapper by absolute paths recorded when it is built, so `BINDIR` and
 `LIBEXECDIR` need the same value at build time and at install time.
@@ -116,7 +116,8 @@ These variables change where files go:
 | `PREFIX` | `/usr` | Base directory of the installation |
 | `BINDIR` | `$(PREFIX)/bin` | Directory for the command |
 | `LIBEXECDIR` | `$(PREFIX)/libexec` | Base directory of the root phase, installed in `$(LIBEXECDIR)/slack-update`. The command records this path when it is built, so it needs the same value at build time and at install time. |
-| `SYSCONFDIR` | `/etc` | Base directory of the autostart entry, installed in `$(SYSCONFDIR)/xdg/autostart` |
+| `SYSCONFDIR` | `/etc` | Base directory of the autostart entry, installed in `$(SYSCONFDIR)/xdg/autostart`. The man pages record it when they are built, so it needs the same value at build time and at install time. |
+| `DATADIR` | `$(PREFIX)/share` | Base directory of the icons of the tray, installed in `$(DATADIR)/icons/hicolor/scalable/status`. The same value at build time and at install time, as the man page of the tray records it. |
 | `MANDIR` | `$(PREFIX)/man` | Base directory of the man pages, installed in `$(MANDIR)/man1`. On Slackware `/usr/share/man` is a link to `/usr/man`. |
 | `DESTDIR` | empty | Staging directory placed in front of every path, for packaging |
 

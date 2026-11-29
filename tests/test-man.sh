@@ -39,6 +39,12 @@ yes_no() {
 assert_equal "the page is built" yes "$(yes_no test -f "${page}")"
 source_text=$(cat "${page}" 2>/dev/null)
 
+# run_make ARG... - run make here without the variables that the make of this
+# test was called with, such as MANDIR=...
+run_make() {
+	env -u MAKEFLAGS -u MAKEOVERRIDES make -s -C "${root}" "$@" >/dev/null 2>&1
+}
+
 # The names that the program itself gives.
 help=$("${SLACK_UPDATE}" --help)
 mapfile -t commands < <(awk '/^Commands:/{f=1;next} /^$/{f=0} f && /^  [a-z]/{print $1}' <<<"${help}" | sort -u)
@@ -47,13 +53,16 @@ assert_equal "commands were read from --help" yes "$(yes_no test "${#commands[@]
 assert_equal "options were read from --help" yes "$(yes_no test "${#options[@]}" -ge 7)"
 
 for option in "${options[@]}"; do
-	assert_contains "option ${option} is in the page, its hyphens escaped" \
-		"${option//-/\\-}" "${source_text}"
+	# Whole words: -h is also in --help.
+	assert_equal "option ${option} is in the page, its hyphens escaped" yes \
+		"$(yes_no grep -qE -- "(^|[ ,])${option//-/\\\\-}([ ,\"]|\$)" <<<"${source_text}")"
 done
 assert_equal "no unescaped -- is left" "" "$(grep -nE '(^|[^\\])--' "${page}" 2>&1)"
+assert_equal "the name of a program is never written with an unescaped hyphen" "" \
+	"$(grep -nvF '.\"' "${page}" 2>&1 | grep -E '(slack|SLACK|update|UPDATE)-(update|UPDATE|tray|TRAY)')"
 assert_equal "no marker is left" "" "$(grep -nE '@[A-Z]+@' "${page}" 2>&1)"
 assert_contains "the page names the version" \
-	"slack-update ${EXPECTED_VERSION}" "${source_text}"
+	"slack\-update ${EXPECTED_VERSION}" "${source_text}"
 
 if command -v groff >/dev/null 2>&1; then
 	warnings=$(groff -man -ww -Tutf8 -z "${page}" 2>&1)
@@ -69,8 +78,15 @@ if command -v groff >/dev/null 2>&1; then
 	done
 	for option in "${options[@]}"; do
 		assert_equal "option ${option} is in the rendered page" yes \
-			"$(yes_no grep -qF -- "${option}" <<<"${text}")"
+			"$(yes_no grep -qE -- "(^|[ ,[])${option}([] ,]|\$)" <<<"${text}")"
 	done
+	# A command is never hyphenated at the end of a line, at any usual width.
+	broken=""
+	for width in {50..100}; do
+		broken+=$(LC_ALL=C.UTF-8 groff -man -Tutf8 -P-c -P-b -P-u -P-o -rLL="${width}n" "${page}" 2>&1 |
+			grep -E '(^|[^a-z])(slack|slack-[a-z-]+)‐$')
+	done
+	assert_equal "no command is hyphenated at the end of a line" "" "${broken}"
 	assert_contains "the rendered page names the version" \
 		"slack-update ${EXPECTED_VERSION}" "${text}"
 else
@@ -78,8 +94,8 @@ else
 fi
 
 # Other directories than the default ones.
-make -s -C "${root}" BUILD_DIR="${tmp}/b" LIBEXECDIR=/opt/lx SYSCONFDIR=/opt/etc \
-	"${tmp}/b/slack-update.1" >/dev/null 2>&1
+run_make BUILD_DIR="${tmp}/b" LIBEXECDIR=/opt/lx SYSCONFDIR=/opt/etc \
+	"${tmp}/b/slack-update.1"
 other=$(cat "${tmp}/b/slack-update.1" 2>/dev/null)
 # The page escapes the hyphens of a path; they are put back to compare.
 other=${other//\\-/-}
@@ -92,7 +108,7 @@ assert_equal "the default LIBEXECDIR is not named then" no \
 
 # Installation.
 man1=${tmp}/dest/usr/man/man1
-make -s -C "${root}" install DESTDIR="${tmp}/dest" >/dev/null 2>&1
+run_make install DESTDIR="${tmp}/dest"
 assert_equal "make install: mode of the page" 644 \
 	"$(stat -c %a "${man1}/slack-update.1" 2>/dev/null)"
 assert_equal "make install: the built page" yes \
@@ -101,7 +117,7 @@ assert_equal "make install: only this page" slack-update.1 \
 	"$(ls "${man1}" 2>/dev/null)"
 mkdir -p "${man1}"
 : >"${man1}/slack-update-tray.1"
-make -s -C "${root}" uninstall DESTDIR="${tmp}/dest" >/dev/null 2>&1
+run_make uninstall DESTDIR="${tmp}/dest"
 assert_equal "make uninstall: keeps the page of the tray" slack-update-tray.1 \
 	"$(ls "${man1}")"
 
