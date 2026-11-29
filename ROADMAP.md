@@ -55,8 +55,9 @@ purpose (fact 171), both from a text console. Milestone 9
 (coexistence with slackpkg+; brief in
 `docs/design/milestone-9-slackpkgplus-brief.md`) was agreed on 2026-11-29. Stage
 9a (D28 settled, design in `docs/design/milestone-9a-stock-rule.md`) is built and
-passes `make check`, and `sudo make check-root` passed (fact 173). Stage 9b waits for the measurement
-of slackpkg+. Publication is now Milestone 10 and comes after it.
+passes `make check`, and `sudo make check-root` passed (fact 173). slackpkg+
+1.8.4 was measured on the test machine (facts 176 to 182); stage 9b waits for D29
+to D32 and its design. Publication is now Milestone 10 and comes after it.
 
 ## How to read this file
 
@@ -635,8 +636,8 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
 - [x] Author: run `sudo make check-root` after 9a (2026-11-29, fact 173)
 - [x] Reread slackpkg+ 1.8.4 without root (2026-11-29, fact 175; results in the
       brief) and confirm the measurement (the author, the same day)
-- [ ] Author: measure slackpkg+ on the test machine after a snapshot, with the
-      steps of the brief, and record the facts
+- [x] Author: measure slackpkg+ on the test machine after a snapshot, with the
+      steps of the brief, and record the facts (2026-11-29, facts 176 to 182)
 - [ ] Settle D29 to D32, and write the design from the measurement
 - [ ] 9b, after the measurement: a check that can never become `slackpkg update`
       (D31), the reading of its output, and the repositories with news in

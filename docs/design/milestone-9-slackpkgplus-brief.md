@@ -332,6 +332,31 @@ last `slackpkg update`", and the Slackware row alone decides. Decision 10 (D31):
 measurement only has to show that the bytes are the same with and without
 `TERM`; step 6 stays, with the repository cases first.
 
+## Measurement of slackpkg+ 1.8.4 (2026-11-29)
+
+Done in the order of the steps below (facts 176 to 182). The reread holds in
+every point. New or decided by it:
+
+- **D31:** the marker missing and `SLACKPKGPLUS=off` is right, and it is the only
+  safe call; the other is harmful, as it changes the user's GPG keyring. With
+  the marker present, `off` is always false, so the marker decides the call.
+- **D30:** an unreachable repository cannot be told from a changed one (404 and
+  refused give the same bytes as news); once `invalid` is stored and it stays
+  down, it shows as up to date. Recommended: "changed or not reached since the
+  last `slackpkg update`", the Slackware row alone decides the state.
+- **B3 and failing closed:** "exit 0 and the sentence" may be trusted for
+  Slackware. Exit 2 is always a failure of the mirror or a FATAL.
+- **D29:** the table is readable: `slackware` and each repository, two words of
+  status. It may be read for the repositories' lines.
+- **M1:** not seen here, with one large and one 32-bit package on a machine with
+  the 32-bit loader.
+- **M9:** a repository that never answers holds slackpkg's lock for 120 s.
+- **M12:** the line kept in `check.log` for a FATAL is the row of equal signs.
+- **M6:** after a removal, `check` is false until one `update`. The case "removed
+  with an old list" of the state table must say so: the stored `.asc` holds the
+  marker and `cycle_variant` already says `plain`.
+- `update` exits 1 when a repository is skipped; nothing in the tool runs it.
+
 ## Goals vs. Non-Goals
 
 ### In-Scope Goals
