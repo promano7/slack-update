@@ -56,8 +56,10 @@ purpose (fact 171), both from a text console. Milestone 9
 `docs/design/milestone-9-slackpkgplus-brief.md`) was agreed on 2026-11-29. Stage
 9a (D28 settled, design in `docs/design/milestone-9a-stock-rule.md`) is built and
 passes `make check`, and `sudo make check-root` passed (fact 173). slackpkg+
-1.8.4 was measured on the test machine (facts 176 to 182); stage 9b waits for D29
-to D32 and its design. Publication is now Milestone 10 and comes after it.
+1.8.4 was measured on the test machine (facts 176 to 182). D29 to D32 were settled
+the same day, and the design of stage 9b is
+`docs/design/milestone-9b-check.md`; it is not built yet. Publication is now
+Milestone 10 and comes after it.
 
 ## How to read this file
 
@@ -638,18 +640,25 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
       brief) and confirm the measurement (the author, the same day)
 - [x] Author: measure slackpkg+ on the test machine after a snapshot, with the
       steps of the brief, and record the facts (2026-11-29, facts 176 to 182)
-- [ ] Settle D29 to D32, and write the design from the measurement
+- [x] Settle D29 to D32, and write the design from the measurement (2026-11-29;
+      [docs/design/milestone-9b-check.md](docs/design/milestone-9b-check.md))
 - [ ] 9b, after the measurement: a check that can never become `slackpkg update`
-      (D31), the reading of its output, and the repositories with news in
-      `status` (D29 and D30)
+      (D31, and a missing package list on any system), the reading of its output,
+      and the repositories with news in `status` (D29 and D30)
 - [ ] Fixtures from the captured output in `make check`; `sudo make check-root`
       when the shared files have changed
+- [ ] Author: confirm the build on the test machine with slackpkg+ 1.8.4, after a
+      snapshot, and record the facts
 
-Exit criteria: proposed in the brief, settled with the design.
+Exit criteria, settled with the design (2026-11-29): every captured output has its
+expected result in `make check` and every changed copy gives `unrecognised`; the
+tests of a plain system pass unchanged; the confirmation above shows the three
+cases that the design names.
 
 ## Milestone 10 - Publication
 
-The first public version contains Milestones 1, 2 and 3. It has no tray icon.
+The first public version contains Milestones 1, 2 and 3, with the corrections of
+Milestone 9 to `broken` and `check` (D32). It has no tray icon.
 Milestones 4 to 8 are added to later versions one at a time.
 
 - [x] Check that the name `slack-update` is free on SlackBuilds.org and in stock
@@ -688,8 +697,8 @@ The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for the tray; Milestones 5 to 8 are listed on the desktops of
 their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
 runs 21 and 26 for Milestone 6, the exit run for Milestone 7; for Milestone 8
-the desktop that runs 27 and 28 rebuilt). Planned rows, not started: Slackware
-16.0; slackpkg+.
+the desktop that runs 27 and 28 rebuilt). Planned row, not started: Slackware
+16.0. slackpkg+ has no row (D32): the tool refuses to run as root there.
 
 ## Open decisions
 
@@ -699,10 +708,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D29 | Milestone 9b | Does news of a slackpkg+ repository change the state, the icon or a notification? Recommended: no, a line of `status` only. |
-| D30 | Milestone 9b | What does the check say when a repository, or the mirror, does not answer? |
-| D31 | Milestone 9b | What does the check do when slackpkg+ would turn `check-updates` into `update` (just installed, or turned off)? |
-| D32 | Milestone 9 | Do the corrections of `broken` and `check` ship with the first public version, and is there a support matrix row for slackpkg+? |
 
 ## Decision log
 
@@ -767,3 +772,7 @@ settled decision moves to the decision log.
 | 2026-11-29 | Milestone 9 is coexistence with slackpkg+, and Publication becomes Milestone 10. The author first proposed to integrate slackpkg+ in the cycle; that was dropped for now because slackpkg+ 1.8.4 (read in source, not run) accepts a repository without a signature, aborts the whole update on one bad signature, makes `clean-system` list the packages of an unreachable repository and refuses `ROOT`, and the tool cannot rebuild a broken binary package. Conflicts with the slackpkg+ repositories were part of the proposal and were removed after the review: nothing is installed there, so the warning would protect nothing. |
 | 2026-11-29 | D28: a package is stock when its name and its tag (the build field without its leading digits) are on one stock line of `pkglist`, a line whose first field is `slackware`, `slackware64`, `extra`, `pasture`, `patches` or `testing`. This changes the rule by name of D25. On the test machine both rules give the same 1915 of 1976 installed packages. A repository package without a tag that has a stock name is still taken as stock. |
 | 2026-11-29 | Stage 9a: `upgrade_pending` is not counted where no run could clear it (a slackpkg variant that is not plain, a known release other than current, lilo or elilo next to GRUB), and `status` says so. Any other mismatch of the gate, such as an EFI partition that is not mounted, can be a passing one and changes nothing. The refusal and the README say that `check`, `status`, `watch`, `broken` and the tray run with slackpkg+ and are not tested there; they do not say that they work. |
+| 2026-11-29 | D29: news of a slackpkg+ repository is a line of `status` and changes neither the state, the exit code, the icon nor a notification. |
+| 2026-11-29 | D30: only the `slackware` row of slackpkg+'s table decides the state. A repository listed as AVAILABLE UPDATES is shown as "changed or not reached since the last `slackpkg update`", because slackpkg+ 1.8.4 gives the same output for both. A mirror that fails is `mirror-unreachable`. |
+| 2026-11-29 | D31: the marker line of the stored `CHECKSUMS.md5.asc` decides the call: without it slackpkg+ is left out with `SLACKPKGPLUS=off`, with it the variable is removed from the call. Where the marker is not understood, or the package list is missing or empty (also on a plain system), slackpkg is not called. A list of a slackpkg+ that was removed or turned off is a failed check, reason `update-needed`, and not "updates available". |
+| 2026-11-29 | D32: the corrections of `broken` and `check` ship with the first public version. The support matrix gets no row for slackpkg+, as a row allows commands as root; the README gives the version and the date of the measurement. |
