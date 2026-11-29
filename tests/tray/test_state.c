@@ -264,6 +264,9 @@ static void test_status(void)
 	with_csb("check-failed", "csb-timeout", "1", "1762951200", "failed", "");
 	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_FAILED &&
 		st.failing_since == 1762951200, "check-failed with csb-timeout is valid");
+	with_csb("check-failed", "update-needed", "1", "1762951200", "absent", "");
+	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_FAILED &&
+		st.failing_since == 1762951200, "check-failed with update-needed is valid");
 	with_csb("updates-available", "", "0", "", "available", "csb-failed");
 	ok(su_status_read(path_of("status"), &st) == 0 && st.state == SU_CHECK_AVAILABLE,
 		"updates-available with the csb keys is valid");

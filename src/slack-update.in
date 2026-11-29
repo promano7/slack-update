@@ -910,7 +910,7 @@ update_status_read() {
 			case "${kv[reason]}" in
 			slackpkg-running | stale-lock | config-outdated | no-mirror | \
 				several-mirrors | mirror-unreachable | timeout | no-slackpkg | \
-				unrecognised | flatpak-failed | flatpak-timeout | sbo-failed | sbo-timeout | \
+				unrecognised | update-needed | flatpak-failed | flatpak-timeout | sbo-failed | sbo-timeout | \
 				csb-failed | csb-timeout) ;;
 			*) damaged=1 ;;
 			esac
@@ -1008,6 +1008,23 @@ update_reason_text() {
 	timeout) printf 'slackpkg did not finish in time\n' ;;
 	no-slackpkg) printf 'slackpkg cannot be run\n' ;;
 	unrecognised) printf 'unrecognised output from slackpkg: %s\n' "$2" ;;
+	update-needed)
+		case "$2" in
+		no-list)
+			printf 'slackpkg cannot answer until the next slackpkg update: there is no package list yet\n'
+			;;
+		old-list)
+			printf 'slackpkg cannot answer until the next slackpkg update: the stored lists are those of slackpkg+, which is removed or turned off\n'
+			;;
+		unknown-marker)
+			printf 'slackpkg cannot answer until the next slackpkg update: the stored checksum file is not understood\n'
+			;;
+		other-directory)
+			printf 'slackpkg cannot answer: WORKDIR in slackpkg.conf is not /var/lib/slackpkg, and slackpkg+ is installed\n'
+			;;
+		*) printf 'slackpkg cannot answer\n' ;;
+		esac
+		;;
 	flatpak-failed) printf 'the Flatpak query failed\n' ;;
 	flatpak-timeout) printf 'Flatpak did not answer in time\n' ;;
 	sbo-failed) printf 'the SBo query failed\n' ;;
@@ -1378,6 +1395,53 @@ update_has_line() {
 	printf '%s\n' "$1" | LC_ALL=C grep -q "$2" -F -e "$3"
 }
 
+# update_plus_probe - what the system says about slackpkg+ before slackpkg is
+# called (design of Milestone 9b). Set UP_ACTIVE (1 when slackpkg reads the
+# plug-in: the file is executable), UP_MARKER (what the stored checksum file
+# says: present, none or unknown; skipped when the check goes on as on a plain
+# system) and UP_BLOCK (why slackpkg must not be called: no-list,
+# unknown-marker, other-directory; or empty).
+update_plus_probe() {
+	local dir asc=${CY_SLACKPKG_LIB}/CHECKSUMS.md5.asc
+	UP_ACTIVE=0
+	UP_MARKER=skipped
+	UP_BLOCK=""
+	[ ! -x "${CY_FUNCTIONS_D}/slackpkgplus.sh" ] || UP_ACTIVE=1
+
+	# Another directory: its files are not those this check can read.
+	dir=$(cycle_conf_get WORKDIR) || dir=""
+	while [ "${dir%/}" != "${dir}" ]; do
+		dir=${dir%/}
+	done
+	if [ "${dir}" != /var/lib/slackpkg ]; then
+		[ "${UP_ACTIVE}" -eq 0 ] || UP_BLOCK=other-directory
+		return 0
+	fi
+
+	# Without a list, slackpkg updates its lists for any command; an empty one
+	# is left by the installation of slackpkg+ on a system never updated.
+	if [ ! -f "${CY_STOCK_LIST}" ] || [ ! -s "${CY_STOCK_LIST}" ]; then
+		UP_BLOCK=no-list
+		return 0
+	fi
+
+	# With the marker missing, slackpkg+ turns any command into an update.
+	if [ ! -f "${asc}" ] || [ ! -r "${asc}" ] || [ ! -s "${asc}" ]; then
+		if [ "${UP_ACTIVE}" -eq 1 ]; then
+			UP_MARKER=unknown
+			UP_BLOCK=unknown-marker
+		fi
+	elif LC_ALL=C grep -aqxF 'slackpkgplus repositories' "${asc}"; then
+		UP_MARKER=present
+	elif LC_ALL=C grep -aqiF slackpkgplus "${asc}"; then
+		UP_MARKER=unknown
+		UP_BLOCK=unknown-marker
+	else
+		UP_MARKER=none
+	fi
+	return 0
+}
+
 # update_classify - run slackpkg once and set CK_STATE, CK_REASON, CK_DETAIL,
 # CK_EXIT (its exit code, or - when it did not run to the end) and CK_LINE
 # (its first non-blank output line, cut to printable ASCII, or empty).
@@ -1395,14 +1459,29 @@ update_classify() {
 		return 0
 	fi
 
+	update_plus_probe
+	if [ -n "${UP_BLOCK}" ]; then
+		CK_REASON=update-needed
+		CK_DETAIL=${UP_BLOCK}
+		return 0
+	fi
+
 	# Standard output and error together, in the C locale: the messages are
 	# matched as English text. Descriptor 9 is the check lock; slackpkg must
 	# not inherit it. Standard input is not the terminal: timeout runs in a
 	# process group of its own, and wget, seeing a terminal whose foreground
 	# group is another one, would leave a wget-log in the current directory
-	# (fact 116).
-	out=$(LC_ALL=C timeout -k 10 "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates \
-		</dev/null 2>&1 9>&-)
+	# (fact 116). The environment overrides the configuration of slackpkg+:
+	# it is left out where it would turn the call into an update, and nothing
+	# leaves it out where its lines are in the stored checksums (fact 177).
+	out=$(
+		case "${UP_ACTIVE}:${UP_MARKER}" in
+		1:none) export SLACKPKGPLUS=off ;;
+		1:*) unset SLACKPKGPLUS ;;
+		esac
+		LC_ALL=C timeout -k 10 "${UPD_TIMEOUT}" "${UPD_SLACKPKG}" check-updates \
+			</dev/null 2>&1 9>&-
+	)
 	code=$?
 	if [ "${code}" -eq 124 ] || [ "${code}" -eq 137 ]; then
 		CK_REASON=timeout
