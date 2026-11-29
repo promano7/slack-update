@@ -308,6 +308,30 @@ except for what the stock rule changes on purpose.
    outside csb, priorities are in a file that must not be sourced, and a wrong
    warning is worse than none.
 
+## Reread of slackpkg+ 1.8.4 (2026-11-29)
+
+Read in the package of the mirror, not run (fact 175). What the analysis took
+from 1.8.0 changes in these points; the measurement still has to confirm each.
+
+| Point | 1.8.4 |
+| --- | --- |
+| B2, `check-updates` becomes `update` | Still there, and it is the state just after the installation. Its output has no line that the check accepts, so the answer is a failed check and never "no new updates"; the harm is the downloads, the writing in `~/.gnupg` and `~/.slackpkg`, and the time, on each check. |
+| B3, "No new updates" may be false | No for the mirror: when it does not answer, "PGP" is not found, and the exit is 2 with a FATAL text (a captive portal page is the same, unless it holds the word PGP). "Exit 0 and the sentence" means that the Slackware part of the stored and new `.asc` is equal. |
+| A repository that does not answer | The reverse of what was thought: it is not left out, it is listed as AVAILABLE UPDATES with exit 100, because its stored checksum differs from "invalid". Not told apart from news in the output. A host that never answers takes up to four names, two tries of 20 seconds each with the sample configuration (160 s), more than the limit of 120 s. |
+| B4 | Wider: an unreachable repository alone makes the check say that there are Slackware updates. |
+| M13, the prefix and `-spinning=off` | Not needed: `SPINNING` is set to off at the start of the plug-in, so there is no prefix and no `tput`. |
+| Marker missing and `SLACKPKGPLUS=off` | The environment overrides the configuration and the whole plug-in is left out, so it is the stock check against a stored `.asc` that was never merged: right answer. With the marker present it says updates for ever. |
+| First fields of `pkglist` | `SLACKPKGPLUS_NAME`, and `SBO_KEY` lines that `update` appends when `SBO[]` is set. The plug-in's own list of Slackware directories is the allow-list of D28. |
+| Exit codes | 100 for updates (its README says 50); 1 when `error.log` has something, for example a multilib repository of another release, whatever the answer; 2 for a FATAL. |
+| As root only | Each command removes the cached packages with no `.asc` (unless `PURGECACHE` is set). Never reached by the tool, which refuses. |
+
+Effect on the decisions: decision 9 (D30) can no longer be "listed as not
+reached". Recommended: a repository row says "changed or not reached since the
+last `slackpkg update`", and the Slackware row alone decides. Decision 10 (D31):
+`SLACKPKGPLUS=off` when the marker is missing is right by reading. Step 4 of the
+measurement only has to show that the bytes are the same with and without
+`TERM`; step 6 stays, with the repository cases first.
+
 ## Goals vs. Non-Goals
 
 ### In-Scope Goals
@@ -390,7 +414,7 @@ except for what the stock rule changes on purpose.
 | 2 | Nothing runs as root on slackpkg+; `upgrade` refuses, SBo, Flatpak and csb steps included, and says why and what works | Settled by the author |
 | 3 | No full integration of the root cycle for now | Settled by the author |
 | 4 | `status` shows which repositories have news | Settled by the author in principle; the form is in 8 to 10 |
-| 5 | slackpkg+ is measured once on the test machine after a VirtualBox snapshot, with the author typing the root password | Open. Proposed with the coexistence scope, not confirmed on its own. Recommended: yes |
+| 5 | slackpkg+ is measured once on the test machine after a VirtualBox snapshot, with the author typing the root password | Settled by the author (2026-11-29): yes, after the reread without root and after confirming the snapshot and the bundle |
 | 6 | Number and place of the corrections | Open. Recommended: they ship with the first public version as corrections of Milestones 1 and 2, or Milestone 9 is made an exception to the order; change ROADMAP.md:59, 616 and the status paragraph |
 | 7 | Stock rule | Open. Recommended: name and tag on a stock line, everywhere; a new decision amends D25 and D19 and ROADMAP.md:76-81 |
 | 8 | Does repository news change the state, the icon or notify | Open. Recommended: no; a `status` line only, in a new optional key; only the Slackware row decides |

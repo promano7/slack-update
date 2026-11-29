@@ -633,6 +633,8 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
       refuses, the text of the refusal, the csb advice of `broken`, and the README
       (2026-11-29)
 - [x] Author: run `sudo make check-root` after 9a (2026-11-29, fact 173)
+- [x] Reread slackpkg+ 1.8.4 without root (2026-11-29, fact 175; results in the
+      brief) and confirm the measurement (the author, the same day)
 - [ ] Author: measure slackpkg+ on the test machine after a snapshot, with the
       steps of the brief, and record the facts
 - [ ] Settle D29 to D32, and write the design from the measurement
