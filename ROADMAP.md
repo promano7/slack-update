@@ -660,9 +660,9 @@ cases that the design names. All met on 2026-11-29 (fact 184).
 
 ## Milestone 10 - Publication
 
-The first public version contains Milestones 1, 2 and 3, with the corrections of
-Milestone 9 to `broken` and `check` (D32). It has no tray icon.
-Milestones 4 to 8 are added to later versions one at a time.
+The first public version contains Milestones 1 to 9 (D33). The tray is in it with
+make targets of its own. The design is
+`docs/design/milestone-10-publication.md`.
 
 - [x] Check that the name `slack-update` is free on SlackBuilds.org and in stock
       Slackware (fact 54)
@@ -779,3 +779,5 @@ settled decision moves to the decision log.
 | 2026-11-29 | D30: only the `slackware` row of slackpkg+'s table decides the state. A repository listed as AVAILABLE UPDATES is shown as "changed or not reached since the last `slackpkg update`", because slackpkg+ 1.8.4 gives the same output for both. A mirror that fails is `mirror-unreachable`. |
 | 2026-11-29 | D31: the marker line of the stored `CHECKSUMS.md5.asc` decides the call: without it slackpkg+ is left out with `SLACKPKGPLUS=off`, with it the variable is removed from the call. Where the marker is not understood, or the package list is missing or empty (also on a plain system), slackpkg is not called. A list of a slackpkg+ that was removed or turned off is a failed check, reason `update-needed`, and not "updates available". |
 | 2026-11-29 | D32: the corrections of `broken` and `check` ship with the first public version. The support matrix gets no row for slackpkg+, as a row allows commands as root; the README gives the version and the date of the measurement. |
+| 2026-11-29 | D33: the first public version contains Milestones 1 to 9, and the tray keeps make targets of its own. This replaces the decisions of 2026-11-10 (csb not in the first version) and 2026-11-11 (Milestones 1 to 3): the whole is what the real runs used, and a version without Milestones 4 to 8 would be a combination never run. |
+| 2026-11-29 | D34: the README becomes short, its detail moves to `docs/manual.md`, and the man pages are short reference pages. |
