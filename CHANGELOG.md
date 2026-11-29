@@ -1,0 +1,25 @@
+# Changelog
+
+Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
+numbered.
+
+## 0.1.0 - not released yet
+
+The first public version. `upgrade` runs only on Slackware -current with GRUB on
+EFI and plain slackpkg, and was tested on one machine.
+
+- `slack-update upgrade` runs `slackpkg update`, `install-new`, `upgrade-all` and
+  `clean-system` in order, with checks before them, a check of the kernel and of
+  the boot loader after them, and a summary. It goes on in a tmux session when the
+  terminal is closed, and `slack-update attach` goes back to it.
+- The same run updates SlackBuilds.org packages through sbopkg and Flatpak when
+  they are installed, and rebuilds Cinnamon SlackBuilds packages when it is started
+  from a text console.
+- `slack-update check`, `status` and `watch` tell whether there are updates, and
+  notify once when there are. With slackpkg+, only Slackware's own answer counts.
+- `slack-update broken` reports third-party packages that miss a library or have
+  files for another Python, and gives the command that rebuilds the SlackBuilds.org
+  ones.
+- `slack-update-tray`, built and installed on its own, shows the state in the tray
+  of Cinnamon, KDE Plasma and Xfce, and starts an update.
+- Man pages, and a manual in `docs/manual.md`.

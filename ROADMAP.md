@@ -3,12 +3,12 @@
 slack-update is an update helper for Slackware: it tells the user when updates
 exist, runs the update steps in order with safety checks, and reports
 third-party packages that an update has broken. [README.md](README.md) describes
-it.
+it, and [docs/manual.md](docs/manual.md) is its manual.
 
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-28):** Milestones 0 to 8 are closed. Milestone 1 closed
+**Status (2026-11-29):** Milestones 0 to 9 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -24,7 +24,7 @@ run 10. Milestone 4 (the tray icon; design in
 2026-11-21: the finished tray ran on Cinnamon, KDE Plasma and Xfce, each under
 X11 and Wayland, and has its final icons (facts 98 to 108). Its real runs
 brought two fixes to the cycle (facts 109 to 111). The tray keeps its own make
-targets until its version is published.
+targets (D33).
 Milestone 5 (Flatpak; D20 settled, design in
 `docs/design/milestone-5-flatpak.md`) closed on 2026-11-24: `sudo make
 check-root` passed (fact 114), and five real runs updated Flatpak, the system
@@ -61,12 +61,17 @@ the same day, and the design of stage 9b is
 `docs/design/milestone-9b-check.md` (plan in
 `docs/superpowers/plans/2026-11-29-milestone-9b.md`). It passes `make check`,
 and the confirmation on the test machine with slackpkg+ 1.8.4 closed the milestone
-on 2026-11-29 (fact 184). Publication is now Milestone 10 and comes next.
+on 2026-11-29 (fact 184). Milestone 10 (publication; D33 and D34 settled, design in
+`docs/design/milestone-10-publication.md`, plan in
+`docs/superpowers/plans/2026-11-29-milestone-10.md`) began the same day: the man
+pages, the manual, the short README, the changelog and the release procedure are
+written, for version 0.1.0.
 
 ## How to read this file
 
-- Milestones are published in order. A waiting period inside one milestone, such
-  as "five real upgrades", does not block building the next one.
+- Milestones are done in order, and the first public version contains Milestones 1
+  to 9 (D33). A waiting period inside one milestone, such as "five real upgrades",
+  does not block building the next one.
 - A decision is settled by the author before the first task that depends on it.
   It then moves from "Open decisions" to the "Decision log".
 - A box is ticked only when the task is done and its result is recorded: in a
@@ -670,14 +675,22 @@ make targets of its own. The design is
       target (fact 55: the latest stable release; -current is not supported)
 - [x] Choose the version scheme (2026-11-29, with the design: 0.1.0 first, tag
       `v0.1.0`; 1.0.0 is for a version tested on Slackware 16.0)
-- [ ] Fill the support matrix with dated results
-- [ ] Complete `README.md`: support matrix, glossary, what the tool guarantees
-      and what it does not, uninstall, troubleshooting
-- [ ] Write the man page
-- [ ] Write the release procedure and a changelog
-- [ ] Author: add a remote and push to GitHub
-- [ ] Test Milestones 1 to 3 on Slackware 16.0. This needs the 16.0 release and
-      a second machine, and it comes before the SlackBuilds.org submission.
+- [x] Fill the support matrix with dated results (2026-11-29; compared with the
+      facts of the real runs and of the tray)
+- [x] Complete `README.md`: support matrix, glossary, what the tool guarantees
+      and what it does not, uninstall, troubleshooting (2026-11-29; its detail is in
+      `docs/manual.md`, D34)
+- [x] Write the man page (2026-11-29; `slack-update(1)` and `slack-update-tray(1)`,
+      compared with `--help` in `make check`)
+- [x] Write the release procedure and a changelog (2026-11-29; "Making a release" in
+      `BUILD.md`, `CHANGELOG.md`)
+- [ ] Try the tarball of the release, and look for personal data in the whole history
+- [ ] Author: release 0.1.0 (`make check-root`, a real run, the tag)
+- [ ] Author: make the repository public (the private remote exists since
+      2026-11-14)
+- [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
+      (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
+      before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
 - [ ] Read the SlackBuilds.org rule on network access during a build
 - [ ] Write the SlackBuild, `slack-desc` and `.info` files
 - [ ] Submit to SlackBuilds.org

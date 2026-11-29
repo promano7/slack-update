@@ -24,7 +24,9 @@ The result is `build/slack-update`, the command, and
 `build/slack-update-root`, the root phase that `slack-update upgrade` starts
 with `su` or `sudo`. Both are made from their `.in` file in `src/`: `make` fills
 in the version and the libexec directory, and inserts `src/cycle-common.sh`, the
-code that the two programs share, at its marker line.
+code that the two programs share, at its marker line. `make` also writes
+`build/slack-update.1`, the man page, from `man/slack-update.1.in`, with the version
+and the directories filled in.
 
 ## Build the tray
 
@@ -32,26 +34,27 @@ code that the two programs share, at its marker line.
 make tray
 ```
 
-The result is `build/slack-update-tray`, the tray, and
-`build/slack-update-terminal`, the wrapper that the tray starts in a terminal.
+The result is `build/slack-update-tray`, the tray,
+`build/slack-update-terminal`, the wrapper that the tray starts in a terminal, and
+`build/slack-update-tray.1`, its man page.
 The tray is compiled with `CC`, `CFLAGS` and `LDFLAGS` from the environment,
 `-std=c99 -Wall -Wextra`, and the flags that `pkg-config` gives for `gio-2.0`
 and `dbusmenu-glib-0.4`. `make`, `make install` and `make uninstall` leave the
-tray out until the version that contains it is published; it has targets of its
-own:
+tray out, so that they need none of its libraries; it has targets of its own:
 
 | Target | Does |
 | --- | --- |
 | `make tray` | Builds the tray and the wrapper. |
-| `make install-tray` | As root: installs the tray, the wrapper, its autostart entry and the icons. Depends on `tray`, not on `install`. |
+| `make install-tray` | As root: installs the tray, the wrapper, its autostart entry, its man page and the icons. Depends on `tray`, not on `install`. |
 | `make uninstall-tray` | As root: removes them. |
 | `make check-tray` | Builds the tray and runs its C tests and bus tests. |
 
 `install-tray` puts `slack-update-tray` in `$(BINDIR)`, the wrapper in
 `$(LIBEXECDIR)/slack-update/slack-update-terminal`, the autostart entry
-`slack-update-tray.desktop` in `$(SYSCONFDIR)/xdg/autostart`, and the five icons
-in `$(PREFIX)/share/icons/hicolor/scalable/status`. It uses the same variables
-as `make install`, and `DESTDIR` works the same way. The tray starts the command
+`slack-update-tray.desktop` in `$(SYSCONFDIR)/xdg/autostart`, its man page in
+`$(MANDIR)/man1`, and the five icons in
+`$(PREFIX)/share/icons/hicolor/scalable/status`. It uses the same variables as
+`make install`, and `DESTDIR` works the same way. The tray starts the command
 and the wrapper by absolute paths recorded when it is built, so `BINDIR` and
 `LIBEXECDIR` need the same value at build time and at install time.
 `uninstall-tray` removes the libexec directory only when it is empty, because
@@ -98,11 +101,13 @@ The default prefix is `/usr`, so the command is installed as
 `/usr/bin/slack-update`. The root phase is installed as
 `/usr/libexec/slack-update/slack-update-root`, and the command starts it by
 that absolute path. It is never run from `build/`, because it must be a file
-that only root can change: before asking for the password, `upgrade` refuses
-to run it unless the file and every directory from it up to `/` are owned by
-root and cannot be written by group or others, so an installation with a
-`PREFIX` in your home does not run `upgrade`. The autostart entry that starts `slack-update watch`
-at login is installed as `/etc/xdg/autostart/slack-update-watch.desktop`.
+that only root can change: before asking for the password, `upgrade` refuses to
+run it unless the file and every directory from it up to `/` are owned by root
+and cannot be written by group or others, so an installation with a `PREFIX` in
+your home does not run `upgrade`. The autostart entry that starts `slack-update
+watch` at login is installed as
+`/etc/xdg/autostart/slack-update-watch.desktop`. The man page is installed as
+`/usr/man/man1/slack-update.1`, not compressed.
 
 These variables change where files go:
 
@@ -112,6 +117,7 @@ These variables change where files go:
 | `BINDIR` | `$(PREFIX)/bin` | Directory for the command |
 | `LIBEXECDIR` | `$(PREFIX)/libexec` | Base directory of the root phase, installed in `$(LIBEXECDIR)/slack-update`. The command records this path when it is built, so it needs the same value at build time and at install time. |
 | `SYSCONFDIR` | `/etc` | Base directory of the autostart entry, installed in `$(SYSCONFDIR)/xdg/autostart` |
+| `MANDIR` | `$(PREFIX)/man` | Base directory of the man pages, installed in `$(MANDIR)/man1`. On Slackware `/usr/share/man` is a link to `/usr/man`. |
 | `DESTDIR` | empty | Staging directory placed in front of every path, for packaging |
 
 To install into a staging directory without root, for example to build a
@@ -129,8 +135,8 @@ As root, with the same variables used to install:
 make uninstall
 ```
 
-This removes the command, the root phase and the autostart entry. The run
-journals in `/var/log/slack-update/` and the files in `/var/lib/slack-update/`
+This removes the command, the root phase, the autostart entry and the man page.
+The run journals in `/var/log/slack-update/` and the files in `/var/lib/slack-update/`
 are left in place. The state files of each user
 in `~/.local/state/slack-update/` are left in place.
 
@@ -159,6 +165,7 @@ make clean
 | `src/cycle-common.sh` | Code shared by the two programs: the gate, the pre-flight checks, the run lock and the run state. It is not run on its own; `make` inserts it into both. |
 | `src/slack-update-terminal.in` | The wrapper that the terminal runs for the tray. `make tray` writes `build/slack-update-terminal`. |
 | `src/tray/` | The C source of the tray. |
+| `man/` | The man pages. `make` fills in the version and the directories. |
 | `data/` | Installed data files: `slack-update-watch.desktop` and `slack-update-tray.desktop`, the autostart entries, and `icons/`, the tray icons. |
 | `tests/tray/` | The C tests of the tray, and the fake tray host. |
 | `tests/run-tests.sh` | Runs every test file. |
@@ -168,7 +175,7 @@ make clean
 | `tests/cycle-fixture.sh`, `tests/fake-*.sh` | A fake machine for the cycle tests, and fakes of the programs the cycle runs (`slackpkg`, `su`, `sudo`, `tmux`, `script`, `update-grub`, `df`, `uname`). |
 | `tests/check-root.sh` | The cycle test with the real slackpkg in a separate root, run as root by `make check-root`. |
 | `prototype/` | Throwaway scripts used to collect evidence. They are not installed and have no tests; `make lint` checks their syntax. |
-| `docs/` | Project documents. |
+| `docs/` | Project documents: `manual.md` is the manual of the program. |
 
 ## Adding a test
 
@@ -301,3 +308,40 @@ A restore also brings back everything else as it was at the snapshot: the
 installed packages, `~/.local/state/slack-update/` and the snapshots of the
 breakage journal. Record the results of the test in the repository before the
 restore.
+
+## Making a release
+
+A version is numbered `0.MINOR.PATCH`: `PATCH` goes up when a version only corrects,
+and `MINOR` when it brings something new. 1.0.0 is for a version tested on Slackware
+16.0. A release is a tag `v<version>`; GitHub makes its tarball, whose directory is
+`slack-update-<version>`.
+
+1. Set `VERSION` in the `Makefile`, write the version and the date in its section of
+   `CHANGELOG.md`, and commit. This is the release commit.
+2. Run `make clean` and `make check`, and, after a snapshot (see "Before the test"),
+   `make` and `sudo make check-root`.
+3. Install the release commit, log out and in again, and do one real run of
+   `slack-update upgrade` from a system terminal. Read `man slack-update`.
+4. Test the tarball, in a new empty directory:
+
+   ```sh
+   git archive --prefix=slack-update-<version>/ <release commit> | tar -x -C <directory>
+   cd <directory>/slack-update-<version>
+   make
+   make check
+   ```
+
+5. Record the release commit and the results of steps 2 to 4 in
+   `docs/verified-facts.md`, and commit. The release contains what was tested, so
+   this prints nothing:
+
+   ```sh
+   git diff --name-only <release commit> HEAD | grep -v -e '^docs/' -e '^ROADMAP.md$'
+   ```
+
+6. On the machine that pushes, tag and push:
+
+   ```sh
+   git tag -a v<version> -m 'slack-update <version>'
+   git push origin main v<version>
+   ```
