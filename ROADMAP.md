@@ -668,7 +668,8 @@ make targets of its own. The design is
       Slackware (fact 54)
 - [x] Read the SlackBuilds.org rules on the Slackware version that submissions
       target (fact 55: the latest stable release; -current is not supported)
-- [ ] Choose the version scheme (0.x until all milestones are published)
+- [x] Choose the version scheme (2026-11-29, with the design: 0.1.0 first, tag
+      `v0.1.0`; 1.0.0 is for a version tested on Slackware 16.0)
 - [ ] Fill the support matrix with dated results
 - [ ] Complete `README.md`: support matrix, glossary, what the tool guarantees
       and what it does not, uninstall, troubleshooting

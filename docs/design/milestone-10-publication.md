@@ -2,8 +2,8 @@
 
 * **Author:** promano7
 * **Date:** 2026-11-29
-* **Status:** proposed. D33 and D34 are settled; the rest is approved with this
-  document.
+* **Status:** approved by the author on 2026-11-29. The plan is
+  [2026-11-29-milestone-10.md](../superpowers/plans/2026-11-29-milestone-10.md).
 
 This is the design of the part of Milestone 10 that does not need Slackware 16.0.
 It ends with version 0.1.0 tagged in a public repository.
