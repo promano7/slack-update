@@ -597,7 +597,7 @@ broken_csb_advice() {
 		if update_upgrade_refused; then
 			printf 'The broken csb packages are not rebuilt here: %s upgrade does not run on this system.\n' "${PROGRAM_NAME}"
 		else
-			printf 'To rebuild the broken csb packages, run %s upgrade from a text console.\n' "${PROGRAM_NAME}"
+			printf 'To rebuild the broken csb packages, run %s upgrade from a text console (tty).\n' "${PROGRAM_NAME}"
 		fi
 		return 0
 	done <"$1"
@@ -3382,7 +3382,7 @@ upgrade_csb_next() {
 	upgrade_csb_shown || return 0
 	if [ "${RS_CSB_SKIP}" = graphical ] &&
 		{ [ "${ST_CSB:-absent}" = available ] || [ -n "${UPGRADE_CSB_BROKEN:-}" ]; }; then
-		next+=("csb updates are pending: run ${PROGRAM_NAME} upgrade from a text console")
+		next+=("csb updates are pending: run ${PROGRAM_NAME} upgrade from a text console (tty)")
 	fi
 	if upgrade_csb_results_read; then
 		for row in "${CSB_ROWS[@]}"; do
@@ -3402,7 +3402,7 @@ upgrade_csb_next() {
 	fi
 	[ "${desktop}" -eq 0 ] || next+=("log out and log in again: Cinnamon was replaced")
 	if upgrade_csb_new_broken; then
-		next+=("csb packages are broken after the upgrade: run ${PROGRAM_NAME} upgrade again from a text console")
+		next+=("csb packages are broken after the upgrade: run ${PROGRAM_NAME} upgrade again from a text console (tty)")
 	fi
 }
 
@@ -3549,7 +3549,7 @@ upgrade_summary() {
 			upgrade_result_line "${step}" interrupted "" "${width}"
 		elif [ "${step}" = csb ] && upgrade_csb_not_needed; then
 			upgrade_result_line csb nothing \
-				"no csb update is pending; csb packages are built only from a text console" "${width}"
+				"no csb update is pending; csb packages are built only from a text console (tty)" "${width}"
 		else
 			upgrade_result_line "${step}" "${!result}" "${!why}" "${width}"
 		fi

@@ -169,7 +169,7 @@ assert_equal "csb: the report with the advice" "slack-update: 1 broken third-par
 foo-1.0-x86_64-1_csb (tag _csb) - no earlier check to compare with
   /usr/bin/foo needs libbar.so.3: not found
 
-To rebuild the broken csb packages, run slack-update upgrade from a text console.
+To rebuild the broken csb packages, run slack-update upgrade from a text console (tty).
 
 Checked: 1 third-party package, 1 ELF file.
 Not checked: libraries opened by name at run time, symbols removed from a
@@ -196,7 +196,7 @@ broken_foo bar-1.0-x86_64-1_csb
 committed
 run_broken
 assert_equal "mixed: the SBo block, then the csb line" \
-	"To rebuild the broken SBo packages, run as root:|Then run slack-update broken again to see what remains.|To rebuild the broken csb packages, run slack-update upgrade from a text console." \
+	"To rebuild the broken SBo packages, run as root:|Then run slack-update broken again to see what remains.|To rebuild the broken csb packages, run slack-update upgrade from a text console (tty)." \
 	"$(printf '%s\n' "${OUT}" | grep -e '^To rebuild' -e '^Then run' | paste -sd'|')"
 assert_equal "mixed: one SBo line" 1 "$(printf '%s\n' "${OUT}" | grep -c 'sbopkg -i')"
 

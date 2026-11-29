@@ -58,7 +58,7 @@ in the check and in the cycle, through sbopkg, and are tested in `make check`
 with a fake sbopkg and in real runs (facts 145 to 150). Cinnamon SlackBuilds
 (csb) updates are in the check and in the cycle, and are tested in `make check`
 with a fake csb repository, fake SlackBuilds and a fake `upgradepkg`; two real
-runs, from a text console, updated and rebuilt csb packages (facts 170 and 171).
+runs, from a text console (tty), updated and rebuilt csb packages (facts 170 and 171).
 The tray icon (`slack-update-tray`, see "Tray icon") is tested in `make check`
 and ran on Cinnamon, KDE Plasma and Xfce, each under X11 and Wayland.
 
@@ -381,7 +381,7 @@ with checks before it and a summary after it: `slackpkg update`,
 of the boot loader, then the installed SlackBuilds.org packages when sbopkg is
 installed, then the Flatpak installations when Flatpak is installed, and last
 the installed Cinnamon SlackBuilds packages when a run is started from a text
-console. slackpkg, sbopkg and Flatpak keep their own dialogs: every package
+console (tty). slackpkg, sbopkg and Flatpak keep their own dialogs: every package
 change is still confirmed by you, in their own prompts and in one question of
 the tool's own for SBo and one for csb.
 
@@ -390,7 +390,7 @@ slack-update upgrade [--sudo] [--no-clean-system]
 slack-update attach
 ```
 
-Run it as a normal user, in a terminal of your desktop or on a plain console.
+Run it as a normal user, in a terminal of your desktop or on a plain console (tty).
 It refuses to run as root.
 
 | Option | Meaning |
@@ -447,7 +447,7 @@ The steps of the root phase, in order:
 8. `csb`: the installed `_csb` packages that csb has changed or that the
    breakage check found broken, built from source one at a time, the last step
    of the root phase. See "Cinnamon SlackBuilds (csb)" below. It runs only from
-   a text console.
+   a text console (tty).
 
 After the root phase, as you, comes `flatpak-user`: `flatpak update --user`.
 
@@ -516,7 +516,7 @@ missing.
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
 | `Build and install these packages? [y/n]` | root phase | In `sbo`, after the table of the packages, when at least one can be built | With `n`, the step is "declined" and the SBo updates stay pending. There is no default: anything but `y` or `n` asks again. |
 | sbopkg's own questions | sbopkg | In `sbo`, rarely: see "SlackBuilds.org (sbopkg)" | See sbopkg's message. |
-| `Build and install these packages? [y/n]` | root phase | In `csb`, after the table of the packages, when at least one can be built and every terminal attached to the run is a text console | With `n`, the step is "declined" and the csb updates stay pending. There is no default: anything but `y` or `n` asks again. |
+| `Build and install these packages? [y/n]` | root phase | In `csb`, after the table of the packages, when at least one can be built and every terminal attached to the run is a text console (tty) | With `n`, the step is "declined" and the csb updates stay pending. There is no default: anything but `y` or `n` asks again. |
 | `Proceed with these changes to the system installation? [Y/n]` (and `... to the user installation? [Y/n]`) | Flatpak | In `flatpak-system` and `flatpak-user`, when updates are pending | No (or end of input) leaves the updates pending; the step is "declined". **Enter means yes.** |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
 | `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
@@ -688,9 +688,11 @@ The step has a line in the journal, and one `sbo:NAME` line for each package;
 
 The csb packages are rebuilt last, after everything else in the run, because a
 rebuild of Cinnamon replaces the files of the desktop that may be running. The
-step is meant for a run started from a **text console** (`Ctrl+Alt+F3`, log in,
-`slack-update upgrade`). Without an installed `_csb` package, slack-update
-prints nothing about csb: no step, no question and no line in the summary.
+step is meant for a run started from a **text console (tty)**: the full-screen
+text login, not a terminal window of the desktop (`Ctrl+Alt+F2`, log in,
+`slack-update upgrade`; the README has the steps). Without an installed `_csb`
+package, slack-update prints nothing about csb: no step, no question and no
+line in the summary.
 
 **When the step is skipped,** and says why in the summary:
 
@@ -699,15 +701,15 @@ prints nothing about csb: no step, no question and no line in the summary.
   else is done. When csb packages are pending (the update check after the run
   found csb updates, or the breakage check before it found broken `_csb`
   packages), "Next" says "csb updates are pending: run slack-update upgrade
-  from a text console".
+  from a text console (tty)".
   When it is known that there was nothing to do, the summary at the end of the
   run says `nothing` ("no csb update is pending; csb packages are built only
-  from a text console") instead of `skipped`: the update check after the run
+  from a text console (tty)") instead of `skipped`: the update check after the run
   found no csb update, and the breakage checks before and after it finished and
   found no broken `_csb` package. The summary of the root phase, printed before
   those checks, and the recorded result (`result_csb`) say `skipped` in both
   cases.
-- A terminal that is not a text console is attached to the run's tmux session
+- A terminal that is not a text console (tty) is attached to the run's tmux session
   at the question, for example `slack-update attach` from a terminal of the
   desktop, or from an ssh login: the tool cannot tell those apart, and any
   pseudo-terminal counts as not a console. When nobody is attached it is skipped
@@ -803,7 +805,7 @@ turn the run into a failed one, does not hide the result of the kernel check,
 and leaves the breakage check after the run as it is. `declined` leaves the
 csb updates pending. A package broken by this very run's slackpkg upgrade is
 found only by the breakage check after the root phase: "Next" then says to run
-`slack-update upgrade` again from a text console, and that run's check before it
+`slack-update upgrade` again from a text console (tty), and that run's check before it
 finds the package and the step rebuilds it.
 
 The step has a line in the journal, and one `csb:NAME` line for each package;
@@ -938,7 +940,7 @@ kernel changed in that run or the running kernel is not an installed one.
 The run is started inside a tmux session (the tmux server is named
 `slack-update`, and the session too), and your terminal only attaches to it.
 When the window closes, the run goes on, and waits at the prompt it has
-reached. To get it back, from any terminal or from a plain console:
+reached. To get it back, from any terminal or from a plain console (tty):
 
 ```sh
 slack-update attach
@@ -1004,10 +1006,10 @@ in both cases. With at least one `_csb` package installed, a line `csb` follows
 | Result of a step | Meaning |
 | --- | --- |
 | `done` | The step ran and the package database changed (for `update`: `check-updates` confirmed the lists). |
-| `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. For `csb`, in the summary at the end of the run only: the step was skipped because the run was not on a text console, and nothing was pending. |
+| `nothing` | slackpkg had nothing to do (exit code 20), or the guard found no candidate. For `csb`, in the summary at the end of the run only: the step was skipped because the run was not on a text console (tty), and nothing was pending. |
 | `declined` | slackpkg exited 0 and nothing changed: you declined in its dialog. For Flatpak, `sbo` and `csb`: you answered no to the question. |
 | `unchanged` | Flatpak only: it exited with 0 and changed nothing. The refs still pending are named. |
-| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The `sbo`, a Flatpak or the `csb` step was not run: an earlier step failed, the kernel check failed, there is no sbopkg or Flatpak, the configuration of sbopkg does not fit, or (for `sbo`) every update is blocked, or (for `csb`) the run was started from a graphical session or a terminal that is not a text console is attached. The reason says which. |
+| `skipped` | `clean-system` was not run: `--no-clean-system`, or its guard. The `sbo`, a Flatpak or the `csb` step was not run: an earlier step failed, the kernel check failed, there is no sbopkg or Flatpak, the configuration of sbopkg does not fit, or (for `sbo`) every update is blocked, or (for `csb`) the run was started from a graphical session or a terminal that is not a text console (tty) is attached. The reason says which. |
 | `incomplete` | `sbo` and `csb` only: some packages were built, others were not. |
 | `failed` | Anything else; the reason gives the exit code or what was missing. |
 | `cancelled` | You cancelled, or a signal came. |
@@ -1030,9 +1032,9 @@ download by hand (its URL and `SRCDIR`), a package that was not built because
 of another, and SBo updates left pending (declined, cancelled, every update
 blocked, or the configuration of sbopkg), and after the csb step a package
 that did not build (with the path of its log and the work directory kept),
-"csb updates are pending: run slack-update upgrade from a text console" when
+"csb updates are pending: run slack-update upgrade from a text console (tty)" when
 the step was skipped for a graphical session, "log out and log in again" when a
-running Cinnamon was replaced, and a rebuild from a text console for `_csb`
+running Cinnamon was replaced, and a rebuild from a text console (tty) for `_csb`
 packages broken after the upgrade; and the path of the journal.
 
 When a new finding of the breakage check is in an `_SBo` package, the rebuild
@@ -1041,7 +1043,7 @@ advice of `slack-update broken` follows it (see "Rebuild advice" under
 to rebuild them with that command and then run `slack-update broken`. The
 advice changes neither the result nor the exit status of the run. For a
 new finding in a `_csb` package it is one line, "To rebuild the broken csb
-packages, run slack-update upgrade from a text console", as the step `csb`
+packages, run slack-update upgrade from a text console (tty)", as the step `csb`
 builds them.
 
 **SBo kernel modules after a restart.** A package such as `virtualbox-kernel`
@@ -1115,7 +1117,7 @@ other keys appear when they have a value:
 | `sbo_counts` | The packages of the SBo step by result: done, failed, source-missing, skipped, comma separated. |
 | `sbo_skip` | `config` when the configuration of sbopkg skipped the SBo step, `blocked` when every update was blocked; the summary uses it to tell these skips apart. |
 | `csb_counts` | The packages of the csb step by result: done, failed, skipped, space separated. |
-| `csb_skip` | `graphical` when the step csb was skipped because the run was not started from, or is not attached to, a text console only; `config` when csb has no branch for the release. The summary uses it to tell these skips apart. |
+| `csb_skip` | `graphical` when the step csb was skipped because the run was not started from, or is not attached to, a text console (tty) only; `config` when csb has no branch for the release. The summary uses it to tell these skips apart. |
 | `restart_needed` | 1 when a restart is needed to use an installed kernel: a kernel changed in the run, or a kernel checked again after an earlier run is not the running one. |
 | `dotnew` | The number of `.new` files in `/etc` at the end. |
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
@@ -1173,7 +1175,7 @@ When the directory of a run already exists, the next one is named
   depends on a rebuilt one is not rebuilt (the breakage check names it). A
   package that csb has dropped is not removed; `status` lists it. A name
   installed from another source is never moved to csb, or back. The step runs
-  only from a text console, never from a terminal in a graphical session. csb
+  only from a text console (tty), never from a terminal in a graphical session. csb
   has no 16.0 branch yet, so on 16.0 csb is not supported. The sources are
   downloaded as root with no checksum (see "Cinnamon SlackBuilds (csb)" under
   "Upgrade"). The binary packages of slackware.uk and the `extra/` directory of
@@ -1325,7 +1327,7 @@ depend on them or that they depend on and that are not broken themselves. Run
 
 For a `missing-lib` or `python-dir` finding in a package with the tag `_csb`, the
 report has one line instead of a command: "To rebuild the broken csb packages,
-run slack-update upgrade from a text console." The run builds them in its step
+run slack-update upgrade from a text console (tty)." The run builds them in its step
 `csb` (see "Cinnamon SlackBuilds (csb)" under "Upgrade"); the tool gives no
 command because it is the run that builds. Where `upgrade` refuses, the line is
 "The broken csb packages are not rebuilt here: slack-update upgrade does not run

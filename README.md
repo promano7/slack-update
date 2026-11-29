@@ -25,8 +25,9 @@ $ slack-update upgrade
 - Flatpak applications, when Flatpak is installed.
 - The Cinnamon desktop built from
   [Cinnamon SlackBuilds](https://github.com/CinnamonSlackBuilds/csb) (csb), when
-  it is installed. Its packages are built only by a run started from a text console;
-  a run started in a desktop, or from the tray, leaves them pending.
+  it is installed. Its packages are built only by a run started from a
+  [text console (tty)](#from-a-text-console-tty); a run started in a desktop, or from
+  the tray, leaves them pending.
 - A breakage check of third-party packages, before and after the upgrade or by
   itself.
 - A notification when updates become available, and an optional tray icon.
@@ -131,6 +132,25 @@ As a normal user:
 see "Autostart" there, for [watch](docs/manual.md#autostart) and for the
 [tray](docs/manual.md#autostart-1).
 
+### From a text console (tty)
+
+Cinnamon SlackBuilds (csb) packages are built only by a run started from a text
+console (tty). That is the full-screen text login of the system, not a terminal window
+of the desktop: the build replaces files of the desktop that may be running. Without
+csb packages you do not need this.
+
+1. Save your work and log out of the desktop.
+2. Press `Ctrl+Alt+F2`. A screen with `login:` appears. In a virtual machine the keys
+   may go to the host; VirtualBox sends them with its Host key and `F2`.
+3. Log in with your own user name and password, not as root. The password is not shown
+   while you type it.
+4. Run `slack-update upgrade`, and answer its questions.
+5. When it has ended, type `exit`, and go back to the graphical login, usually with
+   `Ctrl+Alt+F7`. When the run says that a restart is needed, restart instead.
+
+If you start your desktop with `startx`, leaving it brings you back to a text console
+(tty): go on at step 4.
+
 ## Update and uninstall
 
 To install a newer version, run the commands of "Install" again in its source, and
@@ -178,6 +198,9 @@ These stay, and can be removed by hand:
   `slack-update attach`.
 - **`another run of slack-update is in progress`.** Use `slack-update attach`, when the
   run is yours.
+- **`csb updates are pending: run slack-update upgrade from a text console (tty)`.**
+  The run was started in the desktop, so the csb packages were left; see
+  [from a text console (tty)](#from-a-text-console-tty).
 - **`A restart is needed to use the new kernel.`** Restart when you can.
 - **`Do not restart the machine`.** The check of the kernel or of the boot loader
   failed. Follow the commands of the summary before you restart; see
@@ -198,6 +221,7 @@ These stay, and can be removed by hand:
 | Run | One execution of `slack-update upgrade`, from its checks to its summary. |
 | Stock | A package whose name and tag are on one stock line of Slackware's package list. |
 | Tag | What follows the build number and names where a package comes from: `_SBo` for SlackBuilds.org, `_csb` for Cinnamon SlackBuilds. Most stock packages have none. |
+| Text console (tty) | The full-screen text login that `Ctrl+Alt+F2` opens, not a terminal window of the desktop. |
 | Third-party | Every other installed package. |
 
 ## Documents

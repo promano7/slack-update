@@ -928,7 +928,7 @@ cr_csb_graphical() {
 	assert_equal "${n}: run-state" completed "$(cr_state state)"
 	assert_equal "${n}: csb is skipped" skipped "$(cr_state result_csb)"
 	assert_equal "${n}: csb is skipped for the graphical session" graphical "$(cr_state csb_skip)"
-	assert_contains "${n}: the reason says text console" "text console" "$(cr_state reason_csb)"
+	assert_contains "${n}: the reason says text console" "text console (tty)" "$(cr_state reason_csb)"
 	assert_equal "${n}: csb was never synced: no checkout" no \
 		"$([ -e "${CR_SEP}/var/lib/slack-update/csb" ] && echo yes || echo no)"
 	assert_equal "${n}: csb was never synced: no work directory" no \

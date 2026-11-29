@@ -42,7 +42,7 @@ trap 'run_lock_release; fixture_cleanup; sbo_fixture_cleanup' EXIT
 unset TMUX
 
 ANSWERS_OK=$'y\n\n'
-GRAPHICAL_REASON="the run was started from a graphical session; csb packages are built only from a text console"
+GRAPHICAL_REASON="the run was started from a graphical session; csb packages are built only from a text console (tty)"
 
 # new_upgrade - a fresh fixture in which "upgrade" ends completed, with an
 # installed _csb package, no sbopkg and no Flatpak.
@@ -305,15 +305,15 @@ export SLACK_UPDATE_CSB_URL="file://${csb_dir}"
 seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
 run_with "${ANSWERS_OK}" upgrade
 assert_contains "graphical, pending: Next" \
-	"csb updates are pending: run slack-update upgrade from a text console" "$(next_lines)"
+	"csb updates are pending: run slack-update upgrade from a text console (tty)" "$(next_lines)"
 assert_equal "graphical, pending: the root's own reason is not repeated in Next" 0 \
 	"$(next_lines | grep -c 'graphical session')"
 
 # --- skipped for no terminal attached, csb updates pending ---
-seed "" "" skipped "no terminal is attached to the run; csb packages are built only from a text console" "" graphical
+seed "" "" skipped "no terminal is attached to the run; csb packages are built only from a text console (tty)" "" graphical
 run_with "${ANSWERS_OK}" upgrade
 assert_contains "no terminal, pending: Next" \
-	"csb updates are pending: run slack-update upgrade from a text console" "$(next_lines)"
+	"csb updates are pending: run slack-update upgrade from a text console (tty)" "$(next_lines)"
 
 # --- skipped for a graphical session, nothing pending ---
 new_upgrade
@@ -321,7 +321,7 @@ seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
 run_with "${ANSWERS_OK}" upgrade
 assert_equal "graphical, nothing pending: no csb Next line" 0 "$(next_lines | grep -c 'csb')"
 assert_equal "graphical, nothing pending: the summary asks for no text-console run" 0 \
-	"$(summary | grep -c 'run slack-update upgrade from a text console')"
+	"$(summary | grep -c 'run slack-update upgrade from a text console (tty)')"
 assert_equal "graphical, nothing pending: no --csb-broken" 0 "$(phase_args | grep -c -e '--csb-broken')"
 
 # new_no_update - a fresh fixture whose csb has no update for foo. The clock
@@ -338,7 +338,7 @@ new_no_update() {
 	seed "" "" skipped "${GRAPHICAL_REASON}" "" graphical
 }
 
-NOTHING_LINE="csb           nothing (no csb update is pending; csb packages are built only from a text console)"
+NOTHING_LINE="csb           nothing (no csb update is pending; csb packages are built only from a text console (tty))"
 SKIPPED_LINE="csb           skipped (${GRAPHICAL_REASON})"
 
 # --- skipped for a graphical session, the check found no csb update ---
@@ -385,7 +385,7 @@ assert_contains "no update, skipped for another reason: skipped" \
 	"csb           skipped (the kernel check failed)" "$(summary)"
 
 new_no_update
-seed "" "" skipped "no terminal is attached to the run; csb packages are built only from a text console" "" graphical
+seed "" "" skipped "no terminal is attached to the run; csb packages are built only from a text console (tty)" "" graphical
 result bar - 1.0-1 - note "not installed" -
 run_with "${ANSWERS_OK}" upgrade
 assert_contains "no update, the step began: skipped" "csb           skipped (no terminal" "$(summary)"
@@ -400,9 +400,9 @@ run_with "${ANSWERS_OK}" upgrade
 assert_equal "graphical, broken only: the name was passed" "--csb-broken=foo" \
 	"$(phase_args | grep -e '--csb-broken')"
 assert_contains "graphical, broken only: Next" \
-	"csb updates are pending: run slack-update upgrade from a text console" "$(next_lines)"
+	"csb updates are pending: run slack-update upgrade from a text console (tty)" "$(next_lines)"
 assert_equal "graphical, broken only: one such line" 1 \
-	"$(next_lines | grep -c 'from a text console')"
+	"$(next_lines | grep -c 'from a text console (tty)')"
 
 # --- broken csb packages and a skip for another reason: no such line ---
 new_upgrade
@@ -425,7 +425,7 @@ break_after foo
 seed "" "" nothing "no csb package needs a build" 0,0,0
 run_with "${ANSWERS_OK}" upgrade
 assert_contains "new csb breakage: Next" \
-	"csb packages are broken after the upgrade: run slack-update upgrade again from a text console" "$(next_lines)"
+	"csb packages are broken after the upgrade: run slack-update upgrade again from a text console (tty)" "$(next_lines)"
 
 # --- a new finding in an _SBo package only: no csb line ---
 new_upgrade

@@ -688,8 +688,11 @@ make targets of its own. The design is
       in the whole history (fact 186)
 - [x] Author: decide about the login name that fact 186 found (2026-11-29: it stays,
       in the texts and in the history)
-- [x] Check the release commit of 0.1.0, `9cc7b0d`: `make check`, its tarball, `sudo
-      make check-root` and a real run (2026-11-29, facts 187 and 188)
+- [x] Check the first release commit of 0.1.0, `9cc7b0d`: `make check`, its tarball,
+      `sudo make check-root` and a real run (2026-11-29, facts 187 and 188). It was not
+      tagged: the messages about the text console then got "(tty)", at the author's
+      request
+- [ ] Check the new release commit of 0.1.0 in the same way
 - [ ] Author: tag `v0.1.0` and push it
 - [ ] Author: make the repository public (the remote is private)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate

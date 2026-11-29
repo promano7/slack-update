@@ -14,7 +14,7 @@ EFI and plain slackpkg, and was tested on one machine.
   terminal is closed, and `slack-update attach` goes back to it.
 - The same run updates SlackBuilds.org packages through sbopkg and Flatpak when
   they are installed, and rebuilds Cinnamon SlackBuilds packages when it is started
-  from a text console.
+  from a text console (tty).
 - `slack-update check`, `status` and `watch` tell whether there are updates, and
   notify once when there are. The repositories of slackpkg+ are not
   counted.

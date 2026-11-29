@@ -2174,8 +2174,8 @@ root_step_flatpak_system() {
 # front end, which then adds what to do to Next.
 readonly ROOT_CSB_REAL_URL=https://github.com/CinnamonSlackBuilds/csb
 readonly ROOT_CSB_SPACE=4194304
-readonly ROOT_CSB_CONSOLE="csb packages are built only from a text console"
-readonly ROOT_CSB_NOT_CONSOLE="a terminal attached to the run is not a text console"
+readonly ROOT_CSB_CONSOLE="csb packages are built only from a text console (tty)"
+readonly ROOT_CSB_NOT_CONSOLE="a terminal attached to the run is not a text console (tty)"
 
 # root_csb_absent - succeed, printing why, when the run has no csb to
 # rebuild: a separate root with the real csb repository, or no installed

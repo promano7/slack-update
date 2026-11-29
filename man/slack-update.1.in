@@ -59,7 +59,8 @@ as root, in a
 .BR tmux (1)
 session, then check the kernel and the boot loader, update the SBo packages and
 Flatpak, and rebuild the csb packages when the run was started from a text
-console.
+console (tty): the full-screen text login that Ctrl+Alt+F2 opens, not a terminal
+window of the desktop.
 slackpkg, sbopkg and Flatpak keep their own dialogs.
 A breakage check runs before and after, and a summary ends the run.
 .TP

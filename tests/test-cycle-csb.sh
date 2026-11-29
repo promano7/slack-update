@@ -274,7 +274,7 @@ assert_equal "graphical: skipped, completed" "skipped completed" "$(cs_result)"
 assert_equal "graphical: exit 0" 0 "${STATUS}"
 assert_equal "graphical: csb_skip is graphical" graphical "$(state_get csb_skip)"
 assert_equal "graphical: the reason describes the skip" \
-	"the run was started from a graphical session; csb packages are built only from a text console" \
+	"the run was started from a graphical session; csb packages are built only from a text console (tty)" \
 	"$(state_get reason_csb)"
 assert_equal "graphical: the output asks for no run, which may have nothing pending" 0 \
 	"$(both | grep -c 'run slack-update upgrade')"
@@ -559,7 +559,7 @@ csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 assert_equal "a pseudo-terminal client: skipped, completed" "skipped completed" "$(cs_result)"
 assert_equal "a pseudo-terminal client: csb_skip is graphical" graphical "$(state_get csb_skip)"
 assert_equal "a pseudo-terminal client: the reason" \
-	"a terminal attached to the run is not a text console; csb packages are built only from a text console" \
+	"a terminal attached to the run is not a text console (tty); csb packages are built only from a text console (tty)" \
 	"$(state_get reason_csb)"
 assert_equal "a pseudo-terminal client: no question" 0 "$(asked)"
 assert_contains "a pseudo-terminal client: the table was shown" "muffin" "$(table)"
@@ -575,7 +575,7 @@ assert_contains "tmux fails: the reason names the failure and its code" \
 	"the terminals attached to the run could not be listed (tmux exited with code 1); see $(run_dirs)/csb-tmux.log" \
 	"$(state_get reason_csb)"
 assert_equal "tmux fails: not the reason of a pseudo-terminal" 0 \
-	"$(state_get reason_csb | grep -c 'not a text console')"
+	"$(state_get reason_csb | grep -c 'not a text console (tty)')"
 assert_contains "tmux fails: the log has what tmux said" "no server running on ${SOCKET}" \
 	"$(cat "$(run_dirs)/csb-tmux.log" 2>/dev/null)"
 
@@ -585,7 +585,7 @@ assert_equal "no --tmux-socket: skipped" skipped "$(state_get result_csb)"
 assert_equal "no --tmux-socket: csb_skip is graphical" graphical "$(state_get csb_skip)"
 assert_equal "no --tmux-socket: no question" 0 "$(asked)"
 assert_contains "no --tmux-socket: the reason of a client not on a text console" \
-	"a terminal attached to the run is not a text console" "$(state_get reason_csb)"
+	"a terminal attached to the run is not a text console (tty)" "$(state_get reason_csb)"
 assert_equal "no --tmux-socket: no git call" "" "$(git_calls)"
 assert_equal "no --tmux-socket: no checkout" no "$([ -e "${CY_CSB_DIR}" ] && echo yes || echo no)"
 
@@ -596,7 +596,7 @@ assert_equal "no client: skipped, graphical" "skipped graphical" \
 	"$(state_get result_csb) $(state_get csb_skip)"
 assert_contains "no client: its own reason" "no terminal is attached to the run" "$(state_get reason_csb)"
 assert_equal "no client: not the reason of a pseudo-terminal" 0 \
-	"$(state_get reason_csb | grep -c 'not a text console')"
+	"$(state_get reason_csb | grep -c 'not a text console (tty)')"
 
 csb_new
 pgrep_set 0
