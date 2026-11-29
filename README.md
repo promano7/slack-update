@@ -25,7 +25,8 @@ $ slack-update upgrade
 - Flatpak applications, when Flatpak is installed.
 - The Cinnamon desktop built from
   [Cinnamon SlackBuilds](https://github.com/CinnamonSlackBuilds/csb) (csb), when
-  it is installed.
+  it is installed. Its packages are built only by a run started from a text console;
+  a run started in a desktop, or from the tray, leaves them pending.
 - A breakage check of third-party packages, before and after the upgrade or by
   itself.
 - A notification when updates become available, and an optional tray icon.
@@ -35,11 +36,14 @@ used when they are there.
 
 ## Tested configurations
 
-Everything was tested on **one machine**, the author's. `upgrade` runs commands as
-root, so it runs only on what was tested there: **Slackware64 -current, GRUB on
-EFI, and plain slackpkg**. On anything else it refuses before it asks for a
-password, and says which value it found. Slackware 16.0, lilo and elilo are among
-them.
+Everything was tested on **one machine**, the author's: **Slackware64 -current, GRUB
+on EFI, and plain slackpkg**. `upgrade` runs commands as root, so before it asks for
+a password it checks that the installed release and the mirror are -current, that
+GRUB on EFI is there and lilo and elilo are not, and that slackpkg has no plug-in.
+Otherwise it refuses, and says which value it found; Slackware 16.0 is refused. It
+does not check the architecture, nor whether another boot manager, such as
+systemd-boot or rEFInd, starts the machine: do not use `upgrade` where one of them
+differs.
 
 | Desktop | Tray tested |
 | --- | --- |
@@ -63,10 +67,13 @@ elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses
   in the tool's own question or in that of slackpkg, sbopkg or Flatpak. `upgrade`
   refuses when slackpkg is set to answer its own prompts
   ([pre-flight checks](docs/manual.md#pre-flight-checks)).
-- A result that is not recognised is a failure, never "nothing to do": a step is
-  done only when its result can be seen ([upgrade](docs/manual.md#upgrade)).
-- Root is used only on a tested configuration, obtained once, and
-  [every command run as root](docs/manual.md#every-command-run-as-root) is listed.
+- slackpkg's exit code alone is never taken as success: a step is done only when its
+  result can be seen, and an update check that got no recognised answer from slackpkg
+  has failed, and does not say "no new updates" ([upgrade](docs/manual.md#upgrade),
+  [states](docs/manual.md#states)). An SBo or csb package that cannot be compared is
+  named in `status` and not counted.
+- Root is used only when the checks above pass, and is obtained once. The manual lists
+  [the commands run as root](docs/manual.md#every-command-run-as-root).
 - The tool itself never downgrades a package, never moves one to another source,
   never edits `/etc/slackpkg/blacklist` and never resolves a `.new` file
   ([limits](docs/manual.md#limits)).
@@ -155,9 +162,12 @@ These stay, and can be removed by hand:
   Turning slackpkg+ off in its configuration does not change this; removing the
   package does. See [slackpkg+](docs/manual.md#slackpkg).
 - **`State: check failed`.** `slack-update status` gives the reason; the reasons are
-  in [states](docs/manual.md#states). With
-  `slackpkg cannot answer until the next slackpkg update`, run `slackpkg update` as
-  root.
+  in [states](docs/manual.md#states).
+- **`slackpkg cannot answer until the next slackpkg update`.** Run
+  `slack-update upgrade`, which makes that update. Where `upgrade` refuses, run
+  `slackpkg update` and then `slackpkg install-new` and `slackpkg upgrade-all` as
+  root: after the first one alone, the next check says "no new updates" while
+  packages are still waiting. The cases are in [states](docs/manual.md#states).
 - **`a slackpkg lock file names a process that is not running`**, or
   `a slackpkg lock exists`. If no slackpkg is running, as root remove the file that
   it left, `/var/lock/slackpkg.` and a number. slackpkg leaves it when its window is
@@ -178,7 +188,7 @@ These stay, and can be removed by hand:
 
 | Term | Meaning |
 | --- | --- |
-| Configuration | One row of the [support matrix](ROADMAP.md#support-matrix): release, boot loader, slackpkg variant and desktop. |
+| Configuration | One row of the [support matrix](ROADMAP.md#support-matrix): release, boot loader, slackpkg variant and desktop. The desktop matters only for the tray. |
 | Former stock | A package with no tag, not in Slackware's package list, that the ChangeLog records as removed. |
 | Restart pending | The running kernel is not the installed one. |
 | Root phase | The one part of `upgrade` that runs as root, the program `slack-update-root`. |

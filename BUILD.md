@@ -317,7 +317,9 @@ and `MINOR` when it brings something new. 1.0.0 is for a version tested on Slack
 `slack-update-<version>`.
 
 1. Set `VERSION` in the `Makefile`, write the version and the date in its section of
-   `CHANGELOG.md`, and commit. This is the release commit.
+   `CHANGELOG.md`, and commit. This is the release commit. `git status --short` prints
+   nothing. When a later step finds a defect, correct it, make a new release commit
+   and start again at step 2.
 2. Run `make clean` and `make check`, and, after a snapshot (see "Before the test"),
    `make` and `sudo make check-root`.
 3. Install the release commit, log out and in again, and do one real run of
@@ -332,16 +334,20 @@ and `MINOR` when it brings something new. 1.0.0 is for a version tested on Slack
    ```
 
 5. Record the release commit and the results of steps 2 to 4 in
-   `docs/verified-facts.md`, and commit. The release contains what was tested, so
-   this prints nothing:
+   `docs/verified-facts.md`, and commit. This is the commit to tag: note its full name
+   (`git rev-parse HEAD`). The release contains what was tested, so this prints
+   nothing:
 
    ```sh
-   git diff --name-only <release commit> HEAD | grep -v -e '^docs/' -e '^ROADMAP.md$'
+   git diff --no-renames --name-only <release commit> <commit to tag> |
+       grep -v -e '^docs/' -e '^ROADMAP.md$'
    ```
 
-6. On the machine that pushes, tag and push:
+6. Bring the commits to the machine that pushes. There, `git rev-parse main` must print
+   the commit to tag, and the command of step 5 again nothing. Then tag that commit and
+   push:
 
    ```sh
-   git tag -a v<version> -m 'slack-update <version>'
+   git tag -a v<version> -m 'slack-update <version>' <commit to tag>
    git push origin main v<version>
    ```

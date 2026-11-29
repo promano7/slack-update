@@ -471,6 +471,7 @@ keep a terminal while its output is recorded.
 | `slackpkg -dialog=off -batch=on -default_answer=n clean-system` | The guard of `clean-system`. It only lists the candidates and removes nothing. |
 | `slackpkg clean-system` | Step `clean-system`, only when the guard says every candidate is former stock. This is the one you answer. |
 | `sbopkg -r` | Step `sbo`: syncs root's local copy of the SBo repository. |
+| `git ls-remote`, or `rsync` of `ChangeLog.txt` | Step `sbo`, after the sync: reads whether the local copy is at the state of the remote repository. Which of the two depends on the repository of sbopkg. |
 | `sbopkg -B -e stop -d NAME` | Step `sbo`, once for each package in the build set: downloads its sources. |
 | `sbopkg -B -e stop -i NAME` | Step `sbo`, once for each package in the build set: builds and installs it. |
 | `flatpak update --system` | Step `flatpak-system`, only when Flatpak has pending updates for the system installation. Flatpak asks its own question (see "Flatpak"). |

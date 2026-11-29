@@ -16,7 +16,8 @@ EFI and plain slackpkg, and was tested on one machine.
   they are installed, and rebuilds Cinnamon SlackBuilds packages when it is started
   from a text console.
 - `slack-update check`, `status` and `watch` tell whether there are updates, and
-  notify once when there are. With slackpkg+, only Slackware's own answer counts.
+  notify once when there are. The repositories of slackpkg+ are not
+  counted.
 - `slack-update broken` reports third-party packages that miss a library or have
   files for another Python, and gives the command that rebuilds the SlackBuilds.org
   ones.

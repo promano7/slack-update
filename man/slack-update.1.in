@@ -43,8 +43,8 @@ Flatpak, and the Cinnamon SlackBuilds (csb).
 .PP
 Run it as a normal user.
 .B upgrade
-asks for root itself, once, and runs as root only on a configuration that has
-been tested; see
+asks for root itself, once, and only when its checks of the configuration pass;
+see
 .BR NOTES .
 .SH COMMANDS
 .TP
@@ -237,10 +237,12 @@ Starts
 at login.
 .SH NOTES
 .B upgrade
-runs only on Slackware \-current with GRUB on EFI and plain slackpkg.
-On anything else it refuses before it asks for a password, and says which value
-it found.
-It also refuses while slackpkg+ is installed.
+was tested on one machine, with Slackware64 \-current, GRUB on EFI and plain
+slackpkg.
+It refuses, before it asks for a password, when the installed release or the
+mirror is not \-current, when GRUB on EFI is not found or lilo or elilo is, and
+while slackpkg+ or another plug-in of slackpkg is installed.
+It does not check the architecture or other boot managers.
 .PP
 No other command needs root.
 .BR broken ,
