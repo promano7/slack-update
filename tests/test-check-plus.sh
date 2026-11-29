@@ -359,4 +359,159 @@ run_state_seed state=cancelled upgrade_pending=1
 plus_replay s5-repo
 answer_is "repository news, upgrade pending" 0 no-new-updates
 
+# --- The repositories in status, in the status file and in the log ---------
+
+# plus_is NAME PLUS REPOS - what the status file says of the repositories.
+plus_is() {
+	assert_equal "$1: plus" "$2" "$(status_get plus)"
+	assert_equal "$1: plus_repos" "$3" "$(status_get plus_repos)"
+}
+
+while read -r name plus repos; do
+	plus_env
+	plus_replay "${name}"
+	run_update check
+	plus_is "${name}" "${plus}" "${repos}"
+done <<'TABLE'
+s5-none none
+s9-invalid-still-down none
+s5-slackware none
+s5-repo changed one
+s5-both changed one
+s6-one404 changed one
+s9-invalid-now-up changed one,two
+s6-mirror-404 absent
+s8-marker-present-off absent
+TABLE
+
+plus_env
+plus_marker plain.asc
+plus_replay s5-none
+run_update check
+plus_is "no marker, no news" unknown ""
+slackpkg_updates
+run_update check
+plus_is "no marker, news" unknown ""
+plus_replay s5-repo
+run_update check
+plus_is "no marker, a table" absent ""
+plus_off
+slackpkg_updates
+run_update check
+plus_is "plain" absent ""
+rm -f "${PLUS_LIST}"
+run_update check
+plus_is "no call" absent ""
+mutated_is "half a table" '/ two /s/Up to date//' 2 check-failed unrecognised
+plus_is "half a table" absent ""
+
+# The lines of status, in its three states.
+CHANGED_LINE='slackpkg+: changed or not reached since the last `slackpkg update`: one, two'
+NONE_LINE='slackpkg+: no change seen in the repositories since the last `slackpkg update`'
+UNKNOWN_LINE='slackpkg+: the repositories are not known; the last `slackpkg update` did not use slackpkg+'
+update_fixture_new
+supported_system "${SLACK_UPDATE_ROOT}"
+status_is() {
+	# NAME EXPECTED SEED... - the lines of status between the Slackware part and
+	# Last check, when the last check ended as seeded.
+	local name=$1 expected=$2 state
+	shift 2
+	for state in "state=no-new-updates" "state=updates-available slackpkg_updates=1" \
+		"state=check-failed reason=sbo-failed failures=1 failing_since=1794484000"; do
+		# shellcheck disable=SC2086 # several KEY=VALUE arguments
+		status_seed ${state} sbo=available sbo_packages=2 "sbo_repo=SBo-git current" "$@"
+		run_update status
+		assert_equal "${name}, ${state%% *}" "${expected}SBo: 2 updates pending (SBo-git current)" \
+			"$(printf '%s\n' "${OUT}" | grep -E '^(slackpkg\+|SBo:)')"
+		assert_equal "${name}, ${state%% *}: no warning" "" "${ERR}"
+	done
+}
+status_is "changed" "${CHANGED_LINE}"$'\n' plus=changed plus_repos=one,two
+status_is "none" "${NONE_LINE}"$'\n' plus=none plus_repos=
+status_is "unknown" "${UNKNOWN_LINE}"$'\n' plus=unknown plus_repos=
+status_is "absent" "" plus=absent plus_repos=
+status_is "an older file" ""
+status_seed plus=changed plus_repos=one,two flatpak=available flatpak_refs=3 \
+	state=updates-available slackpkg_updates=1
+run_update status
+assert_equal "before Flatpak, after Slackware" "Slackware|slackpkg+|Flatpak" \
+	"$(printf '%s\n' "${OUT}" | sed -n -e 's/^  There are new ChangeLog.*/Slackware/p' \
+		-e 's/^slackpkg+:.*/slackpkg+/p' -e 's/^Flatpak:.*/Flatpak/p' | paste -sd'|')"
+
+# Values that do not fit damage the file.
+damaged_is() {
+	status_seed "$@"
+	run_update status
+	assert_equal "damaged: $*" 3 "${STATUS}"
+	assert_contains "damaged: $*: says so" damaged "${OUT}"
+}
+damaged_is plus=other
+damaged_is plus=changed plus_repos=
+damaged_is plus=changed
+damaged_is plus=none plus_repos=one
+damaged_is plus_repos=one
+damaged_is plus=changed plus_repos=a,,b
+damaged_is plus=changed plus_repos=a,
+damaged_is plus=changed "plus_repos=a b"
+
+# check.log names the repositories before what it says today.
+plus_env
+plus_replay s5-repo
+run_update check
+assert_equal "log: the names" "slackpkg+: one; ${UPDATES}" "$(log_field 5)"
+assert_equal "log: six fields" 6 \
+	"$(tail -n 1 "${XDG_STATE_HOME}/slack-update/check.log" | awk -F '\t' '{ print NF }')"
+plus_replay s5-slackware
+run_update check
+assert_equal "log: no names" "${UPDATES}" "$(log_field 5)"
+rows=""
+for i in $(seq 10 39); do
+	rows="${rows}    repository-number-${i}  AVAILABLE UPDATES\\n"
+done
+plus_replay s5-repo
+sed -i "s/^    two .*/${rows}/" "${FAKE_SLACKPKG_DIR}/check-updates.stdout"
+run_update check
+assert_equal "log: cut to 200 characters" 200 "$(log_field 5 | tr -d '\n' | wc -c)"
+assert_equal "every name is stored" 31 "$(status_get plus_repos | tr ',' '\n' | wc -l)"
+
+# News of a repository notifies nothing and does not hide Slackware's.
+plus_env
+plus_replay s5-repo
+run_update check
+run_update check
+assert_equal "repository news: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "repository news: notified" none "$(status_get notified)"
+plus_replay s5-both
+run_update check
+assert_contains "then Slackware news: notified" "Slackware updates available" \
+	"$(cat "${FAKE_NOTIFY_LOG}")"
+assert_equal "then Slackware news: once" 1 "$(wc -l <"${FAKE_NOTIFY_LOG}")"
+
+# A check without an answer drops the names of the last one.
+plus_env
+plus_replay s5-repo
+run_update check
+printf '3\n' >"${FAKE_SLACKPKG_DIR}/check-updates.sleep"
+SLACK_UPDATE_TIMEOUT=1 run_update check
+assert_equal "then no answer: timeout" timeout "$(status_get reason)"
+plus_is "then no answer" absent ""
+run_update status
+assert_equal "then no answer: no line" 0 "$(printf '%s\n' "${OUT}" | grep -c '^slackpkg+')"
+
+# Another source that fails in the same check keeps them.
+plus_env
+plus_replay s5-repo
+export FAKE_FLATPAK_DIR="${FIXTURE}/flatpak"
+export SLACK_UPDATE_FLATPAK="${tests_dir}/fake-flatpak.sh"
+mkdir -p "${FAKE_FLATPAK_DIR}"
+printf '1\n' >"${FAKE_FLATPAK_DIR}/remote-ls.system.status"
+printf '1\n' >"${FAKE_FLATPAK_DIR}/remote-ls.user.status"
+run_update check
+assert_equal "Flatpak failed: reason" flatpak-failed "$(status_get reason)"
+assert_equal "Flatpak failed: the log" \
+	"slackpkg+: one; The Flatpak query did not get an answer." "$(log_field 5)"
+run_update status
+assert_contains "Flatpak failed: the line" \
+	'slackpkg+: changed or not reached since the last `slackpkg update`: one' "${OUT}"
+
 finish

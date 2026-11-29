@@ -833,18 +833,20 @@ update_status_unknown() {
 	ST_CSB_PACKAGES=0
 	ST_CSB_BRANCH=""
 	ST_CSB_UNSUPPORTED=""
+	ST_PLUS=absent
+	ST_PLUS_REPOS=""
 }
 
 # update_status_read FILE - read the status file into ST_STATE, ST_REASON,
 # ST_DETAIL, ST_CHECKED, ST_SUCCEEDED, ST_FAILURES, ST_FAILING_SINCE,
 # ST_NOTIFIED, ST_FLATPAK, ST_FLATPAK_REFS, ST_PARTIAL, ST_SLACKPKG_UPDATES,
 # ST_SBO, ST_SBO_PACKAGES, ST_SBO_REPO, ST_SBO_UNSUPPORTED and
-# ST_SBO_NOTIFIED, ST_CSB, ST_CSB_PACKAGES, ST_CSB_BRANCH and
-# ST_CSB_UNSUPPORTED. The four Flatpak keys may be missing (an older file):
+# ST_SBO_NOTIFIED, ST_CSB, ST_CSB_PACKAGES, ST_CSB_BRANCH,
+# ST_CSB_UNSUPPORTED, ST_PLUS and ST_PLUS_REPOS. The four Flatpak keys may be missing (an older file):
 # they then read as absent, 0, empty, and 1 when the state is
 # updates-available, else 0. The five SBo keys may be missing too: they then
 # read as absent, 0, and three empty values; the four csb keys as absent, 0
-# and two empty values. Returns 0 for a valid file. Otherwise the state is
+# and two empty values; the two slackpkg+ keys as absent and empty. Returns 0 for a valid file. Otherwise the state is
 # "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for a
 # missing file) and the return value is 1. The file is parsed line by line,
 # never sourced.
@@ -957,6 +959,12 @@ update_status_read() {
 		[[ "${kv[csb_packages]:-0}" =~ ${num} ]] || damaged=1
 		[[ "${kv[csb_branch]:-}" =~ ^(master|[0-9]+\.[0-9]+)?$ ]] || damaged=1
 		[[ "${kv[csb_unsupported]:-}" =~ ^(release-unknown|no-branch)?$ ]] || damaged=1
+		local name='[A-Za-z0-9][A-Za-z0-9._+-]{0,63}'
+		case "${kv[plus]:-absent}" in
+		absent | none | unknown) [ -z "${kv[plus_repos]:-}" ] || damaged=1 ;;
+		changed) [[ "${kv[plus_repos]:-}" =~ ^${name}(,${name})*$ ]] || damaged=1 ;;
+		*) damaged=1 ;;
+		esac
 		[ "${kv[state]}" != updates-available ] || default_slackpkg=1
 		case "${kv[slackpkg_updates]:-${default_slackpkg}}" in
 		0 | 1) ;;
@@ -991,6 +999,8 @@ update_status_read() {
 	ST_CSB_PACKAGES=${kv[csb_packages]:-0}
 	ST_CSB_BRANCH=${kv[csb_branch]:-}
 	ST_CSB_UNSUPPORTED=${kv[csb_unsupported]:-}
+	ST_PLUS=${kv[plus]:-absent}
+	ST_PLUS_REPOS=${kv[plus_repos]:-}
 	ST_UNKNOWN_WHY=""
 	return 0
 }
@@ -1280,6 +1290,7 @@ status_main() {
 		printf '  There are no new ChangeLog entries since the last `slackpkg update`.\n'
 		printf '  This does not mean that every package is up to date.\n'
 		update_pending_status_lines
+		update_plus_status_line
 		update_sbo_status_lines
 		update_csb_status_lines
 		update_modules_status_line
@@ -1300,6 +1311,7 @@ status_main() {
 			fi
 		fi
 		update_pending_status_lines
+		update_plus_status_line
 		update_flatpak_status_line
 		update_sbo_status_lines
 		update_csb_status_lines
@@ -1312,6 +1324,7 @@ status_main() {
 		printf '  The check did not get an answer: %s.\n' \
 			"$(update_reason_text "${ST_REASON}" "${ST_DETAIL}")"
 		update_pending_status_lines
+		update_plus_status_line
 		update_flatpak_status_line
 		update_sbo_status_lines
 		update_csb_status_lines
@@ -1684,6 +1697,24 @@ update_pending_status_lines() {
 	printf '  They are not counted, because %s upgrade does not run on this system.\n' "${PROGRAM_NAME}"
 }
 
+# update_plus_status_line - the line of `status` about the repositories of
+# slackpkg+, or nothing. It claims no more than slackpkg+ says: a repository
+# that does not answer looks like one that changed (fact 179).
+update_plus_status_line() {
+	case "${ST_PLUS}" in
+	changed)
+		printf 'slackpkg+: changed or not reached since the last `slackpkg update`: %s\n' \
+			"${ST_PLUS_REPOS//,/, }"
+		;;
+	none)
+		printf 'slackpkg+: no change seen in the repositories since the last `slackpkg update`\n'
+		;;
+	unknown)
+		printf 'slackpkg+: the repositories are not known; the last `slackpkg update` did not use slackpkg+\n'
+		;;
+	esac
+}
+
 # update_pending_apply - after update_classify: slackpkg finds nothing new
 # once a run has updated the ChangeLog, so when the packages of those entries
 # are not installed yet, the updates are still available. Not where
@@ -1902,6 +1933,8 @@ update_apply() {
 	ST_CSB_PACKAGES=${CK_CSB_PACKAGES}
 	ST_CSB_BRANCH=${CK_CSB_BRANCH}
 	ST_CSB_UNSUPPORTED=${CK_CSB_UNSUPPORTED}
+	ST_PLUS=${CK_PLUS}
+	ST_PLUS_REPOS=${CK_PLUS_REPOS}
 	if [ "${CK_STATE}" = "check-failed" ]; then
 		ST_FAILURES=$((ST_FAILURES + 1))
 		[ -n "${ST_FAILING_SINCE}" ] || ST_FAILING_SINCE=${now}
@@ -2078,14 +2111,14 @@ update_notify_send() {
 # file TMP. Returns 1, with TMP removed, when the write fails.
 update_status_stage() {
 	local tmp=$1 content
-	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\nflatpak=%s\nflatpak_refs=%s\npartial=%s\nslackpkg_updates=%s\nsbo=%s\nsbo_packages=%s\nsbo_repo=%s\nsbo_unsupported=%s\nsbo_notified=%s\ncsb=%s\ncsb_packages=%s\ncsb_branch=%s\ncsb_unsupported=%s\n' \
+	printf -v content 'format=%s\nstate=%s\nreason=%s\ndetail=%s\nchecked=%s\nsucceeded=%s\nfailures=%s\nfailing_since=%s\nnotified=%s\nflatpak=%s\nflatpak_refs=%s\npartial=%s\nslackpkg_updates=%s\nsbo=%s\nsbo_packages=%s\nsbo_repo=%s\nsbo_unsupported=%s\nsbo_notified=%s\ncsb=%s\ncsb_packages=%s\ncsb_branch=%s\ncsb_unsupported=%s\nplus=%s\nplus_repos=%s\n' \
 		"${UPDATE_STATUS_FORMAT}" "${ST_STATE}" "${ST_REASON}" "${ST_DETAIL}" \
 		"${ST_CHECKED}" "${ST_SUCCEEDED}" "${ST_FAILURES}" \
 		"${ST_FAILING_SINCE}" "${ST_NOTIFIED}" "${ST_FLATPAK}" \
 		"${ST_FLATPAK_REFS}" "${ST_PARTIAL}" "${ST_SLACKPKG_UPDATES}" \
 		"${ST_SBO}" "${ST_SBO_PACKAGES}" "${ST_SBO_REPO}" "${ST_SBO_UNSUPPORTED}" \
 		"${ST_SBO_NOTIFIED}" "${ST_CSB}" "${ST_CSB_PACKAGES}" "${ST_CSB_BRANCH}" \
-		"${ST_CSB_UNSUPPORTED}"
+		"${ST_CSB_UNSUPPORTED}" "${ST_PLUS}" "${ST_PLUS_REPOS}"
 	if ! { printf '%s' "${content}" >"${tmp}"; } 2>/dev/null; then
 		rm -f "${tmp}"
 		return 1
@@ -2094,15 +2127,20 @@ update_status_stage() {
 
 # update_log_append NOW - add one line for this check to check.log in the
 # state directory, and cut the log to its last 1000 lines when it has more
-# than 1100. A failure prints a warning and returns 0.
+# than 1100. The repositories of slackpkg+ that the check named stand before its
+# output line. A failure prints a warning and returns 0.
 update_log_append() {
-	local now=$1 dir file stamp count tmp
+	local now=$1 dir file stamp count tmp line=${CK_LINE}
+	if [ -n "${CK_PLUS_REPOS}" ]; then
+		line="slackpkg+: ${CK_PLUS_REPOS}; ${line}"
+		line=${line:0:200}
+	fi
 	dir=$(update_state_dir) || return 0
 	file="${dir}/check.log"
 	tmp="${file}.tmp.$$"
 	stamp=$(date -d "@${now}" +%Y-%m-%dT%H:%M:%S 2>/dev/null) || stamp=${now}
 	if ! { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${stamp}" "${CK_STATE}" \
-		"${CK_REASON:--}" "${CK_EXIT:--}" "${CK_LINE:--}" "${CK_NOTIFY:--}" >>"${file}"; } 2>/dev/null; then
+		"${CK_REASON:--}" "${CK_EXIT:--}" "${line:--}" "${CK_NOTIFY:--}" >>"${file}"; } 2>/dev/null; then
 		update_warn "cannot write the check log ${file}"
 		return 0
 	fi
