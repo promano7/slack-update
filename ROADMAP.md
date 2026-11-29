@@ -684,7 +684,9 @@ make targets of its own. The design is
       compared with `--help` in `make check`)
 - [x] Write the release procedure and a changelog (2026-11-29; "Making a release" in
       `BUILD.md`, `CHANGELOG.md`)
-- [ ] Try the tarball of the release, and look for personal data in the whole history
+- [x] Try the tarball of the release (2026-11-29, fact 185), and look for personal data
+      in the whole history (fact 186)
+- [ ] Author: decide about the login name that fact 186 found
 - [ ] Author: release 0.1.0 (`make check-root`, a real run, the tag)
 - [ ] Author: make the repository public (the private remote exists since
       2026-11-14)
