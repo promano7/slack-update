@@ -55,8 +55,7 @@ purpose (fact 171), both from a text console. Milestone 9
 (coexistence with slackpkg+; brief in
 `docs/design/milestone-9-slackpkgplus-brief.md`) was agreed on 2026-11-29. Stage
 9a (D28 settled, design in `docs/design/milestone-9a-stock-rule.md`) is built and
-passes `make check`; `sudo make check-root` has not been run since, as
-`cycle-common.sh` and `csb-common.sh` changed. Stage 9b waits for the measurement
+passes `make check`, and `sudo make check-root` passed (fact 173). Stage 9b waits for the measurement
 of slackpkg+. Publication is now Milestone 10 and comes after it.
 
 ## How to read this file
@@ -633,7 +632,7 @@ included, and says that slackpkg+ is the reason and what still works. Brief:
       by a csb conflict (D28), `upgrade_pending` on a system where `upgrade`
       refuses, the text of the refusal, the csb advice of `broken`, and the README
       (2026-11-29)
-- [ ] Author: run `sudo make check-root` after 9a
+- [x] Author: run `sudo make check-root` after 9a (2026-11-29, fact 173)
 - [ ] Author: measure slackpkg+ on the test machine after a snapshot, with the
       steps of the brief, and record the facts
 - [ ] Settle D29 to D32, and write the design from the measurement
