@@ -345,10 +345,17 @@ and `MINOR` when it brings something new. 1.0.0 is for a version tested on Slack
    ```
 
 6. Bring the commits to the machine that pushes. There, `git rev-parse main` must print
-   the commit to tag, and the command of step 5 again nothing. Then tag that commit and
-   push:
+   the commit to tag, and the command of step 5 again nothing. A tag also carries a name
+   and an address, taken from the configuration of that clone:
+   `git var GIT_COMMITTER_IDENT` must print those of the commits. Then tag that commit,
+   and read the tag before it is pushed (`object` is the commit, `tagger` the same
+   name and address):
 
    ```sh
    git tag -a v<version> -m 'slack-update <version>' <commit to tag>
+   git cat-file tag v<version>
    git push origin main v<version>
    ```
+
+7. Clone the public repository at `v<version>` in a new directory, run `make`, and
+   `make install` with a `DESTDIR`. Record it.

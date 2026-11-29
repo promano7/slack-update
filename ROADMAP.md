@@ -64,8 +64,9 @@ and the confirmation on the test machine with slackpkg+ 1.8.4 closed the milesto
 on 2026-11-29 (fact 184). Milestone 10 (publication; D33 and D34 settled, design in
 `docs/design/milestone-10-publication.md`, plan in
 `docs/superpowers/plans/2026-11-29-milestone-10.md`) began the same day: the man
-pages, the manual, the short README, the changelog and the release procedure are
-written, for version 0.1.0.
+pages, the manual, the short README, the changelog and the release procedure were
+written, and version 0.1.0 was published on 2026-11-29 (fact 191). What is left of it
+waits for the Slackware 16.0 release and a second machine.
 
 ## How to read this file
 
@@ -694,8 +695,10 @@ make targets of its own. The design is
       request
 - [x] Check the new release commit of 0.1.0, `9f21118`, in the same way (2026-11-29,
       facts 189 and 190)
-- [ ] Author: tag `v0.1.0` and push it
-- [ ] Author: make the repository public (the remote is private)
+- [x] Author: tag `v0.1.0` and push it (2026-11-29, at `474bc13`; fact 191)
+- [x] Author: make the repository public (2026-11-29)
+- [x] Clone the public repository at `v0.1.0`, build it and install it in a staging
+      directory (2026-11-29, fact 191)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
