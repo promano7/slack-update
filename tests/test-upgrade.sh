@@ -310,7 +310,7 @@ gate_refused "a slackpkg+ file" "slackpkg variant is slackpkg+"
 assert_equal "slackpkg+: the whole refusal" \
 	"slack-update: slackpkg variant is slackpkg+; only plain is supported
 slack-update: slackpkg+ is installed, and upgrade does not run on a system that has it; its SBo, Flatpak and csb steps do not run there either
-slack-update: check, status, watch, broken and the tray still run here without root; they have not been tested with slackpkg+
+slack-update: check, status, watch, broken and the tray still run here without root; check, status and broken were measured with slackpkg+ 1.8.4
 slack-update: the run was not started" "${ERR}"
 
 new_upgrade

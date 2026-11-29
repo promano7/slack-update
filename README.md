@@ -151,7 +151,7 @@ running), `stale-lock` (a slackpkg lock file names a process that is not
 running; the tool reports it and leaves the file), `config-outdated`,
 `no-mirror`, `several-mirrors`, `mirror-unreachable`, `timeout` (no answer
 after 120 seconds), `no-slackpkg`, `unrecognised` (the first line of the
-output is kept with it), `flatpak-failed` (Flatpak exited with an error, or
+output is kept with it), `update-needed` (see below), `flatpak-failed` (Flatpak exited with an error, or
 printed a line that is not a ref), `flatpak-timeout` (no answer after 120
 seconds), `sbo-failed` (a git or rsync command failed, printed something that
 is not recognised, or is missing), `sbo-timeout` (a command was stopped by
@@ -161,6 +161,19 @@ and `csb-timeout` (a command was stopped by its limit, or by the 120-second
 limit of the whole csb query). The last six
 are the reason of a failed check only when slackpkg had nothing; otherwise they
 are only noted as the Flatpak, SBo or csb part of an available update.
+
+`update-needed` means that slackpkg was not called, or that its answer says nothing
+about Slackware. The status file keeps which case it is:
+
+| `detail` | Case | What clears it |
+| --- | --- | --- |
+| `no-list` | `/var/lib/slackpkg/pkglist` is missing or empty; slackpkg would update its lists instead of checking | a `slackpkg update` as root |
+| `old-list` | the stored lists were made with slackpkg+, which is removed or turned off | the same |
+| `unknown-marker` | `/var/lib/slackpkg/CHECKSUMS.md5.asc` does not say clearly whether slackpkg+ made it, or is missing or empty while slackpkg+ is installed | the same |
+| `other-directory` | slackpkg+ is installed and `WORKDIR` in `slackpkg.conf` is not `/var/lib/slackpkg` | removing slackpkg+, or the standard `WORKDIR` |
+
+On a system without slackpkg+ that has another `WORKDIR`, the check does not look at
+the lists and calls slackpkg as usual.
 
 ### SlackBuilds.org
 
@@ -355,7 +368,7 @@ directory as the files of `broken`.
 | File | Content |
 | --- | --- |
 | `status` | The last check result, one `key=value` per line. |
-| `check.log` | One line per check: time, state, reason, slackpkg exit code, first output line, and the notification result (`sent`, `failed` or `-`). It is cut to its last 1000 lines when it passes 1100. |
+| `check.log` | One line per check: time, state, reason, slackpkg exit code, first output line (after the names of the slackpkg+ repositories that changed or were not reached, if any), and the notification result (`sent`, `failed` or `-`). It is cut to its last 1000 lines when it passes 1100. |
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
 | `modules-notified` | The kernel for which `check` or `watch` last sent the notification about SBo kernel modules to rebuild (see "The summary" under "Upgrade"). |
@@ -1325,9 +1338,13 @@ on this system." `--tsv` and the exit status do not change.
 
 ## slackpkg+
 
-slack-update does not use slackpkg+, and
-has not been tested on a system that has it. What follows was written from the
-code of slack-update and from the source of slackpkg+, which was not run.
+slack-update does not use slackpkg+. `check`, `status`, `broken` and the refusal of
+`upgrade` were measured with slackpkg+ 1.8.4 and slackpkg 16.0.1 on 2026-11-29, on
+Slackware64 -current (facts 176 to 182 of
+[docs/verified-facts.md](docs/verified-facts.md)); `check` and `status` were then
+changed from that measurement, and the changes are tested with the captured output.
+Not measured: any other version, a system without the 32-bit loader, `watch` and the
+tray (they use the same check).
 
 - **`upgrade` refuses** while slackpkg+ is installed (the file
   `/usr/libexec/slackpkg/functions.d/slackpkgplus.sh` exists), with its SBo,
@@ -1335,19 +1352,37 @@ code of slack-update and from the source of slackpkg+, which was not run.
   its configuration does not change this; removing the package does. The reason
   is that slackpkg+ changes what `slackpkg` does as root, and that a repository
   package cannot be rebuilt by this tool.
-- **`check`, `watch`, `status` and the tray** still run, without root, and are not
-  tested there. They call `slackpkg check-updates`, which slackpkg+ changes. From
-  its source: when slackpkg+ has just been installed or is turned off, that call
-  may become a `slackpkg update` (run without root); "no new updates" may be said
-  when a mirror or a repository did not answer; and news of a repository may be
-  announced as news of Slackware. Until this is measured, do not rely on their
-  answer there. The tool still counts SBo, Flatpak and csb updates, although
+- **`check`, `watch` and the tray** run without root. slackpkg+ would turn the call
+  of the check into a `slackpkg update` when the stored lists were not made with it
+  (just installed, or turned off during the last update), and would change your GPG
+  keyring. The check then leaves slackpkg+ out of the call, and the Slackware answer
+  is right. Only what slackpkg+ says of Slackware itself decides the state and the
+  notification. The tool still counts SBo, Flatpak and csb updates, although
   `upgrade` does not install them there.
-- **`broken`** still runs, and is not tested there. It checks the packages of the
-  repositories, also one that replaces a stock package under the same name, when
-  it has a tag of its own. **A repository package that has the name of a stock
-  package and no tag is taken as stock and is not checked.** The tool gives no
-  advice to rebuild a repository package.
+- **`status`** has one line about the repositories:
+
+  ```
+  slackpkg+: changed or not reached since the last `slackpkg update`: one, two
+  slackpkg+: no change seen in the repositories since the last `slackpkg update`
+  slackpkg+: the repositories are not known; the last `slackpkg update` did not use slackpkg+
+  ```
+
+  A repository that changed and one that does not answer look the same in the
+  output of slackpkg+. A repository that did not answer in the last `slackpkg
+  update` and still does not is not named. A change in a repository does not mean
+  that a package you have installed has an update.
+- **After slackpkg+ is removed or turned off**, the stored lists still hold its
+  lines, and slackpkg answers "updates" whatever the mirror has. The check says
+  that it cannot answer (`update-needed`) until the next `slackpkg update`. Once
+  slackpkg+ is removed, `slack-update upgrade` runs that update.
+- **A repository that never answers** makes the check fail after 120 seconds, and
+  keeps slackpkg locked during them: another slackpkg started meanwhile does
+  nothing.
+- slackpkg+ writes `~/.slackpkg/` in your home when the check calls it.
+- **`broken`** checks the packages of the repositories, also one that replaces a
+  stock package under the same name, when it has a tag of its own. **A repository
+  package that has the name of a stock package and no tag is taken as stock and is
+  not checked.** The tool gives no advice to rebuild a repository package.
 - A conflict of csb with stock Slackware looks at the stock lines only. What the
   repositories offer is not looked at; a repository package that is installed
   under a name that csb builds is listed like one of any other source.

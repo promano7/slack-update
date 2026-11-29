@@ -2760,7 +2760,7 @@ upgrade_preflight() {
 	if [ "${blocked}" -eq 1 ]; then
 		if [ "$(cycle_variant)" = slackpkg+ ]; then
 			printf '%s: slackpkg+ is installed, and upgrade does not run on a system that has it; its SBo, Flatpak and csb steps do not run there either\n' "${PROGRAM_NAME}" >&2
-			printf '%s: check, status, watch, broken and the tray still run here without root; they have not been tested with slackpkg+\n' "${PROGRAM_NAME}" >&2
+			printf '%s: check, status, watch, broken and the tray still run here without root; check, status and broken were measured with slackpkg+ 1.8.4\n' "${PROGRAM_NAME}" >&2
 		fi
 		printf '%s: the run was not started\n' "${PROGRAM_NAME}" >&2
 		exit "${EXIT_REFUSED}"

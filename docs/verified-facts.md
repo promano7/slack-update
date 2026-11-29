@@ -361,6 +361,7 @@ snapshot; the installed files equal those in `build/`.
 | 180 | The mirror with 404, refused, or a captive portal page: exit 2 and a FATAL text in under a second; never answering: the same in 41 s. `slack-update check` then says "unrecognised output from slackpkg", from the line of equal signs. `CACHEUPDATE=on` as a user: exit 0 with two "Permission denied"/"No such file" lines before the sentence when root's cache is missing, 1.2 s with it. | run |
 | 181 | `pkglist` and `update`: the stock lines were the same as before (`cmp`); `SLACKPKGPLUS_one` lines (8 fields) and 10177 `SBO_15.0` lines (7 fields). With both repositories down, `update` exits 1, the `SLACKPKGPLUS_` lines leave and the `SBO_` lines stay. With the plug-in off, both leave and the marker is not stored. An unsigned repository is always skipped by `update` (wget leaves an empty `.gz.asc`), which then exits 1, but its line is stored and compared. After slackpkg+ was removed without an update, the lines stayed and `check` was exit 100 (false; `slack-update` "Updates available."); one stock `update` (exit 0) left `pkglist` and `CHECKSUMS.md5.asc` equal to those before the installation. | run |
 | 182 | `slack-update broken` with four packages of the repositories installed: 61 to 65 packages, 12.6 s; it named `localbroken-1.0-x86_64-1two`, checked `most-9.9-x86_64-1foo` (stock name, other tag), a package of 305 MB and a 32-bit one, and did not stop. The test machine has `/lib/ld-linux.so.2`, so a 64-bit-only system is not shown. After the removal the result was the same. `slack-update upgrade` exited 3 with its text, no password and no tmux session, and changed none of the files listed. With the marker present and `SLACKPKGPLUS=off`: exit 100, false. | run |
+| 183 | Read for stage 9b, 2026-11-29, not run. `install/doinst.sh` of slackpkg+ 1.8.4 (line 44) creates an empty `pkglist` when there is none. `slackpkgplus.sh` looks for "slackpkgplus repositories" anywhere in a line of the stored `CHECKSUMS.md5.asc`, and with an empty `pkglist` it removes that file (as a user it cannot). slackpkg 16.0.1 runs `updatefilelists` for any command but `update`, `new-config` and `help` when `pkglist` is missing, before its test for root (`core-functions.sh:258-271`), on a system without slackpkg+ too, and then sets `UPDATED=1`, which makes `check-updates` exit 100. | source |
 
 ## Not yet verified
 
@@ -384,7 +385,10 @@ outside source. Each names the milestone of the roadmap that will check it.
   `VERSION_ID=16.0` in `/etc/os-release`. -current has `current` (fact 72).
   (Publication, the 16.0 test)
 - slackpkg+ on a 64-bit-only system (32-bit packages in `broken`), and any version
-  but 1.8.4. (The slackpkg+ row of the support matrix)
+  but 1.8.4. (Not scheduled)
+- `check` and `status` of stage 9b with slackpkg+ installed: just installed, with a
+  repository that changed, and removed without an update. They are shown in `make
+  check` with the captures of fact 176. (The confirmation of Milestone 9)
 - The SlackBuilds.org rule on network access during a build. Neither the
   guidelines page nor the FAQ states it. (Publication)
 - The space the largest csb builds (`cjs`) take in the work directory, and that

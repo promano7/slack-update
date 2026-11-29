@@ -296,6 +296,10 @@ exits 2.
 
 ### The log
 
+Milestone 9b adds the reason `update-needed`, the keys `plus` and `plus_repos` and,
+in field 5 below, the names of slackpkg+ repositories; see
+[milestone-9b-check.md](milestone-9b-check.md).
+
 `check.log` has one tab-separated line per check:
 
 | Field | Content |
