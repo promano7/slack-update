@@ -84,6 +84,9 @@ CR_ACCEPTED=checkgpg-off,reboot-pending,space-warn,blacklist-gap
 # where build-cinnamon.sh builds.
 CR_WATCHED=(/var/lib/pkgtools /var/log/pkgtools /var/lib/slackpkg /etc/slackpkg /boot
 	/var/cache/packages /var/lib/slack-update /var/log/slack-update /tmp/csb)
+# And the EFI variables of the boot entries, when there are any. The others are left
+# out: some change by themselves.
+CR_EFIVARS=/sys/firmware/efi/efivars
 
 # Set by cr_setup_dir and the fixture.
 CR_DIR=""
@@ -334,14 +337,17 @@ cr_cleanup() {
 
 # --- the snapshot of the real system ---
 
-# cr_snapshot FILE - list every watched real path: name, type, size, mtime,
-# mode and owner.
+# cr_snapshot FILE - list every watched real path and variable: name, type, size,
+# mtime, mode and owner. Nothing is opened but directories.
 cr_snapshot() {
 	local path
 	for path in "${CR_WATCHED[@]}"; do
 		[ -e "${path}" ] || continue
 		find "${path}" -printf '%p\t%y\t%s\t%T@\t%m\t%U\n' 2>&1
 	done | sort >"$1"
+	[ -d "${CR_EFIVARS}" ] || return 0
+	find "${CR_EFIVARS}" -mindepth 1 -maxdepth 1 -name "Boot*-${EFI_VENDOR}" \
+		-printf '%p\t%y\t%s\t%T@\t%m\t%U\n' 2>&1 | sort >>"$1"
 }
 
 # --- the fixture ---
@@ -1026,17 +1032,26 @@ cr_inside() {
 }
 
 # cr_elilo_fixture - make the separate root boot ELILO, with the installed kernel
-# on its EFI partition, and put the next kernel at the mirror. Nothing is written
-# unless every path of it is below the separate root, for the test copy too.
+# on its EFI partition, and put the next kernel at the mirror. Nothing is written in
+# the separate root unless the paths of the test copy are below it (cr_check_copy),
+# every directory that is written there is below it with its links followed, and it
+# has no dev and no proc yet, so that the files and links made in them are new.
 cr_elilo_fixture() {
 	# Read by the functions of elilo-fixture.sh.
 	local R=${CR_SEP:?} EFIVARS="" path
 	cr_check_copy || return 1
-	for path in boot/efi/EFI/Slackware sys/firmware/efi/efivars proc/self dev/disk/by-partuuid; do
+	for path in dev proc; do
+		[ ! -e "${R}/${path}" ] && [ ! -L "${R}/${path}" ] || return 1
+	done
+	for path in boot/efi/EFI/Slackware sys/firmware/efi/efivars proc proc/self \
+		dev dev/disk/by-partuuid dev/disk/by-uuid dev/disk/by-label; do
 		cr_inside "${R}/${path}" || return 1
 	done
 	elilo_fixture_machine || return 1
 	CR_ESP=${R}/boot/efi/EFI/Slackware
+	# Its status is that of its last command alone.
+	[ -s "${CR_ESP}/elilo.conf" ] &&
+		[ -s "${R}/sys/firmware/efi/efivars/BootOrder-${EFI_VENDOR}" ] || return 1
 	cp "${R}/boot/vmlinuz-${CR_KVER_NEW}" "${CR_ESP}/vmlinuz" &&
 		cp "${R}/boot/initrd-${CR_KVER_NEW}.img" "${CR_ESP}/initrd.gz" &&
 		cp "${CR_ESP}/elilo.conf" "${CR_DIR}/elilo.conf.saved" || return 1
@@ -1073,6 +1088,7 @@ cr_esp_is() {
 # graphical session, so that the step csb is skipped, and without clean-system.
 cr_elilo_no() {
 	local n=run-5
+	CR_CODE=""
 	CR_RUN_ARGS=(--no-clean-system --graphical)
 	if ! cr_start_run "${n}"; then
 		fail "${n}: the run starts in tmux" "tmux new-session failed"
@@ -1215,7 +1231,7 @@ cr_check_gate() {
 cr_compare_snapshots() {
 	local diff paths
 	paths=$(printf '%s, ' "${CR_WATCHED[@]}")
-	paths=${paths%, }
+	paths+="the EFI boot variables"
 	cr_snapshot "${CR_DIR}/snapshot/after"
 	diff=$(diff "${CR_DIR}/snapshot/before" "${CR_DIR}/snapshot/after")
 	if [ -z "${diff}" ]; then
@@ -1265,7 +1281,11 @@ main() {
 			fi
 			if cr_elilo_fixture; then
 				cr_elilo_no
-				cr_elilo_yes
+				if [ "${CR_CODE}:$(cr_state result_kernel)" = 2:declined ]; then
+					cr_elilo_yes
+				else
+					fail "run-6: the second ELILO run" "not started, because run-5 did not end as expected"
+				fi
 			else
 				fail "the ELILO fixture is built" "see fixture.log in the log"
 			fi

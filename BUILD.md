@@ -203,10 +203,10 @@ unknown release, a mirror of another release, a lilo configuration, an ELILO
 configuration without EFI variables and a `slackpkg+` file. Its last two runs are
 with ELILO: a kernel upgrade with a no to the copy to the EFI partition, and the
 next run with a yes. The EFI variables, the mount table, the devices and the EFI
-partition are files of the separate root, and the test stops when one of these
-paths of the test copy is not below it. The test copy of the root phase is built with the separate
-root and the fake `update-grub` fixed in it (the real one always writes
-`/boot/grub/grub.cfg`), and is never installed. The cycle is driven in a
+partition are files of the separate root, and nothing is run when one of these
+paths of the test copy is not below it. The test copy of the root phase is built
+with the separate root and the fake `update-grub` fixed in it (the real one always
+writes `/boot/grub/grub.cfg`), and is never installed. The cycle is driven in a
 private tmux server, so slackpkg's dialogs and the tool's questions get their
 answers.
 
