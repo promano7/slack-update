@@ -20,8 +20,8 @@
 # cycle-common.sh, whose cycle_grub_files it uses and whose cycle_bootloader
 # uses elilo_find.
 
-# shellcheck disable=SC2034 # the EL_, EE_, EC_ and EI_ variables set here are
-# read by slack-update and slack-update-root, which this file is built into.
+# shellcheck disable=SC2034 # the EL_, EE_, EC_, EI_, ET_ and EF_ variables set
+# here are read by slack-update and slack-update-root, which this file is built into.
 
 # The vendor of the variables that the EFI specification defines.
 EL_VENDOR=8be4df61-93ca-11d2-aa0d-00e098032b8c
@@ -256,15 +256,16 @@ elilo_unescape() {
 	EL_TEXT+=${rest}
 }
 
-# elilo_mount_source FIELD... - set EL_TEXT to the source and EL_TYPE to the type
-# in the fields of a line of the mount table; both are empty when it has none.
+# elilo_mount_source FIELD... - set EL_TEXT to the source, EL_TYPE to the type and
+# EL_SUPER to the options of the file system in the fields of a line of the mount
+# table; they are empty when it has none.
 elilo_mount_source() {
-	EL_TEXT="" EL_TYPE=""
+	EL_TEXT="" EL_TYPE="" EL_SUPER=""
 	# After the options, the sixth, come optional fields, and a - that ends them.
 	shift 6 || return 0
 	while [ "$#" -ge 3 ]; do
 		if [ "$1" = - ]; then
-			EL_TYPE=$2
+			EL_TYPE=$2 EL_SUPER=${4:-}
 			elilo_unescape "$3"
 			return 0
 		fi
@@ -272,32 +273,43 @@ elilo_mount_source() {
 	done
 }
 
-# elilo_partition_mounted GUID - succeed when the GPT partition GUID is the one
-# mounted on /boot/efi, as vfat. The last line of the mount table that names
-# /boot/efi counts: it is the mount that is seen, unless a later one on /boot or
-# / hides it. The line must be of the whole partition (its root is /), else the
+# elilo_esp_mount - set EL_TEXT to the source, EL_TYPE to the type and EL_OPTIONS
+# to the options, of the mount and of its file system, of what is mounted on
+# /boot/efi; they are empty when nothing is. The last line of the mount table that
+# names it counts: it is the mount that is seen, unless a later one on /boot or /
+# hides it. The line must be of the whole partition (its root is /), else the
 # files are not at the paths of the entry.
-elilo_partition_mounted() {
-	local link=${CY_DISK}/by-partuuid/$1 source="" type="" device
+elilo_esp_mount() {
+	local source="" type="" options=""
 	local -a fields
-	[ -n "$1" ] && [ -r "${CY_MOUNTINFO}" ] && [ -e "${link}" ] || return 1
+	EL_TEXT="" EL_TYPE="" EL_OPTIONS=""
+	[ -r "${CY_MOUNTINFO}" ] || return 0
 	while read -r -a fields; do
 		[ "${#fields[@]}" -ge 5 ] || continue
 		elilo_unescape "${fields[4]}"
 		case "${EL_TEXT}" in
-		/ | /boot | /boot/efi) source="" type="" ;;
+		/ | /boot | /boot/efi) source="" type="" options="" ;;
 		esac
 		[ "${EL_TEXT}" = /boot/efi ] && [ "${fields[3]}" = / ] || continue
 		elilo_mount_source "${fields[@]}"
-		source=${EL_TEXT} type=${EL_TYPE}
+		source=${EL_TEXT} type=${EL_TYPE} options=${fields[5]:-},${EL_SUPER}
 	done <"${CY_MOUNTINFO}"
-	[ "${type}" = vfat ] || return 1
-	case "${source}" in
+	EL_TEXT=${source} EL_TYPE=${type} EL_OPTIONS=${options}
+}
+
+# elilo_partition_mounted GUID - succeed when the GPT partition GUID is the one
+# mounted on /boot/efi, as vfat.
+elilo_partition_mounted() {
+	local link=${CY_DISK}/by-partuuid/$1 device
+	[ -n "$1" ] && [ -e "${link}" ] || return 1
+	elilo_esp_mount
+	[ "${EL_TYPE}" = vfat ] || return 1
+	case "${EL_TEXT}" in
 	/*) ;;
 	*) return 1 ;;
 	esac
 	device=$(readlink -f -- "${link}") || return 1
-	[ -n "${device}" ] && [ "${device}" = "$(readlink -f -- "${CY_ROOT}${source}")" ]
+	[ -n "${device}" ] && [ "${device}" = "$(readlink -f -- "${CY_ROOT}${EL_TEXT}")" ]
 }
 
 # elilo_ours - succeed when the entry in the EE_ variables starts an ELILO of
@@ -817,14 +829,16 @@ elilo_same() {
 #   EI_RECORDS  the records whose kernel has its content, also with other; with
 #               complete some can be of another version, so a caller that
 #               chooses one takes those of EI_VERSION only
+#   EI_VERSIONS the version of each of them
 # Two versions that are both complete cannot be told apart: that is other.
 elilo_image() {
 	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
 	local record version file several=0
-	EI_STATE=other EI_VERSION="" EI_RECORDS=()
+	EI_STATE=other EI_VERSION="" EI_RECORDS=() EI_VERSIONS=()
 	while IFS=$'\t' read -r record version file; do
 		elilo_same "${image}" "${file}" || continue
 		EI_RECORDS+=("${record}")
+		EI_VERSIONS+=("${version}")
 		[ -d "${CY_MODULES}/${version}" ] || continue
 		[ -z "${initrd}" ] ||
 			elilo_same "${initrd}" "${CY_BOOT}/initrd-${version}.img" || continue
@@ -972,4 +986,178 @@ elilo_booted() {
 	name=${EL_FOLDED}
 	elilo_fold "${EC_IMAGE[EC_DEFAULT]#"${CY_BOOT}/efi"}"
 	[ "${EL_FOLDED}" = "${name}" ]
+}
+
+# elilo_stock RECORD - succeed when RECORD is stock: its name and its tag are on
+# one stock line of the package list (D28).
+elilo_stock() {
+	[ -f "${CY_STOCK_LIST}" ] && [ -r "${CY_STOCK_LIST}" ] || return 1
+	cycle_pkg_split "$1"
+	EL_PK_NAME=${PK_NAME} EL_PK_TAG=${PK_TAG} awk -v first="${CY_STOCK_FIRST}" '
+		BEGIN { name = ENVIRON["EL_PK_NAME"] ""; wanted = ENVIRON["EL_PK_TAG"] "" }
+		$1 ~ first && NF >= 5 && $2 "" == name {
+			tag = $5
+			sub(/^[0-9]+/, "", tag)
+			if (tag == wanted) { found = 1; exit }
+		}
+		END { exit !found }' "${CY_STOCK_LIST}"
+}
+
+# elilo_target PACKAGE - set ET_RECORD, ET_VERSION and ET_KERNEL to the installed
+# record of the package called PACKAGE, its version and its kernel (a real path,
+# there or not). Return 1, with them empty, when there is none or more than one.
+elilo_target() {
+	local record version file
+	ET_RECORD="" ET_VERSION="" ET_KERNEL=""
+	[ -n "$1" ] || return 1
+	while IFS=$'\t' read -r record version file; do
+		cycle_pkg_split "${record}"
+		[ "${PK_NAME}" = "$1" ] || continue
+		if [ -n "${ET_RECORD}" ]; then
+			ET_RECORD="" ET_VERSION="" ET_KERNEL=""
+			return 1
+		fi
+		ET_RECORD=${record} ET_VERSION=${version} ET_KERNEL=${file}
+	done < <(elilo_kernels)
+	[ -n "${ET_RECORD}" ]
+}
+
+# elilo_follow - decide which package the default image follows, from its files
+# and from RS_ELILO_PACKAGE and RS_ELILO_SUMS of run-state. It calls elilo_image,
+# and sets
+#   EF_PACKAGE  the name of the package, empty when it follows none
+#   EF_SUMS     the sums of elilo_sums: of the files that are there when the image
+#               is complete, else those of run-state
+#   EF_WHY      why it follows none
+elilo_follow() {
+	local root=${EC_ROOT[EC_DEFAULT]} i package=""
+	local -a candidates=() stock=()
+	EF_PACKAGE="" EF_SUMS="" EF_WHY=""
+	elilo_image
+	if [ -z "${root}" ]; then
+		EF_WHY="its entry in elilo.conf gives no root="
+		return 0
+	elif ! elilo_root_ours "${root}"; then
+		EF_WHY="the root= of its entry in elilo.conf is not the root of this system"
+		return 0
+	elif [ "${EI_STATE}" != complete ]; then
+		elilo_follow_state || EF_WHY="it is not the kernel of an installed package"
+		return 0
+	fi
+
+	for i in "${!EI_RECORDS[@]}"; do
+		[ "${EI_VERSIONS[i]}" = "${EI_VERSION}" ] || continue
+		candidates+=("${EI_RECORDS[i]}")
+		! elilo_stock "${EI_RECORDS[i]}" || stock+=("${EI_RECORDS[i]}")
+	done
+	[ "${#candidates[@]}" -eq 1 ] || candidates=("${stock[@]}")
+	if [ "${#candidates[@]}" -ne 1 ]; then
+		EF_WHY="several packages have that kernel"
+		return 0
+	fi
+	cycle_pkg_split "${candidates[0]}"
+	package=${PK_NAME}
+	if ! [[ ${package} =~ ${CY_PACKAGE_RE} ]]; then
+		# It could not be read back from run-state.
+		EF_WHY="the name of its package has a character that is not known"
+	elif [ "${package}" != "${RS_ELILO_PACKAGE}" ] && ! elilo_booted; then
+		EF_WHY="this system was not booted from the default entry of elilo.conf"
+	elif ! EF_SUMS=$(elilo_sums); then
+		EF_SUMS=""
+		EF_WHY="its files cannot be read"
+	else
+		EF_PACKAGE=${package}
+	fi
+}
+
+# elilo_follow_state - the part of elilo_follow for an image that is not
+# complete: it follows the package of run-state when each of its files has its
+# SHA-256 there, or is that of the installed record of that package (a run that
+# did not copy, or that failed between the two renames). Return 1 otherwise.
+elilo_follow_state() {
+	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
+	[ -n "${RS_ELILO_PACKAGE}" ] && [ -n "${RS_ELILO_SUMS}" ] || return 1
+	# Without it only the sums count.
+	elilo_target "${RS_ELILO_PACKAGE}"
+	elilo_sum "${image}" && [ "${EL_SUM}" = "${RS_ELILO_SUMS%%:*}" ] ||
+		elilo_same "${image}" "${ET_KERNEL}" || return 1
+	[ -z "${initrd}" ] ||
+		{ elilo_sum "${initrd}" && [ "${EL_SUM}" = "${RS_ELILO_SUMS#*:}" ]; } ||
+		{ [ -n "${ET_VERSION}" ] &&
+			elilo_same "${initrd}" "${CY_BOOT}/initrd-${ET_VERSION}.img"; } || return 1
+	EF_PACKAGE=${RS_ELILO_PACKAGE} EF_SUMS=${RS_ELILO_SUMS}
+}
+
+# elilo_copy_possible - succeed when the files of the default image are such that
+# they could be replaced, whatever is in them: the conditions of the copy (D38)
+# that hold or not before a run. Else return 1, with the reason in EF_WHY.
+elilo_copy_possible() {
+	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
+	local file name device i version='[0123456789]\.[0123456789]'
+	EF_WHY=""
+	elilo_esp_mount
+	# The file system is read-only after an error, and the mount is not.
+	case ",${EL_OPTIONS}," in
+	*,ro,*) EF_WHY="/boot/efi is mounted read-only" ;;
+	*,rw,*) ;;
+	*) EF_WHY="it is not known whether /boot/efi can be written" ;;
+	esac
+	[ -z "${EF_WHY}" ] || return 1
+
+	device=$(stat -c %d -- "${CY_BOOT}/efi" 2>/dev/null)
+	for file in "${image}" "${initrd}"; do
+		[ -n "${file}" ] || continue
+		if [ ! -f "${file}" ] || [ -L "${file}" ] || [ -z "${device}" ] ||
+			[ "$(stat -c %d -- "${file}" 2>/dev/null)" != "${device}" ]; then
+			EF_WHY="${file##*/} is not a file of the EFI partition"
+			return 1
+		fi
+		# The ELILO directory stays, so a version in its name is no matter.
+		case "${file}" in
+		"${EL_DIR}"/*) name=${file#"${EL_DIR}/"} ;;
+		*) name=${file#"${CY_BOOT}/efi/"} ;;
+		esac
+		if [[ ${name} =~ ${version} ]]; then
+			EF_WHY="${name} has a version in its name"
+			return 1
+		fi
+	done
+
+	elilo_fold "${image}"
+	image=${EL_FOLDED}
+	elilo_fold "${initrd}"
+	initrd=${EL_FOLDED}
+	for i in "${!EC_IMAGE[@]}"; do
+		elilo_fold "${EC_IMAGE[i]}"
+		file=${EL_FOLDED}
+		elilo_fold "${EC_INITRD[i]}"
+		[ "${file}" != "${image}" ] || [ "${EL_FOLDED}" != "${initrd}" ] || continue
+		# Neither of its files may be one of the two.
+		for name in "${file}" "${EL_FOLDED}"; do
+			if [ -n "${name}" ] && { [ "${name}" = "${image}" ] || [ "${name}" = "${initrd}" ]; }; then
+				EF_WHY="another entry of elilo.conf has one of its files with another one"
+				return 1
+			fi
+		done
+	done
+}
+
+# elilo_readable - succeed when this user can read what elilo_follow reads; what
+# is not there does not count. The files of root may be closed to others, and a
+# file that is not seen must not be taken for one that is not there.
+elilo_readable() {
+	local path version file
+	for path in "${CY_STATE_DIR}" "${CY_PKG_DB}" "${CY_SLACKPKG_LIB}" "${CY_MODULES}"; do
+		[ ! -d "${path}" ] || { [ -r "${path}" ] && [ -x "${path}" ]; } || return 1
+	done
+	for path in "${CY_STATE_DIR}/run-state" "${CY_STOCK_LIST}" "${CY_MOUNTINFO}" \
+		"${CY_CMDLINE}" "${EC_IMAGE[EC_DEFAULT]}" "${EC_INITRD[EC_DEFAULT]}" \
+		"${CY_PKG_DB}"/*; do
+		[ ! -e "${path}" ] || [ -r "${path}" ] || return 1
+	done
+	while IFS=$'\t' read -r path version file; do
+		for path in "${file}" "${CY_BOOT}/initrd-${version}.img"; do
+			[ ! -e "${path}" ] || [ -r "${path}" ] || return 1
+		done
+	done < <(elilo_kernels)
 }

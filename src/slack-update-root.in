@@ -827,9 +827,9 @@ root_kernel_owed() {
 
 # root_run_begin - write run-state "in progress" at step prepare, with the
 # values of the previous run cleared except the releases of the last
-# completed run. When the kernel check is owed, result_kernel stays failed
-# until this run checks the kernel, so that a run that stops before the
-# check still leaves it owed.
+# completed run and what ELILO followed. When the kernel check is owed,
+# result_kernel stays failed until this run checks the kernel, so that a run
+# that stops before the check still leaves it owed.
 root_run_begin() {
 	local key now
 	local -a args=(state=in-progress step=prepare)
@@ -837,7 +837,7 @@ root_run_begin() {
 	args+=("started=${now}")
 	for key in ${CY_RS_KEYS}; do
 		case "${key}" in
-		state | step | started | last_release_* | upgrade_pending | modules_*) ;;
+		state | step | started | last_release_* | upgrade_pending | modules_* | elilo_*) ;;
 		*) args+=("${key}=") ;;
 		esac
 	done
@@ -889,8 +889,31 @@ root_run_files() {
 	return 0
 }
 
+# root_elilo_begin - write the boot loader of this run into run-state, and the
+# package that the default image of ELILO follows, before anything is changed;
+# elilo_package and elilo_sums are empty when it follows none.
+root_elilo_begin() {
+	local bootloader
+	EF_PACKAGE="" EF_SUMS=""
+	bootloader=$(cycle_bootloader)
+	case "${bootloader}" in
+	grub-efi) ;;
+	elilo-efi)
+		# Again, as that was in a subshell.
+		elilo_find
+		if [ "${EL_STATE}" = elilo-efi ] && elilo_conf_read; then
+			elilo_follow
+		fi
+		;;
+	*) bootloader="" ;;
+	esac
+	root_state_save prepare "bootloader=${bootloader}" "elilo_package=${EF_PACKAGE}" \
+		"elilo_sums=${EF_SUMS}"
+}
+
 # root_run_prepare - create the run directory with its files and record the
-# journal in run-state. Stops the run at step prepare when that fails.
+# journal, the boot loader and what ELILO follows in run-state. Stops the run
+# at step prepare when that fails.
 root_run_prepare() {
 	if [ ! -e "${CY_LOG_DIR}" ]; then
 		mkdir -p -m 0755 -- "${CY_LOG_DIR}"
@@ -914,6 +937,7 @@ root_run_prepare() {
 		return 1
 	fi
 	root_state_save prepare "journal=${RUN_JOURNAL}" || return 1
+	root_elilo_begin || return 1
 	printf 'This run is recorded in %s\n' "${RUN_DIR}"
 }
 
@@ -3217,7 +3241,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check | --elilo-image) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check | --elilo-image | --elilo-begin) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -3296,13 +3320,19 @@ root_main() {
 			root_kernel_check "$2"
 		fi
 		;;
-	--elilo-image)
-		# Hidden test command.
+	--elilo-image | --elilo-begin)
+		# Hidden test commands. --elilo-begin writes run-state as the beginning
+		# of a run does.
 		if [ "${CY_TEST}" -ne 1 ]; then
 			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 			return "${EXIT_USAGE}"
 		fi
-		root_elilo_image
+		if [ "${command}" = --elilo-image ]; then
+			root_elilo_image
+		else
+			cycle_state_read
+			root_run_begin && root_elilo_begin
+		fi
 		;;
 	--lock-test | --state-test)
 		# Hidden test commands.

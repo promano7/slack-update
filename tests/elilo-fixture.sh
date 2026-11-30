@@ -77,13 +77,14 @@ esp_file() {
 	printf '%s\n' "$2" >"${R}/boot/efi/$1"
 }
 
-# esp_mount OPTIONS [TYPE [SOURCE]] - the mount table, with the EFI partition
-# mounted with OPTIONS (vfat and /dev/sda1 unless they are given).
+# esp_mount OPTIONS [TYPE [SOURCE [SUPER]]] - the mount table, with the EFI
+# partition mounted with OPTIONS (vfat and /dev/sda1 unless they are given, and
+# the options SUPER of its file system).
 esp_mount() {
 	{
 		printf '30 2 8:2 / / rw,relatime - ext4 /dev/sda2 rw\n'
-		printf '49 30 8:1 / /boot/efi %s - %s %s rw,fmask=0022\n' \
-			"$1" "${2:-vfat}" "${3:-/dev/sda1}"
+		printf '49 30 8:1 / /boot/efi %s - %s %s %s\n' \
+			"$1" "${2:-vfat}" "${3:-/dev/sda1}" "${4:-rw,fmask=0022}"
 	} >"${R}/proc/self/mountinfo"
 }
 

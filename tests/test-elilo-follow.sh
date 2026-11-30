@@ -1,7 +1,8 @@
 #!/bin/bash
 #
-# Tests of what the default image of ELILO is (src/elilo-common.sh), and of the
-# hidden test command --elilo-image of the root phase.
+# Tests of what the default image of ELILO is and what it follows
+# (src/elilo-common.sh), and of the hidden test commands --elilo-image and
+# --elilo-begin of the root phase.
 #
 # Copyright (C) 2026 Pablo Romano Gómez
 #
@@ -481,6 +482,431 @@ if [ "${EUID}" -ne 0 ]; then
 else
 	printf '# skipped: root can read every file\n'
 fi
+
+# What is followed.
+
+SUM_K=$(sum 'kernel 7.3.4')
+SUM_I=$(sum 'initrd 7.3.4')
+SUMS=${SUM_K}:${SUM_I}
+
+# fresh_follow [PACKAGE [SUMS]] - a new fixture with kernel-generic in the stock
+# list, and what run-state has.
+fresh_follow() {
+	fresh
+	STATE="${R}/var/lib/slack-update/run-state"
+	printf '%s\n' "slackware64 kernel-generic 7.3.6 x86_64 1 kernel-generic-7.3.6-x86_64-1 ./slackware64/a txz" \
+		>"${CY_STOCK_LIST}"
+	cycle_state_clear
+	RS_ELILO_PACKAGE=${1:-} RS_ELILO_SUMS=${2:-}
+}
+
+# follow NAME PACKAGE [SUMS] - one assertion on what is followed; its reason,
+# when it is none, is in EF_WHY.
+follow() {
+	read_conf || fail "follow, $1: the configuration" "${EL_STATE} ${EC_WHY:-}"
+	EF_PACKAGE=stale EF_SUMS=stale EF_WHY=stale
+	elilo_follow
+	assert_equal "follow, $1" "$2|${3:-}" "${EF_PACKAGE}|${EF_SUMS}"
+	if [ -n "$2" ] && [ -n "${EF_WHY}" ]; then
+		fail "follow, $1: no reason" "${EF_WHY}"
+	fi
+}
+
+# new_kernel - kernel-generic was upgraded, and nothing was copied.
+new_kernel() {
+	pkg_remove "${GENERIC}"
+	pkg_add kernel-generic-7.3.6-x86_64-1 boot/vmlinuz-7.3.6 lib/modules/7.3.6/
+	rm -r "${R:?}/lib/modules/7.3.4" "${R:?}/boot/vmlinuz-7.3.4" "${R:?}/boot/initrd-7.3.4.img"
+	mkdir "${R}/lib/modules/7.3.6"
+	printf 'kernel 7.3.6\n' >"${R}/boot/vmlinuz-7.3.6"
+	printf 'initrd 7.3.6\n' >"${R}/boot/initrd-7.3.6.img"
+}
+
+# other_booted - ELILO booted another image.
+other_booted() {
+	printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\other root=/dev/sda2' >"${R}/proc/cmdline"
+}
+
+# Complete.
+fresh_follow
+follow "complete, one record" kernel-generic "${SUMS}"
+fresh_follow
+conf "${NO_INITRD}"
+follow "complete, no initrd" kernel-generic "${SUM_K}:-"
+fresh_follow
+: >"${CY_STOCK_LIST}"
+follow "complete, one record that is not stock" kernel-generic "${SUMS}"
+fresh_follow
+pkg_remove "${GENERIC}"
+pkg_add kernel-mine-7.3.4-x86_64-1_mine boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+follow "complete, one record with a tag" kernel-mine "${SUMS}"
+fresh_follow
+pkg_add "${BACKUP}" boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+follow "complete, a backup of the stock kernel" kernel-generic "${SUMS}"
+: >"${CY_STOCK_LIST}"
+follow "complete, two records that are not stock" ""
+assert_contains "follow, the reason of that" "several packages have that kernel" "${EF_WHY}"
+rm "${CY_STOCK_LIST:?}"
+follow "complete, two records and no stock list" ""
+fresh_follow
+printf '%s\n' "slackware64 kernel-backup 7.3.4 x86_64 1 ${BACKUP} ./slackware64/a txz" \
+	>>"${CY_STOCK_LIST}"
+pkg_add "${BACKUP}" boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+follow "complete, two stock records" ""
+fresh_follow
+printf '%s\n' "myrepo kernel-backup 7.3.4 x86_64 1 ${BACKUP} ./myrepo/a txz" \
+	"slackware64 kernel-backup 7.3.4" \
+	"slackware64 kernel-backup 7.3.4 x86_64 1_tag ${BACKUP}_tag ./slackware64/a txz" \
+	>>"${CY_STOCK_LIST}"
+pkg_add "${BACKUP}" boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+follow "complete, a record on no stock line (D28)" kernel-generic "${SUMS}"
+fresh_follow
+printf '%s\n' "testing kernel-testing 7.3.4 x86_64 1 kernel-testing-7.3.4-x86_64-1 ./testing txz" \
+	>>"${CY_STOCK_LIST}"
+pkg_remove "${GENERIC}"
+pkg_add "${GENERIC}_mine" boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+pkg_add kernel-testing-7.3.4-x86_64-1 boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+follow "complete, the stock name with a tag is not stock" kernel-testing "${SUMS}"
+# A record whose kernel is the same one, but of a version with no modules.
+fresh_follow
+: >"${CY_STOCK_LIST}"
+pkg_add kernel-other-7.3.9-x86_64-1 boot/vmlinuz-other lib/modules/7.3.9/
+cp "${R}/boot/vmlinuz-7.3.4" "${R}/boot/vmlinuz-other"
+follow "complete, a record of another version" kernel-generic "${SUMS}"
+fresh_follow
+pkg_remove "${GENERIC}"
+pkg_add 'kernel generic-7.3.4-x86_64-1' boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+follow "complete, the name of a package with a blank" ""
+assert_contains "follow, the reason of that name" "name" "${EF_WHY}"
+
+# The root.
+fresh_follow kernel-generic "${SUMS}"
+conf 'image=vmlinuz
+label=one
+initrd=initrd.gz'
+follow "no root" ""
+assert_contains "follow, the reason of no root" "gives no root=" "${EF_WHY}"
+conf 'image=vmlinuz
+label=one
+root=/dev/sda1
+initrd=initrd.gz'
+follow "the root of another system" ""
+assert_contains "follow, the reason of that root" "not the root of this system" "${EF_WHY}"
+
+# The image that ELILO booted.
+fresh_follow
+other_booted
+follow "another image booted, run-state without the keys" ""
+assert_contains "follow, the reason of that image" "not booted from the default entry" "${EF_WHY}"
+RS_ELILO_PACKAGE=kernel-custom RS_ELILO_SUMS=${SUMS}
+follow "another image booted, another package in run-state" ""
+RS_ELILO_PACKAGE=kernel-generic RS_ELILO_SUMS="${SUM_I}:${SUM_K}"
+follow "another image booted, the package of run-state; fresh sums" kernel-generic "${SUMS}"
+fresh_follow kernel-custom "${SUM_I}:-"
+follow "the image that is booted, another package in run-state" kernel-generic "${SUMS}"
+
+# Not complete.
+fresh_follow
+new_kernel
+follow "not complete, run-state without the keys" ""
+RS_ELILO_PACKAGE=kernel-generic
+follow "not complete, run-state without the sums" ""
+RS_ELILO_PACKAGE="" RS_ELILO_SUMS=${SUMS}
+follow "not complete, run-state without the package" ""
+fresh_follow kernel-generic "${SUMS}"
+new_kernel
+follow "not complete, the sums of run-state" kernel-generic "${SUMS}"
+other_booted
+follow "not complete, the sums of run-state, another image booted" kernel-generic "${SUMS}"
+esp_file EFI/Slackware/initrd.gz 'mine'
+follow "not complete, another initrd" ""
+esp_file EFI/Slackware/initrd.gz 'initrd 7.3.6'
+follow "not complete, the new initrd and the old kernel" kernel-generic "${SUMS}"
+esp_file EFI/Slackware/initrd.gz 'initrd 7.3.4'
+esp_file EFI/Slackware/vmlinuz 'kernel 7.3.6'
+follow "not complete, the old initrd and the new kernel" kernel-generic "${SUMS}"
+esp_file EFI/Slackware/vmlinuz 'mine'
+follow "not complete, another kernel" ""
+rm "${ESP:?}/EFI/Slackware/vmlinuz"
+follow "not complete, no kernel" ""
+fresh_follow kernel-generic "${SUMS}"
+new_kernel
+esp_file EFI/Slackware/initrd.gz 'kernel 7.3.4'
+esp_file EFI/Slackware/vmlinuz 'initrd 7.3.4'
+follow "not complete, the two files changed over" ""
+fresh_follow kernel-generic "${SUMS}"
+pkg_remove "${GENERIC}"
+follow "not complete, the package is not installed" kernel-generic "${SUMS}"
+esp_file EFI/Slackware/initrd.gz 'initrd 7.3.6'
+follow "not complete, not installed, another initrd" ""
+fresh_follow kernel-generic "${SUMS}"
+new_kernel
+pkg_add kernel-generic-7.3.7-x86_64-1 boot/vmlinuz-7.3.7 lib/modules/7.3.7/
+follow "not complete, two records of the package" kernel-generic "${SUMS}"
+esp_file EFI/Slackware/initrd.gz 'initrd 7.3.6'
+follow "not complete, two records, the new initrd" ""
+fresh_follow kernel-generic "${SUM_K}:-"
+conf "${NO_INITRD}"
+new_kernel
+follow "not complete, no initrd, the sums of run-state" kernel-generic "${SUM_K}:-"
+conf 'image=vmlinuz
+label=one
+root=/dev/sda2
+initrd=initrd.gz'
+follow "not complete, an initrd that run-state did not have" ""
+fresh_follow kernel-generic "${SUMS}"
+new_kernel
+conf 'image=vmlinuz
+label=one
+root=/dev/sda1
+initrd=initrd.gz'
+follow "not complete, the root of another system" ""
+assert_contains "follow, another root comes first" "not the root of this system" "${EF_WHY}"
+# All its files are those of the package, but the modules are not there.
+fresh_follow kernel-generic "${SUMS}"
+new_kernel
+rm -r "${R:?}/lib/modules/7.3.6"
+esp_file EFI/Slackware/vmlinuz 'kernel 7.3.6'
+esp_file EFI/Slackware/initrd.gz 'initrd 7.3.6'
+follow "the new files without modules" kernel-generic "${SUMS}"
+
+# The installed record of a package.
+target() {
+	local got=none
+	if elilo_target "$2"; then
+		got="${ET_RECORD} ${ET_VERSION} ${ET_KERNEL}"
+	else
+		got="none${ET_RECORD}${ET_VERSION}${ET_KERNEL}"
+	fi
+	assert_equal "target, $1" "$3" "${got}"
+}
+fresh
+target "the record" kernel-generic "${GENERIC} 7.3.4 ${R}/boot/vmlinuz-7.3.4"
+target "a package that is not installed" kernel none
+target "no package" "" none
+pkg_add kernel-generic-7.3.6-x86_64-1 boot/vmlinuz-7.3.6 lib/modules/7.3.6/
+target "two records" kernel-generic none
+
+# The copy: what can be told before a run.
+
+# copy NAME WHY - one assertion: the copy can be made (WHY is empty) or not.
+copy() {
+	local got
+	read_conf || fail "copy, $1: the configuration" "${EL_STATE} ${EC_WHY:-}"
+	EF_WHY=stale
+	if elilo_copy_possible; then got="yes${EF_WHY}"; else got=${EF_WHY}; fi
+	if [ -z "$2" ]; then
+		assert_equal "copy, $1" yes "${got}"
+	else
+		assert_contains "copy, $1" "$2" "${got}"
+	fi
+}
+
+RO="/boot/efi is mounted read-only"
+VERSION="has a version in its name"
+fresh
+copy "the machine of eliloconfig" ""
+esp_mount ro,relatime
+copy "mounted read-only" "${RO}"
+esp_mount rw,relatime vfat /dev/sda1 ro,errors=remount-ro
+copy "read-only after an error" "${RO}"
+esp_mount rw,relatime vfat /dev/sda1 rw,errors=remount-ro
+copy "what to do after an error" ""
+printf '50 49 8:1 / /boot/efi ro - vfat /dev/sda1 rw\n' >>"${R}/proc/self/mountinfo"
+copy "the last mount counts" "${RO}"
+
+fresh
+conf 'image=vmlinuz-7.3.4
+label=one
+initrd=initrd.gz'
+esp_file EFI/Slackware/vmlinuz-7.3.4 'kernel 7.3.4'
+copy "a version in the name of the kernel" "vmlinuz-7.3.4 ${VERSION}"
+conf 'image=vmlinuz
+label=one
+initrd=/kernels/7.3/initrd.gz'
+esp_file kernels/7.3/initrd.gz 'initrd 7.3.4'
+copy "a version in a directory of the initrd" "initrd.gz ${VERSION}"
+conf 'image=vmlinuz.6
+label=one
+initrd=initrd7.gz'
+esp_file EFI/Slackware/vmlinuz.6 'kernel 7.3.4'
+esp_file EFI/Slackware/initrd7.gz 'initrd 7.3.4'
+copy "a digit and a dot are no version" ""
+fresh
+mv "${ESP}/EFI/Slackware" "${ESP}/EFI/Slackware-15.0"
+efi_entry 0004 1 "${EFI_GUID}" '\EFI\Slackware-15.0\elilo.efi'
+copy "a version in the ELILO directory" ""
+
+fresh
+rm "${ESP:?}/EFI/Slackware/initrd.gz"
+copy "no initrd" "initrd.gz is not a file of the EFI partition"
+ln -s "${R}/boot/initrd-7.3.4.img" "${ESP}/EFI/Slackware/initrd.gz"
+copy "an initrd that is a link" "initrd.gz is not a file of the EFI partition"
+fresh
+rm "${ESP:?}/EFI/Slackware/vmlinuz"
+mkdir "${ESP}/EFI/Slackware/vmlinuz"
+copy "a kernel that is a directory" "vmlinuz is not a file of the EFI partition"
+fresh
+stat() {
+	case "$*" in
+	*vmlinuz) echo 1 ;;
+	*) echo 2 ;;
+	esac
+}
+copy "a kernel on another device" "vmlinuz is not a file of the EFI partition"
+stat() {
+	return 1
+}
+copy "a device that is not known" "vmlinuz is not a file of the EFI partition"
+unset -f stat
+
+# other_image TEXT - a second image.
+other_image() {
+	conf "image=vmlinuz
+label=one
+initrd=initrd.gz
+image=$1"
+}
+OTHER="another entry of elilo.conf has one of its files with another one"
+fresh
+other_image 'mine
+label=two
+initrd=mine.gz'
+copy "another image with files of its own" ""
+other_image 'VMLINUZ
+label=two
+initrd=/efi/slackware/INITRD.GZ'
+copy "another image with the same pair" ""
+other_image 'vmlinuz
+label=two
+initrd=mine.gz'
+copy "another image with the same kernel" "${OTHER}"
+other_image 'vmlinuz
+label=two'
+copy "another image with the same kernel and no initrd" "${OTHER}"
+other_image 'mine
+label=two
+initrd=initrd.gz'
+copy "another image with the same initrd" "${OTHER}"
+other_image 'initrd.gz
+label=two'
+copy "another image with the initrd as its kernel" "${OTHER}"
+conf 'image=vmlinuz
+label=one
+image=mine
+label=two'
+copy "images without an initrd" ""
+conf 'default=two
+image=vmlinuz
+label=one
+image=mine
+label=two
+image=vmlinuz
+label=three
+initrd=initrd.gz'
+esp_file EFI/Slackware/mine 'kernel 7.3.4'
+copy "two other images with one file" ""
+
+# The keys of run-state at the beginning of a run.
+
+# state_get KEY - the value of KEY in run-state.
+state_get() {
+	sed -n "s/^$1=//p" "${STATE}"
+}
+
+# begin NAME BOOTLOADER PACKAGE SUMS - begin a run, and assert the three keys.
+begin() {
+	run_root --elilo-begin
+	assert_equal "begin, $1: status" 0 "${STATUS}${OUT}${ERR}"
+	assert_equal "begin, $1" "$2|$3|$4" \
+		"$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)"
+}
+
+# The run-state of a run of 0.1.0.
+STATE_010="format=1
+state=completed
+step=csb
+started=1764500000
+ended=1764500100
+journal=/var/log/slack-update/run-x/journal
+last_release_installed=current
+last_release_mirror=current
+result_kernel=none
+modules_kernels=7.3.4
+modules_packages=foo"
+fresh_follow
+begin "no run-state" elilo-efi kernel-generic "${SUMS}"
+fresh_follow
+printf '%s\n' "${STATE_010}" >"${STATE}"
+begin "a run-state of 0.1.0" elilo-efi kernel-generic "${SUMS}"
+assert_equal "begin: the run is in progress" "in-progress prepare current 7.3.4" \
+	"$(state_get state) $(state_get step) $(state_get last_release_installed) $(state_get modules_kernels)"
+begin "a second run" elilo-efi kernel-generic "${SUMS}"
+new_kernel
+other_booted
+begin "a run after one that did not copy" elilo-efi kernel-generic "${SUMS}"
+esp_file EFI/Slackware/vmlinuz 'mine'
+begin "a file that the user replaced" elilo-efi "" ""
+fresh_follow
+printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
+	"elilo_sums=${SUMS}" >"${STATE}"
+conf 'surprise'
+begin "elilo.conf is not understood" elilo-efi "" ""
+fresh_follow
+printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
+	"elilo_sums=${SUMS}" >"${STATE}"
+efi_var BootNext 0300
+begin "unknown" "" "" ""
+printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
+	"elilo_sums=${SUMS}" >"${STATE}"
+: >"${R}/etc/lilo.conf"
+begin "several" "" "" ""
+# GRUB, after ELILO was removed.
+fresh_follow
+printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
+	"elilo_sums=${SUMS}" >"${STATE}"
+rm -r "${ESP:?}/EFI/Slackware"
+begin "GRUB" grub-efi "" ""
+# A whole run, until slackpkg is started.
+cycle_fixture_new
+STATE="${R}/var/lib/slack-update/run-state"
+run_root run </dev/null
+assert_equal "a run on GRUB" "grub-efi||" \
+	"$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)"
+# The values of a run that stops before they are known are those of the run
+# before.
+fresh_follow
+printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
+	"elilo_sums=${SUMS}" >"${STATE}"
+rm -r "${ESP:?}/EFI/Slackware"
+chmod 777 "${R}/var/log/slack-update"
+run_root run </dev/null
+chmod 755 "${R}/var/log/slack-update"
+assert_equal "a run that stops at its journal" "failed||kernel-generic|${SUMS}" \
+	"$(state_get state)|$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)"
+
+# What run-state holds is data.
+
+# read_back NAME PACKAGE SUMS EXPECTED
+read_back() {
+	printf '%s\n' "${STATE_010}" "elilo_package=$2" "elilo_sums=$3" >"${STATE}"
+	cycle_state_read
+	assert_equal "read back, $1" "completed|$4" "${RS_STATE}|${RS_ELILO_PACKAGE}|${RS_ELILO_SUMS}"
+}
+fresh_follow
+read_back "both" kernel-generic "${SUMS}" "kernel-generic|${SUMS}"
+read_back "no initrd" kernel-generic_x+1.2 "${SUM_K}:-" "kernel-generic_x+1.2|${SUM_K}:-"
+read_back "upper case" kernel-generic "${SUM_K^^}:-" "kernel-generic|"
+read_back "no kernel" kernel-generic "-:${SUM_I}" "kernel-generic|"
+read_back "one sum" kernel-generic "${SUM_K}" "kernel-generic|"
+read_back "more than two" kernel-generic "${SUMS}:-" "kernel-generic|"
+read_back "a short one" kernel-generic "${SUM_K%?}:-" "kernel-generic|"
+read_back "a blank after it" kernel-generic "${SUM_K}:- " "kernel-generic|"
+read_back "a path" ../kernel-generic "${SUMS}" "|${SUMS}"
+read_back "a dash first" -kernel "${SUMS}" "|${SUMS}"
+read_back "a blank" "kernel generic" "${SUMS}" "|${SUMS}"
+read_back "a command" '$(touch x)' '$(touch x)' "|"
+read_back "empty" "" "" "|"
 
 # The hidden command.
 fresh

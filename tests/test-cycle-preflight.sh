@@ -25,6 +25,8 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "${tests_dir}/lib.sh"
 # shellcheck source=tests/cycle-fixture.sh
 . "${tests_dir}/cycle-fixture.sh"
+# shellcheck source=tests/elilo-fixture.sh
+. "${tests_dir}/elilo-fixture.sh"
 # shellcheck source=src/cycle-common.sh
 . "${tests_dir}/../src/cycle-common.sh"
 # shellcheck source=src/elilo-common.sh
@@ -395,6 +397,146 @@ mkdir -p "${R}/etc/rc.d"
 pf root
 expect "a .new file left in /etc" info dotnew
 
+# --- ELILO ---
+# Only information, without a question, whatever the gate says.
+CONF=""
+
+# elilo_new - a fixture that boots ELILO.
+elilo_new() {
+	elilo_fixture_new
+	CONF="${R}/boot/efi/EFI/Slackware/elilo.conf"
+	printf '%s\n' "slackware64 kernel-generic 7.3.6 x86_64 1 kernel-generic-7.3.6-x86_64-1 ./slackware64/a txz" \
+		>"${R}/var/lib/slackpkg/pkglist"
+}
+
+# elilo_findings - the codes about ELILO in OUT, on one line.
+elilo_findings() {
+	printf '%s\n' "${OUT}" | cut -f1,2 | grep 'elilo' | tr '\t\n' '  '
+}
+
+# elilo_pf NAME CODES MESSAGE - the codes in both modes, and a text of the
+# message in root mode. CODES is empty for none.
+elilo_pf() {
+	local expected="${2:+info $2 }"
+	pf user
+	assert_equal "ELILO, user mode: $1" "${expected}" "$(elilo_findings)"
+	pf root
+	assert_equal "ELILO: $1" "${expected}" "$(elilo_findings)"
+	[ -z "$2" ] || assert_equal "ELILO, the message: $1" "$3" "$(finding "$2")"
+	assert_equal "ELILO, no error: $1" "" "${ERR}"
+}
+
+# elilo_state PACKAGE SUMS - what run-state has.
+elilo_state() {
+	printf '%s\n' format=1 state=completed "elilo_package=$1" "elilo_sums=$2" \
+		>"${R}/var/lib/slack-update/run-state"
+}
+
+elilo_manual() {
+	printf 'slack-update does not copy the kernel that ELILO boots (%s); after a kernel change the copy is yours' "$1"
+}
+UNKNOWN='the kernel that ELILO boots is not one of an installed package; a restart does not change that'
+
+elilo_new
+elilo_pf "a package is followed" ""
+cycle_fixture_new
+elilo_pf "GRUB" ""
+mkdir -p "${R}/boot/efi/EFI/Slackware"
+printf 'surprise\n' >"${R}/boot/efi/EFI/Slackware/elilo.conf"
+elilo_pf "several" ""
+
+elilo_new
+printf '%s\n' 'image=vmlinuz' 'label=one' 'surprise' >"${CONF}"
+elilo_pf "elilo.conf, a line" elilo-conf \
+	"${CONF} line 3 is not understood (unknown option 'surprise'); after a kernel change, the copy to the EFI partition is yours"
+: >"${CONF}"
+elilo_pf "elilo.conf, the whole file" elilo-conf \
+	"${CONF} is not understood (it has no image); after a kernel change, the copy to the EFI partition is yours"
+mv "${CONF}" "${CONF%/*}/elilo-x86_64.conf"
+elilo_pf "elilo-x86_64.conf alone" elilo-conf \
+	"${CONF%/*}/elilo-x86_64.conf is not understood (there is no elilo.conf next to it); after a kernel change, the copy to the EFI partition is yours"
+
+elilo_new
+printf '%s\n' 'image=vmlinuz' 'label=one' 'initrd=initrd.gz' >"${CONF}"
+elilo_pf "no root" elilo-manual \
+	"$(elilo_manual 'its entry in elilo.conf gives no root=')"
+esp_file EFI/Slackware/vmlinuz mine
+elilo_pf "no root, and not complete" elilo-unknown "${UNKNOWN}"
+elilo_new
+sed -i 's|/dev/sda2|/dev/sda1|' "${CONF}"
+elilo_pf "another root" elilo-manual \
+	"$(elilo_manual 'the root= of its entry in elilo.conf is not the root of this system')"
+elilo_new
+pkg_add kernel-backup-7.3.4-x86_64-1 boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+elilo_pf "a backup of the stock kernel" ""
+: >"${R}/var/lib/slackpkg/pkglist"
+elilo_pf "several packages" elilo-manual "$(elilo_manual 'several packages have that kernel')"
+elilo_new
+printf 'BOOT_IMAGE=dev000:\\other root=/dev/sda2\n' >"${R}/proc/cmdline"
+elilo_pf "another image booted" elilo-manual \
+	"$(elilo_manual 'this system was not booted from the default entry of elilo.conf')"
+elilo_state kernel-generic "$(printf '%064d' 0):-"
+elilo_pf "another image booted, the package of run-state" ""
+
+elilo_new
+esp_file EFI/Slackware/initrd.gz mine
+elilo_pf "another initrd" elilo-unknown "${UNKNOWN}"
+elilo_state kernel-generic \
+	"$(sha256sum <"${R}/boot/efi/EFI/Slackware/vmlinuz" | cut -c 1-64):$(sha256sum <"${R}/boot/efi/EFI/Slackware/initrd.gz" | cut -c 1-64)"
+elilo_pf "another initrd, the sums of run-state" ""
+printf 'damaged\n' >"${R}/var/lib/slack-update/run-state"
+elilo_pf "another initrd, a damaged run-state" elilo-unknown "${UNKNOWN}"
+
+# A package is followed, and the copy could not be made.
+elilo_new
+esp_mount ro
+elilo_pf "mounted read-only" elilo-manual "$(elilo_manual '/boot/efi is mounted read-only')"
+elilo_new
+esp_file EFI/Slackware/vmlinuz-7.3.4 'kernel 7.3.4'
+sed -i 's|^image=vmlinuz|&-7.3.4|' "${CONF}"
+printf 'BOOT_IMAGE=dev000:\\EFI\\Slackware\\vmlinuz-7.3.4 root=/dev/sda2\n' >"${R}/proc/cmdline"
+elilo_pf "a version in the name" elilo-manual \
+	"$(elilo_manual 'vmlinuz-7.3.4 has a version in its name')"
+elilo_new
+printf '%s\n' 'image=vmlinuz' 'label=two' >>"${CONF}"
+elilo_pf "another image" elilo-manual \
+	"$(elilo_manual 'another entry of elilo.conf has one of its files with another one')"
+
+# What a normal user cannot read is left to the root phase.
+if [ "${EUID}" -ne 0 ]; then
+	# unread NAME FILE CODE - user mode says nothing when FILE cannot be read,
+	# and CODE when it can.
+	unread() {
+		local mode
+		pf user
+		assert_equal "ELILO, can be read: $1" "${3:+info $3 }" "$(elilo_findings)"
+		mode=$(stat -c %a "$2")
+		chmod 000 "$2"
+		pf user
+		chmod "${mode}" "$2"
+		assert_equal "ELILO, cannot be read: $1" "" "$(elilo_findings)"
+		assert_equal "ELILO, cannot be read, no error: $1" "" "${ERR}"
+	}
+	elilo_new
+	printf 'surprise\n' >"${CONF}"
+	unread "elilo.conf" "${CONF}" elilo-conf
+	chmod 000 "${CONF}"
+	pf root
+	assert_equal "ELILO, elilo.conf that root mode cannot read" "info elilo-conf " "$(elilo_findings)"
+	elilo_new
+	esp_file EFI/Slackware/initrd.gz mine
+	elilo_state kernel-generic "-"
+	for file in boot/efi/EFI/Slackware/vmlinuz boot/efi/EFI/Slackware/initrd.gz \
+		boot/vmlinuz-7.3.4 boot/initrd-7.3.4.img lib/modules proc/cmdline \
+		proc/self/mountinfo var/lib/slackpkg/pkglist var/lib/slackpkg \
+		var/lib/pkgtools/packages var/lib/slack-update/run-state var/lib/slack-update \
+		var/lib/pkgtools/packages/kernel-generic-7.3.4-x86_64-1; do
+		unread "${file}" "${R}/${file}" elilo-unknown
+	done
+else
+	printf '# skipped: root can read every file\n'
+fi
+
 # --- the order of the table ---
 cycle_fixture_new
 : >"${SLACK_UPDATE_LOCK_DIR}/slackpkg.1"
@@ -405,6 +547,12 @@ pf root
 order=$(printf '%s\n' "${OUT}" | cut -f2 | tr '\n' ' ')
 assert_equal "findings come in the order of the table" \
 	"slackpkg-lock checkgpg-off dotnew " "${order}"
+elilo_new
+: >"${SLACK_UPDATE_LOCK_DIR}/slackpkg.1"
+printf 'surprise\n' >"${CONF}"
+pf root
+order=$(printf '%s\n' "${OUT}" | cut -f2 | tr '\n' ' ')
+assert_equal "that of ELILO comes after the gate" "elilo-conf slackpkg-lock " 	"${order#gate }"
 
 # --- cycle_ask ---
 run_root --ask "Go on?" </dev/null

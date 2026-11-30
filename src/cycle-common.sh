@@ -490,15 +490,25 @@ cycle_lock_take() {
 # lines are in the file blacklist-lost of the run directory.
 # upgrade_pending is 1 from the moment a run brings new ChangeLog entries
 # until a run has finished upgrade-all: slackpkg check-updates cannot tell,
-# because update has already brought the local ChangeLog up to date. Each key
-# KEY is read into RS_KEY in upper case.
+# because update has already brought the local ChangeLog up to date.
+# bootloader is grub-efi or elilo-efi, the boot loader of the run; a run of
+# 0.1.0 wrote none, on GRUB. elilo_package is the name of the package that the
+# default image of ELILO follows, and elilo_sums SHA256:SHA256 of its kernel and
+# its initrd, - for no initrd; both are empty when it follows none, and each is
+# read as empty when it has another form. Each key KEY is read into RS_KEY in
+# upper case.
 CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
 reason_clean_system result_kernel reason_kernel result_sbo reason_sbo
 sbo_counts sbo_skip result_flatpak_system reason_flatpak_system result_csb
 reason_csb csb_counts csb_skip restart_needed dotnew blacklist_lost
-upgrade_pending modules_kernels modules_packages"
+upgrade_pending modules_kernels modules_packages bootloader elilo_package
+elilo_sums"
+
+# The name of a package, and the value of elilo_sums.
+CY_PACKAGE_RE='^[A-Za-z0-9][A-Za-z0-9._+-]*$'
+CY_SUMS_RE='^[0123456789abcdef]{64}:([0123456789abcdef]{64}|-)$'
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {
@@ -563,6 +573,8 @@ cycle_state_read() {
 		RS_STATE=damaged
 		;;
 	esac
+	[[ ${RS_ELILO_PACKAGE} =~ ${CY_PACKAGE_RE} ]] || RS_ELILO_PACKAGE=""
+	[[ ${RS_ELILO_SUMS} =~ ${CY_SUMS_RE} ]] || RS_ELILO_SUMS=""
 	return 0
 }
 
@@ -852,6 +864,37 @@ cycle_pf_power() {
 	done
 }
 
+# cycle_pf_elilo MODE - info about the kernel that ELILO boots, only when ELILO is
+# the boot loader that is used: what slack-update will not do after a kernel
+# change. In the mode user nothing is said about files that the user cannot read;
+# the root phase says it.
+cycle_pf_elilo() {
+	local mode=$1 why
+	elilo_find
+	[ "${EL_STATE}" = elilo-efi ] || return 0
+	if ! elilo_conf_read; then
+		if [ "${mode}" = user ] && [ -e "${EC_FILE}" ] && [ ! -r "${EC_FILE}" ]; then
+			return 0
+		fi
+		cycle_pf_emit info elilo-conf \
+			"${EC_FILE}${EC_LINE:+ line ${EC_LINE}} is not understood (${EC_WHY}); after a kernel change, the copy to the EFI partition is yours"
+		return 0
+	fi
+	[ "${mode}" != user ] || elilo_readable || return 0
+	elilo_follow
+	why=${EF_WHY}
+	if [ -n "${EF_PACKAGE}" ]; then
+		elilo_copy_possible && return 0
+		why=${EF_WHY}
+	elif [ "${EI_STATE}" != complete ]; then
+		cycle_pf_emit info elilo-unknown \
+			"the kernel that ELILO boots is not one of an installed package; a restart does not change that"
+		return 0
+	fi
+	cycle_pf_emit info elilo-manual \
+		"slack-update does not copy the kernel that ELILO boots (${why}); after a kernel change the copy is yours"
+}
+
 # cycle_preflight MODE - print one finding per line, "LEVEL<TAB>CODE<TAB>
 # MESSAGE", in the order of the table of the design. MODE is "user" (the front
 # end; the run lock is tested) or "root" (the root phase, which holds the run
@@ -871,6 +914,7 @@ cycle_preflight() {
 	while IFS= read -r line; do
 		cycle_pf_emit block gate "${line}"
 	done < <(cycle_gate)
+	cycle_pf_elilo "${mode}"
 	if [ "${mode}" = user ] && cycle_lock_held; then
 		cycle_pf_emit block run-lock "another run of slack-update is in progress"
 	fi
