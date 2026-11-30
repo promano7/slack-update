@@ -209,6 +209,8 @@ assert_equal "the directory as it is on the disk" "${R}/boot/efi/EFI/Slackware" 
 if locale -a 2>/dev/null | grep -qix 'tr_TR.utf-\?8'; then
 	assert_equal "the same with the letters of Turkish" elilo-efi \
 		"$(export LC_ALL=tr_TR.UTF-8 && cycle_bootloader)"
+else
+	printf '# skipped: no Turkish locale for the case of the letters\n'
 fi
 assert_equal "a locale that is not installed gives no warning" elilo-efi \
 	"$({ export LC_ALL=xx_XX.UTF-8; } 2>/dev/null && cycle_bootloader 2>&1)"
@@ -269,13 +271,42 @@ entry_first 0005
 loader "an entry of odd characters before it" elilo-efi
 fresh
 efi_order 0005 0004
-loader "an entry before it that is not there" unknown
+loader "a number before it with no entry" elilo-efi
+efi_order 0005 0003 0004
+loader "the same, and a GRUB" several
+fresh
+: >"${EFIVARS}/Boot0005-${EFI_VENDOR}"
+efi_order 0005 0004
+loader "an empty entry before it" unknown
+efi_entry 0005 1 "" ""
+if [ "${EUID}" -ne 0 ]; then
+	chmod 000 "${EFIVARS}/Boot0005-${EFI_VENDOR}"
+	loader "an entry before it that the user cannot read" unknown
+else
+	printf '# skipped: root can read every entry\n'
+fi
+# A file that the parser does not represent: GRUB in a directory whose name has
+# a character above 7e, and in two file nodes.
+odd_file=$(efi_text '\EFI\n\grubx64.efi')
+odd_file=0404$(efi_le $((${#odd_file} / 2 + 4)) 2)${odd_file/6e00/d100}
+two_files=$(efi_file '\EFI\GRUB')$(efi_file grubx64.efi)
+for nodes in "a character above 7e:${odd_file}" "two file nodes:${two_files}"; do
+	fresh
+	efi_order 0005 0004
+	efi_var Boot0005 "$(efi_option 1 "${gpt}${nodes#*:}")"
+	loader "an active entry with ${nodes%%:*} before it" unknown
+	efi_var Boot0005 "$(efi_option 0 "${gpt}${nodes#*:}")"
+	loader "an inactive entry with ${nodes%%:*} before it" elilo-efi
+	efi_var Boot0005 "$(efi_option 1 "${gpt}${nodes#*:}")"
+	efi_order 0005 0003 0004
+	loader "an active entry with ${nodes%%:*}, and a GRUB" several
+done
 fresh
 efi_var Boot0005 "${option:0:60}"
 efi_order 0005 0004
 loader "an entry before it that is cut short" unknown
 efi_order 0005 0003 0004
-loader "the same, and a GRUB" several
+loader "an entry that is cut short, and a GRUB" several
 efi_order 0004 0005
 loader "an entry after it that is cut short" elilo-efi
 
@@ -407,10 +438,29 @@ ln -sfn '../../a b' "${R}/dev/disk/by-partuuid/${EFI_GUID}"
 mount_lines '49 30 8:1 / /boot\057efi rw - vfat /dev/a\040b rw'
 loader "octal escapes in the mount table" elilo-efi
 
+efi_mount='49 30 8:1 / /boot/efi rw - vfat /dev/sda1 rw'
 fresh
-chmod 000 "${R}/boot/efi"
-loader "a /boot/efi that the user cannot read" unknown
-chmod 755 "${R}/boot/efi"
+for over in /boot /; do
+	mount_lines "${efi_mount}" "50 30 8:3 / ${over} rw - ext4 /dev/sda3 rw"
+	loader "a filesystem mounted later over ${over}" unknown
+	mount_lines "${efi_mount}" "50 30 8:3 / ${over} rw - ext4 /dev/sda3 rw" "${efi_mount}"
+	loader "the same, and /boot/efi mounted again" elilo-efi
+	mount_lines "50 30 8:3 / ${over} rw - ext4 /dev/sda3 rw" "${efi_mount}"
+	loader "a filesystem mounted earlier on ${over}" elilo-efi
+done
+mount_lines "${efi_mount}" '50 30 8:3 / /boot/efi2 rw - ext4 /dev/sda3 rw' \
+	'51 30 8:4 / /bo rw - ext4 /dev/sda4 rw'
+loader "filesystems mounted later elsewhere" elilo-efi
+if [ "${EUID}" -ne 0 ]; then
+	fresh
+	chmod 000 "${R}/boot/efi"
+	loader "a /boot/efi that the user cannot read" unknown
+	fresh
+	chmod 000 "${EFIVARS}"
+	loader "a directory of variables that the user cannot list" unknown
+else
+	printf '# skipped: root can read every directory\n'
+fi
 
 # Variables that cannot be parsed.
 fresh

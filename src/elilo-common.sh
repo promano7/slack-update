@@ -132,6 +132,7 @@ elilo_numbers() {
 #   EE_GUID    the GUID of its GPT partition, in lower case; empty when none
 #   EE_FILE    its file, with / for \; empty when none, when the path has more
 #              than one, or with a character that is not ASCII
+#   EE_ODD     1 when it has a file and EE_FILE is empty for one of these reasons
 #   EE_DATA    1 when it has optional data, else 0
 #   EE_PLAIN   1 when its path is a GPT partition and one file, nothing else
 # Return 1 when the bytes are cut short or wrong; they are then empty or 0.
@@ -139,8 +140,8 @@ elilo_numbers() {
 # the one that is booted.
 elilo_entry_parse() {
 	local hex=${1//[[:space:]]/} size pos end node length kind g
-	local guid="" file="" shape=""
-	EE_ACTIVE=0 EE_GUID="" EE_FILE="" EE_DATA=0 EE_PLAIN=0
+	local guid="" file="" odd=0 shape=""
+	EE_ACTIVE=0 EE_GUID="" EE_FILE="" EE_ODD=0 EE_DATA=0 EE_PLAIN=0
 	hex=${hex,,}
 	case "${hex}" in
 	*[!0123456789abcdef]*) return 1 ;;
@@ -184,6 +185,7 @@ elilo_entry_parse() {
 		0404)
 			elilo_entry_file "${node:8}" || return 1
 			file=${EL_TEXT}
+			odd=${EL_ODD}
 			shape+=F
 			;;
 		*) shape+=- ;;
@@ -193,26 +195,26 @@ elilo_entry_parse() {
 	[ $((16#${hex:0:2} & 1)) -eq 0 ] || EE_ACTIVE=1
 	EE_GUID=${guid}
 	case "${shape}" in
-	*F*F*) ;;
-	*) EE_FILE=${file} ;;
+	*F*F*) EE_ODD=1 ;;
+	*) EE_FILE=${file} EE_ODD=${odd} ;;
 	esac
 	[ "${shape}" != GF ] || EE_PLAIN=1
 	[ "${end}" -eq "${size}" ] || EE_DATA=1
 }
 
 # elilo_entry_file HEX - set EL_TEXT to the name in the UTF-16 text HEX, with /
-# for \, or to nothing when it has a character above 7e. Return 1 when the
-# text has no end.
+# for \, or to nothing, with EL_ODD 1 instead of 0, when it has a character
+# above 7e. Return 1 when the text has no end.
 elilo_entry_file() {
-	local i unit char odd=0
-	EL_TEXT=""
+	local i unit char
+	EL_TEXT="" EL_ODD=0
 	for ((i = 0; i + 4 <= ${#1}; i += 4)); do
 		unit=${1:i:4}
 		if [ "${unit}" = 0000 ]; then
-			[ "${odd}" -eq 0 ] || EL_TEXT=""
+			[ "${EL_ODD}" -eq 0 ] || EL_TEXT=""
 			return 0
 		elif [ "${unit:2}" != 00 ] || [ $((16#${unit:0:2})) -gt 126 ]; then
-			odd=1
+			EL_ODD=1
 		elif [ "${unit}" = 5c00 ]; then
 			EL_TEXT+=/
 		else
@@ -226,7 +228,7 @@ elilo_entry_file() {
 # elilo_entry NUMBER - read the entry NUMBER into the EE_ variables. Return 1
 # when it is missing or cannot be parsed.
 elilo_entry() {
-	EE_ACTIVE=0 EE_GUID="" EE_FILE="" EE_DATA=0 EE_PLAIN=0
+	EE_ACTIVE=0 EE_GUID="" EE_FILE="" EE_ODD=0 EE_DATA=0 EE_PLAIN=0
 	elilo_var "Boot$1" && elilo_entry_parse "${EL_HEX}"
 }
 
@@ -256,8 +258,9 @@ elilo_unescape() {
 
 # elilo_partition_mounted GUID - succeed when the GPT partition GUID is the one
 # mounted on /boot/efi, as vfat. The last line of the mount table that names
-# /boot/efi counts: it is the mount that is seen. The line must be of the whole
-# partition (its root is /), else the files are not at the paths of the entry.
+# /boot/efi counts: it is the mount that is seen, unless a later one on /boot or
+# / hides it. The line must be of the whole partition (its root is /), else the
+# files are not at the paths of the entry.
 elilo_partition_mounted() {
 	local link=${CY_DISK}/by-partuuid/$1 source="" type="" i device
 	local -a fields
@@ -265,9 +268,10 @@ elilo_partition_mounted() {
 	while read -r -a fields; do
 		[ "${#fields[@]}" -ge 5 ] || continue
 		elilo_unescape "${fields[4]}"
-		[ "${EL_TEXT}" = /boot/efi ] || continue
-		source="" type=""
-		[ "${fields[3]}" = / ] || continue
+		case "${EL_TEXT}" in
+		/ | /boot | /boot/efi) source="" type="" ;;
+		esac
+		[ "${EL_TEXT}" = /boot/efi ] && [ "${fields[3]}" = / ] || continue
 		# After the options come optional fields, and a - that ends them.
 		for ((i = 6; i + 2 < ${#fields[@]}; i++)); do
 			if [ "${fields[i]}" = - ]; then
@@ -309,17 +313,21 @@ elilo_ours() {
 # elilo_before CURRENT GUID FILE - judge the entries of BootOrder, in
 # EL_NUMBERS, before the entry CURRENT, which starts FILE (a real path) of the
 # partition GUID. Set EL_STATE to several when an active one starts another
-# ELILO or a GRUB, else to unknown when one cannot be read, else to elilo-efi.
+# ELILO or a GRUB, else to unknown when one cannot be read or an active one has
+# a file that is not known, else to elilo-efi. A number with no variable is
+# passed over, as the firmware does.
 elilo_before() {
 	local number same
 	EL_STATE=elilo-efi
 	for number in "${EL_NUMBERS[@]}"; do
 		[ "${number}" != "$1" ] || return 0
+		[ -e "$(elilo_var_file "Boot${number}")" ] || continue
 		if ! elilo_entry "${number}"; then
 			EL_STATE=unknown
 			continue
 		fi
 		[ "${EE_ACTIVE}" -eq 1 ] || continue
+		[ "${EE_ODD}" -eq 0 ] || EL_STATE=unknown
 		elilo_called "${EE_FILE}" elilo || elilo_called "${EE_FILE}" grub || continue
 		if [ "${EE_GUID}" = "$2" ] && same=$(elilo_esp_path "${EE_FILE}") &&
 			[ "${same}" = "$3" ]; then
