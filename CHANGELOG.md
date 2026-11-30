@@ -3,6 +3,13 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
+## Unreleased
+
+- With slackpkg+, a check that cannot read the stored checksum file because of a disk
+  error now says so and does not call slackpkg. Before, it took the file as one without
+  the lines of slackpkg+.
+- The copyright lines name the author, Pablo Romano Gómez.
+
 ## 0.1.0 - 2026-11-29
 
 The first public version. `upgrade` runs only on Slackware -current with GRUB on

@@ -174,6 +174,40 @@ for case in missing empty unreadable; do
 	called_is "checksum file ${case}, plain" unset no-new-updates
 done
 
+# A read error is not "no marker". The fake grep fails as the real one does, on the
+# search for the whole line, for the word, or both.
+real_grep=$(command -v grep)
+plain_path=${PATH}
+for case in -aqxF -aqiF both; do
+	plus_env
+	plus_marker plain.asc
+	slackpkg_no_updates
+	mkdir "${FIXTURE}/grep-bin"
+	cat >"${FIXTURE}/grep-bin/grep" <<EOF
+#!/bin/bash
+if [ "\${!#}" = "${PLUS_ASC}" ]; then
+	case "${case}" in
+	both | "\$1")
+		printf 'grep: %s: Input/output error\n' "${PLUS_ASC}" >&2
+		exit 2
+		;;
+	esac
+fi
+exec "${real_grep}" "\$@"
+EOF
+	chmod 755 "${FIXTURE}/grep-bin/grep"
+	PATH=${FIXTURE}/grep-bin:${plain_path}
+	refused_is "read error in ${case}, active" unknown-marker "${UNKNOWN_MARKER}"
+	plus_off
+	called_is "read error in ${case}, plain" unset no-new-updates
+	if [ "${case}" = -aqxF ]; then
+		printf 'SLACKPKGPLUS_one[MD5] 0\n' >>"${PLUS_ASC}"
+		refused_is "read error in ${case}, the word, plain" unknown-marker \
+			"${UNKNOWN_MARKER}"
+	fi
+	PATH=${plain_path}
+done
+
 # The word without the whole marker line: no call, active or not.
 for line in 'SLACKPKGPLUS_one[MD5] 5128b2cd9736a1d4f24a9333052db791' \
 	' slackpkgplus repositories' 'slackpkgplus repositories 2'; do

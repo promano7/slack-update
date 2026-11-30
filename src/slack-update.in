@@ -840,15 +840,15 @@ update_status_unknown() {
 # update_status_read FILE - read the status file into ST_STATE, ST_REASON,
 # ST_DETAIL, ST_CHECKED, ST_SUCCEEDED, ST_FAILURES, ST_FAILING_SINCE,
 # ST_NOTIFIED, ST_FLATPAK, ST_FLATPAK_REFS, ST_PARTIAL, ST_SLACKPKG_UPDATES,
-# ST_SBO, ST_SBO_PACKAGES, ST_SBO_REPO, ST_SBO_UNSUPPORTED and
-# ST_SBO_NOTIFIED, ST_CSB, ST_CSB_PACKAGES, ST_CSB_BRANCH,
-# ST_CSB_UNSUPPORTED, ST_PLUS and ST_PLUS_REPOS. The four Flatpak keys may be missing (an older file):
-# they then read as absent, 0, empty, and 1 when the state is
-# updates-available, else 0. The five SBo keys may be missing too: they then
-# read as absent, 0, and three empty values; the four csb keys as absent, 0
-# and two empty values; the two slackpkg+ keys as absent and empty. Returns 0 for a valid file. Otherwise the state is
-# "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for a
-# missing file) and the return value is 1. The file is parsed line by line,
+# ST_SBO, ST_SBO_PACKAGES, ST_SBO_REPO, ST_SBO_UNSUPPORTED, ST_SBO_NOTIFIED,
+# ST_CSB, ST_CSB_PACKAGES, ST_CSB_BRANCH, ST_CSB_UNSUPPORTED, ST_PLUS and
+# ST_PLUS_REPOS. The keys that an older file does not have read as follows:
+# the four of Flatpak as absent, 0, empty, and 1 when the state is
+# updates-available, else 0; the five of SBo as absent, 0 and three empty
+# values; the four of csb as absent, 0 and two empty values; the two of
+# slackpkg+ as absent and empty. Returns 0 for a valid file. Otherwise the
+# state is "unknown", ST_UNKNOWN_WHY says why, a warning is printed (except for
+# a missing file) and the return value is 1. The file is parsed line by line,
 # never sourced.
 update_status_read() {
 	local file=$1 line key value
@@ -1419,7 +1419,7 @@ update_has_line() {
 # system) and UP_BLOCK (why slackpkg must not be called: no-list,
 # unknown-marker, other-directory; or empty).
 update_plus_probe() {
-	local dir asc=${CY_SLACKPKG_LIB}/CHECKSUMS.md5.asc
+	local dir line=2 word=2 asc=${CY_SLACKPKG_LIB}/CHECKSUMS.md5.asc
 	UP_ACTIVE=0
 	UP_MARKER=skipped
 	UP_BLOCK=""
@@ -1442,19 +1442,24 @@ update_plus_probe() {
 		return 0
 	fi
 
-	# With the marker missing, slackpkg+ turns any command into an update.
-	if [ ! -f "${asc}" ] || [ ! -r "${asc}" ] || [ ! -s "${asc}" ]; then
-		if [ "${UP_ACTIVE}" -eq 1 ]; then
-			UP_MARKER=unknown
-			UP_BLOCK=unknown-marker
-		fi
-	elif LC_ALL=C grep -aqxF 'slackpkgplus repositories' "${asc}"; then
+	# With the marker missing, slackpkg+ turns any command into an update. What
+	# grep found holds; a file that it could not read (exit 2) has told nothing.
+	if [ -f "${asc}" ] && [ -r "${asc}" ] && [ -s "${asc}" ]; then
+		LC_ALL=C grep -aqxF 'slackpkgplus repositories' "${asc}" 2>/dev/null
+		line=$?
+		LC_ALL=C grep -aqiF slackpkgplus "${asc}" 2>/dev/null
+		word=$?
+	fi
+	if [ "${line}" -eq 0 ]; then
 		UP_MARKER=present
-	elif LC_ALL=C grep -aqiF slackpkgplus "${asc}"; then
+	elif [ "${word}" -eq 0 ]; then
 		UP_MARKER=unknown
 		UP_BLOCK=unknown-marker
-	else
+	elif [ "${line}" -eq 1 ] && [ "${word}" -eq 1 ]; then
 		UP_MARKER=none
+	elif [ "${UP_ACTIVE}" -eq 1 ]; then
+		UP_MARKER=unknown
+		UP_BLOCK=unknown-marker
 	fi
 	return 0
 }
