@@ -121,20 +121,24 @@ understood:
 
 - blank lines, comments from `#` to the end of the line, `key` alone, `key=value` with
   optional blanks around `=` (fact 204), and a value in double quotes;
-- no backslash in any value, quoted or not (fact 203);
+- no backslash in any value, quoted or not (fact 203), and no `%` or `&`, which ELILO
+  replaces (`elilovars.txt` of its package);
 - the global options `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
   `read-only`, `append`, `initrd`, `chooser`, `message`, `f1` to `f12`, `debug`,
   `noedd30` and `checkalt`, before the first `image`;
 - `image`, and after it `label`, `root`, `read-only`, `append`, `literal`, `initrd`,
   `description` and `text-mode`;
-- at least one image, no repeated option in one section, no repeated label, and a
-  `default` that is the label of an image, compared with regard to case;
+- at least one image, each with a label (`elilo.efi` has the error `image has no label`),
+  no repeated option in one section, no two labels that are the same without regard to
+  case, and a `default` that is the label of an image, compared with regard to case;
 - file names of printable ASCII with no `:`, `..`, `;` or control character. `/` separates
   directories. A name that starts with it is from the root of the EFI partition, any other
   from the ELILO directory.
 
 The **default image** is the one whose label is `default`, else the first. Its initrd is
-its own, else the global one (fact 201), else none. Its `append` replaces the global one
+its own, else the global one (fact 201), else none. When it has its own and there is a
+global one of another name, what ELILO uses was not measured, and the file is not
+understood. Its `append` replaces the global one
 (fact 205). When it has none and there is a global `append`, what ELILO does was not
 measured, and the file is not understood. Its `root=` is the last one of the command line
 that ELILO makes: that of its `append`, else its option `root` (fact 205).
@@ -154,12 +158,20 @@ the default image follows:
   it, or with that of another system, it follows none.
 - It is complete: it follows the package of that record. When several records have that
   kernel (`make-kernel-backup` makes such a one), the stock one; when that does not leave
-  one, none. The name of the package and the SHA-256 of the two files go to `run-state`.
+  one, none. **[author]** When that package is not yet the one in `run-state`, it also has
+  to be the image that ELILO booted (below); else none. The name of the package and the SHA-256 of the two files go to `run-state`.
 - It is not complete, and the SHA-256 of its files are those in `run-state`: it still
   follows that package. This is a run after one that did not copy.
 - Else it follows none.
 
 `run-state` keeps the two values from run to run until they are replaced.
+
+**The image that ELILO booted** is in `/proc/cmdline`, whose `BOOT_IMAGE` is `dev`, digits,
+`:` and the name from the root of the EFI partition (facts 200 and 204). It is the default
+image when the names are the same, without regard to case and with `\` and `/` alike. This
+shows on each machine that `elilo.conf` was read as ELILO reads it, before the tool takes
+charge of a file. It is not asked again of a package that `run-state` already has, so who
+boots another entry later is not bothered.
 
 ## The check after a kernel change (D37)
 
@@ -183,7 +195,7 @@ understood, is `failed`.
 
 | The default image | Result |
 | --- | --- |
-| complete, of any installed version | `ok`, and the reason names the version and says that ELILO does not follow a package. No restart is asked for because of the new kernel |
+| complete, of any installed version, and the image that ELILO booted | `ok`, and the reason names the version and says that ELILO does not follow a package. No restart is asked for because of the new kernel |
 | anything else, or `elilo.conf` not understood | `unchecked`, a new result: the run ends `completed-with-warnings` and not failed, the check is not owed, and the summary says that slack-update does not know the kernel that ELILO boots, what to look at before the restart, and the commands in case it should follow the kernel of Slackware |
 
 **[author]** A warning and not a failure, on 2026-11-30. It is the one exception to the
@@ -292,6 +304,10 @@ and then the owed check of the next run with a yes.
    its last commit.
 5. `sudo make check-root` and the real runs on the clone, with the branch.
 6. The branch is merged without changes.
+
+**[author]** The points that were not measured (fact 208, and those that this design calls
+so) stay not understood for now. They are measured in step 5, and the grammar is widened
+afterwards, in a change of its own.
 
 Real runs: with no kernel change; with a kernel change and a yes, and a restart into it;
 the same kernel change from a snapshot with a no, then a second run with a yes; the same

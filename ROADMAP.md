@@ -739,6 +739,8 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
 - [ ] README, manual and man page
 - [ ] Author: run `sudo make check-root`, and real runs on the clone, one of them with a
       kernel change; record the facts
+- [ ] Author: with the real runs, measure what was left out on the clone (fact 208, Task 9
+      of the plan); then widen what the tool understands of `elilo.conf` with it
 - [ ] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix
 
 The exit criteria are those of the design. The row is added only after a real run.
@@ -851,3 +853,4 @@ settled decision moves to the decision log.
 | 2026-11-30 | D37: after a kernel change the default image of `elilo.conf` must have the content of the installed kernel of the package it follows, with its modules and initrd. Where the tool does not know what ELILO boots (hand-made files, a second system, an `elilo.conf` that it does not understand) the result is `unchecked`, a warning and not a failure (the author's choice). It is the one exception to the rule that a result the tool does not recognise is a failure. |
 | 2026-11-30 | D38: when the check fails, the tool offers to copy the kernel and the initrd to the names that `elilo.conf` already has, with a question that defaults to no; a no leaves the commands. It never writes `elilo.conf`, a boot entry or `elilo.efi`, and does not run `eliloconfig`, which hides its copy errors. The author chose this over checking only and over offering `eliloconfig`. |
 | 2026-11-30 | D39: the tool copies only over files whose SHA-256 it has recorded as those of an installed kernel or initrd of this system, under a temporary name, compared and then renamed. The previous kernel is not kept, as with GRUB; the manual explains `make-kernel-backup`. Full rules in `docs/design/milestone-11-elilo.md`. |
+| 2026-11-30 | D37 and D39 after the measurement on the clone (facts 199 to 208): the tool takes charge of the default image only when `BOOT_IMAGE` of `/proc/cmdline` names it, and does not ask again of a package that it already follows. What was not measured, `%` and `&` in a value, an image without a label and labels that differ only in case are not understood, which is a warning; the points not measured are measured with the real runs, and the grammar is widened after them. |
