@@ -131,6 +131,7 @@ understood:
 - at least one image, each with a label (`elilo.efi` has the error `image has no label`),
   no repeated option in one section, no two labels that are the same without regard to
   case, and a `default` that is the label of an image, compared with regard to case;
+- no tab in quotes, no byte 0xff anywhere, and no value longer than ELILO takes (fact 209);
 - file names of printable ASCII with no `:`, `..`, `;` or control character. `/` separates
   directories. A name that starts with it is from the root of the EFI partition, any other
   from the ELILO directory.
@@ -141,7 +142,8 @@ global one of another name, what ELILO uses was not measured, and the file is no
 understood. Its `append` replaces the global one
 (fact 205). When it has none and there is a global `append`, what ELILO does was not
 measured, and the file is not understood. Its `root=` is the last one of the command line
-that ELILO makes: that of its `append`, else its option `root` (fact 205).
+that ELILO makes: that of its `append`, else its option `root` (fact 205); an image with
+`literal` has none (fact 209).
 
 ## What ELILO follows
 
@@ -159,9 +161,11 @@ the default image follows:
 - It is complete: it follows the package of that record. When several records have that
   kernel (`make-kernel-backup` makes such a one), the stock one; when that does not leave
   one, none. **[author]** When that package is not yet the one in `run-state`, it also has
-  to be the image that ELILO booted (below); else none. The name of the package and the SHA-256 of the two files go to `run-state`.
-- It is not complete, and the SHA-256 of its files are those in `run-state`: it still
-  follows that package. This is a run after one that did not copy.
+  to be the image that ELILO booted (below); else none. The name of the package and the
+  SHA-256 of the two files go to `run-state`.
+- It is not complete, and each of its files has the SHA-256 in `run-state` or the content
+  of that package's installed kernel or initrd: it still follows that package. This is a
+  run after one that did not copy, or that failed between the two renames.
 - Else it follows none.
 
 `run-state` keeps the two values from run to run until they are replaced.
