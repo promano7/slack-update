@@ -385,8 +385,7 @@ unchanged "an empty kernel"
 versioned() {
 	owing 'sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
 		mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"; mv "${INITRD}" "${DIR}/initrd-7.3.4.img"
-		sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"
-		${1:-:}'
+		sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"'
 }
 VERSION_POINTS="@R@/boot/efi/EFI/Slackware/vmlinuz-7.3.4 is not a copy of @R@/boot/vmlinuz-7.3.7
 @R@/boot/efi/EFI/Slackware/initrd-7.3.4.img is not a copy of @R@/boot/initrd-7.3.7.img
@@ -734,6 +733,35 @@ odd_advice "unchecked, another kernel" "${NONE}" "${MUST_NAME}"
 odd_advice "unchecked, not booted" \
 	"${NONE}; cp \"\${KERNEL_NEW}\" \"\${IMAGE}\"; cp \"\${INITRD_NEW}\" \"\${INITRD}\"" "${MUST_NAME}"
 
+# A point of a failed copy ends with what could not be removed; the advice is the
+# one of the point without it. The names have blanks and parentheses.
+for dir in "My  line 3 (x) boots is" "a is not a file of the EFI partition (b"; do
+	odd_names "${dir}"
+	FILES="/EFI/${dir}/vmlinuz:/EFI/${dir}/initrd.gz"
+	printf -v quoted '%q' "${INITRD}.slack-update"
+	fake rm 1 '*.slack-update' 'exit 1'
+	printf 'ln -sf ../Other/vmlinuz %q\n' "${IMAGE}" >"${FIXTURE}/link"
+	fake cmp 2 '*.slack-update' ". '${FIXTURE}/link'"
+	check $'y\n'
+	unfake
+	assert_equal "${dir}, a link before the renames: the point" \
+		"${NO_COPY} vmlinuz is not a file of the EFI partition (${quoted} could not be removed)" "${OUT##*$'\n'}"
+	assert_contains "${dir}, a link before the renames: the advice" \
+		"  When vmlinuz on the EFI partition is a link or a directory, move it away first." "$(advice_lines)"
+done
+owing
+check ''
+VERDICT=failed FILES=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz
+ENDS=" (${INITRD}.slack-update ${LEFT} (${IMAGE}.slack-update could not be removed)"
+for point in "my is not a file of the EFI partition (x).img" vmlinuz; do
+	OUT+=$'\n'"${NO_COPY} ${point} is not a file of the EFI partition${ENDS}"
+	assert_contains "two ends of a point, ${point}" \
+		"  When ${point} on the EFI partition is a link or a directory, move it away first." "$(advice_lines)"
+done
+OUT+=$'\n'"${NO_COPY} another entry of elilo.conf has one of its files with another one${ENDS}"
+assert_contains "another entry, with two ends of the point" \
+	"  The other entry of elilo.conf that names one of these files" "$(advice_lines)"
+
 # With versions in the names the commands name the directory.
 for dir in "My Slackware" $'Sla\tck ware' "it's; x"; do
 	odd_names "${dir}"
@@ -855,7 +883,7 @@ assert_equal "run, no: the old initrd is gone from /boot" no \
 next_run
 run_with $'y\ny\n' --accepted=reboot-pending
 assert_contains "run after a no: it is owed" \
-	"What ELILO boots is checked again: the copy to the EFI partition was declined in the previous run." "${OUT}"
+	"What ELILO boots is checked, also without a kernel change: the copy to the EFI partition was declined in the previous run." "${OUT}"
 assert_equal "run after a no: fixed" "1 completed-with-warnings  fixed 1" "$(result)"
 assert_equal "run after a no: the files" "kernel 7.3.7 initrd 7.3.7" "$(cat "${IMAGE}") $(cat "${INITRD}")"
 next_run

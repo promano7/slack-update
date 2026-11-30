@@ -617,7 +617,7 @@ next_run
 run_with $'y\n' --accepted=reboot-pending
 assert_equal "run after a failed one: failed" "2 failed kernel failed 0" "$(result)"
 assert_contains "run after a failed one: it is owed" \
-	"What ELILO boots is checked again: the kernel and bootloader check of the previous run failed." "${OUT}"
+	"What ELILO boots is checked, also without a kernel change: the kernel and bootloader check of the previous run failed." "${OUT}"
 assert_equal "run after a failed one: offered again" yes "$([ -s "${FAKE_COPY_LOG}" ] && echo yes)"
 copied 7.3.7
 next_run
@@ -650,7 +650,7 @@ FAKE_COPY_RUN=${COPY_RUN}
 next_run
 run_with $'y\n' --accepted=reboot-pending
 assert_contains "run after a no: it is owed" \
-	"What ELILO boots is checked again: the copy to the EFI partition was declined in the previous run." "${OUT}"
+	"What ELILO boots is checked, also without a kernel change: the copy to the EFI partition was declined in the previous run." "${OUT}"
 assert_equal "run after a no: fixed, and a restart" "1 completed-with-warnings  fixed 1" "$(result)"
 assert_equal "run after a no: the reason" \
 	"files copied to the EFI partition; ELILO boots the installed kernel 7.3.7, with its modules and initrd" \
@@ -668,7 +668,7 @@ next_run
 run_with $'y\n' --accepted=run-interrupted,reboot-pending
 assert_equal "run after a killed one: failed" "2 failed kernel failed 0" "$(result)"
 assert_contains "run after a killed one: it is owed" \
-	"What ELILO boots is checked again: the previous run did not finish." "${OUT}"
+	"What ELILO boots is checked, also without a kernel change: the previous run did not finish." "${OUT}"
 
 # The check itself ends in the middle.
 new_run
@@ -802,6 +802,8 @@ stopped "BootNext" ELILO "none that is known"
 loader_run
 FAKE_PREPARE_RUN=": >'${R}/etc/lilo.conf'"
 stopped "lilo.conf" ELILO "more than one"
+assert_contains "boot loader, lilo.conf: the hint names it" \
+	"that no /etc/lilo.conf is left" "${ERR}"
 loader_run
 FAKE_PREPARE_RUN="rm -r '${ESP}/EFI/Slackware'"
 stopped "GRUB instead of ELILO" ELILO GRUB

@@ -1416,7 +1416,7 @@ root_elilo_begin() {
 	*)
 		why="the boot loader changed while the run began (before: $(root_loader_words "${RUN_BOOTLOADER}"), now: $(root_loader_words "${bootloader}")), and nothing was upgraded"
 		printf 'slack-update: %s\n' "${why}" >&2
-		printf 'slack-update: Check that /boot/efi is mounted and that the boot entries are those you want, then run slack-update upgrade again.\n' >&2
+		printf 'slack-update: Check that /boot/efi is mounted, that the boot entries are those you want and that no /etc/lilo.conf is left, then run slack-update upgrade again.\n' >&2
 		root_stop failed prepare "${why}"
 		return 1
 		;;
@@ -1780,7 +1780,7 @@ root_step_kernel() {
 	[ "${RS_BOOTLOADER}" != elilo-efi ] || elilo=1
 	if [ -n "${RUN_KERNEL_OWED}" ]; then
 		if [ "${elilo}" -eq 1 ]; then
-			printf 'What ELILO boots is checked again: %s.\n' "${RUN_KERNEL_OWED}"
+			printf 'What ELILO boots is checked, also without a kernel change: %s.\n' "${RUN_KERNEL_OWED}"
 		else
 			printf 'Every installed kernel is checked again: %s.\n' "${RUN_KERNEL_OWED}"
 		fi

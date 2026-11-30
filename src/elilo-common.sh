@@ -1233,8 +1233,9 @@ elilo_quoted_dir() {
 # POINTs of the check of ELILO whose result is RESULT (failed, declined or
 # unchecked). The texts are all that the front end has, so the points are told by
 # the words that root_elilo_check writes; the paths of those that are used here
-# are quoted, and cut out by those words, as they can have blanks. A copy is named only where it makes a kernel and an initrd that
-# fit: not when the kernel of the package is not there, nor when it is not known.
+# are quoted, and cut out by those words, as they can have blanks. A copy is named
+# only where it makes a kernel and an initrd that fit: not when the kernel of the
+# package is not there, nor when it is not known.
 elilo_advice() {
 	local result=$1 point word conf="" name package=${RS_ELILO_PACKAGE:-kernel-generic}
 	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
@@ -1278,11 +1279,12 @@ elilo_advice() {
 			conf=${conf% must name the new ones} version=1
 			;;
 		*": /boot/efi is mounted read-only"*) writable=1 ;;
-		*" is not a file of the EFI partition")
-			word=${point% is not a file of the EFI partition}
+		# What could not be removed can follow, in parentheses and quoted.
+		*" is not a file of the EFI partition" | *" is not a file of the EFI partition ("*)
+			word=${point% is not a file of the EFI partition*}
 			plain+=("${word#slack-update does not copy the files: }")
 			;;
-		*": another entry of elilo.conf has one of its files with another one")
+		*": another entry of elilo.conf has one of its files with another one"*)
 			notes+=("The other entry of elilo.conf that names one of these files gets the new one too: look at it first.")
 			;;
 		*" changed since the beginning of this run")
