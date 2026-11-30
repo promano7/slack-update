@@ -891,10 +891,10 @@ root_run_files() {
 
 # root_elilo_begin - write the boot loader of this run into run-state, and the
 # package that the default image of ELILO follows, before anything is changed;
-# elilo_package and elilo_sums are empty when it follows none.
+# elilo_package, elilo_sums and elilo_files are empty when it follows none.
 root_elilo_begin() {
 	local bootloader
-	EF_PACKAGE="" EF_SUMS=""
+	EF_PACKAGE="" EF_SUMS="" EF_FILES=""
 	bootloader=$(cycle_bootloader)
 	case "${bootloader}" in
 	grub-efi) ;;
@@ -908,7 +908,7 @@ root_elilo_begin() {
 	*) bootloader="" ;;
 	esac
 	root_state_save prepare "bootloader=${bootloader}" "elilo_package=${EF_PACKAGE}" \
-		"elilo_sums=${EF_SUMS}"
+		"elilo_sums=${EF_SUMS}" "elilo_files=${EF_FILES}"
 }
 
 # root_run_prepare - create the run directory with its files and record the

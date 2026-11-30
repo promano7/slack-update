@@ -493,10 +493,11 @@ cycle_lock_take() {
 # because update has already brought the local ChangeLog up to date.
 # bootloader is grub-efi or elilo-efi, the boot loader of the run; a run of
 # 0.1.0 wrote none, on GRUB. elilo_package is the name of the package that the
-# default image of ELILO follows, and elilo_sums SHA256:SHA256 of its kernel and
-# its initrd, - for no initrd; both are empty when it follows none, and each is
-# read as empty when it has another form. Each key KEY is read into RS_KEY in
-# upper case.
+# default image of ELILO follows, elilo_sums SHA256:SHA256 of its kernel and its
+# initrd, - for no initrd, and elilo_files their names, from the root of the EFI
+# partition, in the same form; the three are empty when it follows none. These
+# four keys are read as empty when they have another form. Each key KEY is read
+# into RS_KEY in upper case.
 CY_RS_KEYS="state step started ended journal reason last_release_installed
 last_release_mirror result_update reason_update result_install_new
 reason_install_new result_upgrade_all reason_upgrade_all result_clean_system
@@ -504,11 +505,24 @@ reason_clean_system result_kernel reason_kernel result_sbo reason_sbo
 sbo_counts sbo_skip result_flatpak_system reason_flatpak_system result_csb
 reason_csb csb_counts csb_skip restart_needed dotnew blacklist_lost
 upgrade_pending modules_kernels modules_packages bootloader elilo_package
-elilo_sums"
+elilo_sums elilo_files"
 
-# The name of a package, and the value of elilo_sums.
-CY_PACKAGE_RE='^[A-Za-z0-9][A-Za-z0-9._+-]*$'
+# The name of a package, and the values of elilo_sums and elilo_files. They are
+# spelled out, as A-Z has other letters in some locales.
+CY_ALNUM=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
+CY_PACKAGE_RE="^[${CY_ALNUM}][${CY_ALNUM}._+-]*\$"
 CY_SUMS_RE='^[0123456789abcdef]{64}:([0123456789abcdef]{64}|-)$'
+# ASCII that can be printed, without / : and \.
+CY_FILES_RE="(/[][ !\"#\$%&'()*+,;<=>?@^_\`{|}~.${CY_ALNUM}-]+)+"
+CY_FILES_RE="^${CY_FILES_RE}:(${CY_FILES_RE}|-)\$"
+
+# cycle_elilo_files_ok VALUE - succeed when VALUE can be that of elilo_files.
+cycle_elilo_files_ok() {
+	case "$1" in
+	*..*) return 1 ;;
+	esac
+	[[ $1 =~ ${CY_FILES_RE} ]]
+}
 
 # cycle_state_clear - empty every RS_* variable.
 cycle_state_clear() {
@@ -575,6 +589,11 @@ cycle_state_read() {
 	esac
 	[[ ${RS_ELILO_PACKAGE} =~ ${CY_PACKAGE_RE} ]] || RS_ELILO_PACKAGE=""
 	[[ ${RS_ELILO_SUMS} =~ ${CY_SUMS_RE} ]] || RS_ELILO_SUMS=""
+	cycle_elilo_files_ok "${RS_ELILO_FILES}" || RS_ELILO_FILES=""
+	case "${RS_BOOTLOADER}" in
+	grub-efi | elilo-efi) ;;
+	*) RS_BOOTLOADER="" ;;
+	esac
 	return 0
 }
 
@@ -888,7 +907,7 @@ cycle_pf_elilo() {
 		why=${EF_WHY}
 	elif [ "${EI_STATE}" != complete ]; then
 		cycle_pf_emit info elilo-unknown \
-			"the kernel that ELILO boots is not one of an installed package; a restart does not change that"
+			"what ELILO boots is not the kernel of an installed package with its modules and initrd; a restart does not change that"
 		return 0
 	fi
 	cycle_pf_emit info elilo-manual \

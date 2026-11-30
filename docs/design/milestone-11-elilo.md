@@ -159,24 +159,34 @@ the default image follows:
   `PARTUUID=` or `LABEL=`) that is the root file system of the running system. Without
   it, or with that of another system, it follows none. A root on a subvolume is not told
   from another system on the same device, so it follows none.
+- The package in `run-state` is still installed and each file has its SHA-256 there: it
+  still follows that package, complete or not. A `make-kernel-backup` of the old kernel,
+  after a run that did not copy, does not take it over.
 - It is complete: it follows the package of that record. When several records have that
   kernel (`make-kernel-backup` makes such a one), the stock one; when that does not leave
   one, none. **[author]** When that package is not yet the one in `run-state`, it also has
-  to be the image that ELILO booted (below); else none. The name of the package and the
-  SHA-256 of the two files go to `run-state`.
+  to be the image that ELILO booted (below); else none.
 - It is not complete, and each of its files has the SHA-256 in `run-state` or the content
   of that package's installed kernel or initrd: it still follows that package. This is a
   run after one that did not copy, or that failed between the two renames.
 - Else it follows none.
 
-`run-state` keeps the two values from run to run until they are replaced.
+What it follows goes to `run-state`: the name of the package, and the SHA-256 and the
+names of the files as they are at that moment. So a copy that failed between the two
+renames is still followed when a newer kernel comes. The package and the SHA-256 count
+only while the names are those of the default image, without regard to case: a file that
+holds the same and was never booted is not taken. With other names it is as if `run-state`
+had nothing.
+
+`run-state` keeps the values from run to run until they are replaced; they are empty when
+it follows none, also when `elilo.conf` is not understood.
 
 **The image that ELILO booted** is in `/proc/cmdline`, whose `BOOT_IMAGE` is `dev`, digits,
 `:` and the name from the root of the EFI partition (facts 200 and 204). It is the default
 image when the names are the same, without regard to case and with `\` and `/` alike. This
 shows on each machine that `elilo.conf` was read as ELILO reads it, before the tool takes
-charge of a file. It is not asked again of a package that `run-state` already has, so who
-boots another entry later is not bothered.
+charge of a file. It is not asked again of a package that `run-state` already has for the
+same files, so who boots another entry later is not bothered.
 
 ## The check after a kernel change (D37)
 
@@ -218,7 +228,7 @@ run in "do not restart"; it must not say `ok` either.
 | --- | --- |
 | `elilo.conf` is not understood, with the line | `elilo-conf` |
 | The default image follows none: after a kernel change the copy is yours | `elilo-manual` |
-| It follows none and is not complete for any installed kernel: what it boots is not installed by a package | `elilo-unknown` |
+| It follows none and is not complete for any installed kernel: what it boots is not the kernel of an installed package with its modules and initrd | `elilo-unknown` |
 | It follows a package, and the copy could not be made (its conditions, below) | `elilo-manual` |
 
 A front end that cannot read `run-state` or the files says nothing; the root phase does.
@@ -229,8 +239,8 @@ It is offered when all of these hold:
 
 - the image follows a package, and the target's kernel, modules and (when the image has
   one) initrd are in place;
-- the two files on the EFI partition still have the SHA-256 in `run-state`, so a file that
-  the user replaced meanwhile is not touched;
+- the two files on the EFI partition are those named in `run-state` and still have the
+  SHA-256 there, so a file that the user replaced meanwhile is not touched;
 - they are regular files on the partition of `/boot/efi`, which is mounted `rw`;
 - neither name contains a version (digits, a dot, digits): a name with a version means
   that the user also edits `elilo.conf`;
@@ -245,7 +255,8 @@ Copy these files to the EFI partition now? [y/N]
 
 Only the files that differ are listed and copied. One copied and one not, after a failure
 between the renames, is recognised because each file may have either the SHA-256 in
-`run-state` or the content of the target.
+`run-state` or the content of the target. The next run writes the SHA-256 of both as they
+are.
 
 After a yes:
 
@@ -265,8 +276,10 @@ are accepted and said in the manual.
 
 ## Messages and state
 
-- `run-state` gets `bootloader` (`grub-efi` or `elilo-efi`), `elilo_package` and
-  `elilo_sums`, written by the root phase. A file without `bootloader` is of a GRUB run.
+- `run-state` gets `bootloader` (`grub-efi` or `elilo-efi`), `elilo_package`, `elilo_sums`
+  and `elilo_files` (the names of the kernel and the initrd from the root of the EFI
+  partition, with `:` between them and `-` for no initrd), written by the root phase. A file
+  without `bootloader` is of a GRUB run. A value of another form counts as empty.
   Readers of format 1 ignore unknown keys, and the tray is checked for the new result.
 - `declined` starts with `the copy to the EFI partition was declined; `, and the owed check
   of the next run says it in the same words.

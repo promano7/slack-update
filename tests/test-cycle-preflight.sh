@@ -429,13 +429,14 @@ elilo_pf() {
 # elilo_state PACKAGE SUMS - what run-state has.
 elilo_state() {
 	printf '%s\n' format=1 state=completed "elilo_package=$1" "elilo_sums=$2" \
+		elilo_files=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz \
 		>"${R}/var/lib/slack-update/run-state"
 }
 
 elilo_manual() {
 	printf 'slack-update does not copy the kernel that ELILO boots (%s); after a kernel change the copy is yours' "$1"
 }
-UNKNOWN='the kernel that ELILO boots is not one of an installed package; a restart does not change that'
+UNKNOWN='what ELILO boots is not the kernel of an installed package with its modules and initrd; a restart does not change that'
 
 elilo_new
 elilo_pf "a package is followed" ""
@@ -552,7 +553,8 @@ elilo_new
 printf 'surprise\n' >"${CONF}"
 pf root
 order=$(printf '%s\n' "${OUT}" | cut -f2 | tr '\n' ' ')
-assert_equal "that of ELILO comes after the gate" "elilo-conf slackpkg-lock " 	"${order#gate }"
+assert_equal "that of ELILO comes after the gate" "elilo-conf slackpkg-lock " \
+	"${order#gate }"
 
 # --- cycle_ask ---
 run_root --ask "Go on?" </dev/null

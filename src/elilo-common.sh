@@ -1005,7 +1005,8 @@ elilo_stock() {
 
 # elilo_target PACKAGE - set ET_RECORD, ET_VERSION and ET_KERNEL to the installed
 # record of the package called PACKAGE, its version and its kernel (a real path,
-# there or not). Return 1, with them empty, when there is none or more than one.
+# there or not). With them empty, return 1 when there is none and 2 when there is
+# more than one.
 elilo_target() {
 	local record version file
 	ET_RECORD="" ET_VERSION="" ET_KERNEL=""
@@ -1015,24 +1016,38 @@ elilo_target() {
 		[ "${PK_NAME}" = "$1" ] || continue
 		if [ -n "${ET_RECORD}" ]; then
 			ET_RECORD="" ET_VERSION="" ET_KERNEL=""
-			return 1
+			return 2
 		fi
 		ET_RECORD=${record} ET_VERSION=${version} ET_KERNEL=${file}
 	done < <(elilo_kernels)
 	[ -n "${ET_RECORD}" ]
 }
 
+# elilo_files - set EL_TEXT to the names of the default image and of its initrd,
+# from the root of the EFI partition and separated by : (- for no initrd). Return
+# 1 when they could not be read back from run-state.
+elilo_files() {
+	local initrd=${EC_INITRD[EC_DEFAULT]}
+	EL_TEXT=${EC_IMAGE[EC_DEFAULT]#"${CY_BOOT}/efi"}:
+	if [ -n "${initrd}" ]; then
+		EL_TEXT+=${initrd#"${CY_BOOT}/efi"}
+	else
+		EL_TEXT+=-
+	fi
+	cycle_elilo_files_ok "${EL_TEXT}"
+}
+
 # elilo_follow - decide which package the default image follows, from its files
-# and from RS_ELILO_PACKAGE and RS_ELILO_SUMS of run-state. It calls elilo_image,
-# and sets
+# and from RS_ELILO_PACKAGE, RS_ELILO_SUMS and RS_ELILO_FILES of run-state, which
+# count only when the files are still the ones of the default image. It calls
+# elilo_image, and sets
 #   EF_PACKAGE  the name of the package, empty when it follows none
-#   EF_SUMS     the sums of elilo_sums: of the files that are there when the image
-#               is complete, else those of run-state
+#   EF_SUMS     the sums of its files, as elilo_sums prints them
+#   EF_FILES    their names, as elilo_files gives them
 #   EF_WHY      why it follows none
 elilo_follow() {
-	local root=${EC_ROOT[EC_DEFAULT]} i package=""
-	local -a candidates=() stock=()
-	EF_PACKAGE="" EF_SUMS="" EF_WHY=""
+	local root=${EC_ROOT[EC_DEFAULT]} files sums known="" known_sums="" found package=""
+	EF_PACKAGE="" EF_SUMS="" EF_FILES="" EF_WHY=""
 	elilo_image
 	if [ -z "${root}" ]; then
 		EF_WHY="its entry in elilo.conf gives no root="
@@ -1040,11 +1055,49 @@ elilo_follow() {
 	elif ! elilo_root_ours "${root}"; then
 		EF_WHY="the root= of its entry in elilo.conf is not the root of this system"
 		return 0
-	elif [ "${EI_STATE}" != complete ]; then
-		elilo_follow_state || EF_WHY="it is not the kernel of an installed package"
+	elif ! elilo_files; then
+		EF_WHY="the names of its files have a character that is not known"
 		return 0
 	fi
+	files=${EL_TEXT}
+	sums=$(elilo_sums) || sums=""
 
+	elilo_fold "${RS_ELILO_FILES}"
+	found=${EL_FOLDED}
+	elilo_fold "${files}"
+	if [ "${EL_FOLDED}" = "${found}" ]; then
+		known=${RS_ELILO_PACKAGE} known_sums=${RS_ELILO_SUMS}
+	fi
+	elilo_target "${known}"
+	found=$?
+
+	# First, as make-kernel-backup gives the old kernel to another package: the
+	# image then is complete, and still the one of the package before.
+	if [ -n "${known}" ] && [ "${found}" -ne 1 ] && [ -n "${sums}" ] &&
+		[ "${sums}" = "${known_sums}" ]; then
+		package=${known}
+	elif [ "${EI_STATE}" = complete ]; then
+		elilo_candidate "${known}" || return 0
+		package=${EL_TEXT}
+	elif elilo_known "${known}" "${known_sums}" "${sums}"; then
+		package=${known}
+	else
+		EF_WHY="it is not the kernel of an installed package with its modules and initrd"
+		return 0
+	fi
+	if [ -z "${sums}" ]; then
+		EF_WHY="its files cannot be read"
+		return 0
+	fi
+	EF_PACKAGE=${package} EF_SUMS=${sums} EF_FILES=${files}
+}
+
+# elilo_candidate KNOWN - set EL_TEXT to the name of the package that a complete
+# image follows; KNOWN is the one of run-state, or empty. Return 1 with EF_WHY
+# when there is none.
+elilo_candidate() {
+	local i
+	local -a candidates=() stock=()
 	for i in "${!EI_RECORDS[@]}"; do
 		[ "${EI_VERSIONS[i]}" = "${EI_VERSION}" ] || continue
 		candidates+=("${EI_RECORDS[i]}")
@@ -1053,39 +1106,32 @@ elilo_follow() {
 	[ "${#candidates[@]}" -eq 1 ] || candidates=("${stock[@]}")
 	if [ "${#candidates[@]}" -ne 1 ]; then
 		EF_WHY="several packages have that kernel"
-		return 0
+		return 1
 	fi
 	cycle_pkg_split "${candidates[0]}"
-	package=${PK_NAME}
-	if ! [[ ${package} =~ ${CY_PACKAGE_RE} ]]; then
+	EL_TEXT=${PK_NAME}
+	if ! [[ ${EL_TEXT} =~ ${CY_PACKAGE_RE} ]]; then
 		# It could not be read back from run-state.
 		EF_WHY="the name of its package has a character that is not known"
-	elif [ "${package}" != "${RS_ELILO_PACKAGE}" ] && ! elilo_booted; then
+		return 1
+	elif [ "${EL_TEXT}" != "$1" ] && ! elilo_booted; then
 		EF_WHY="this system was not booted from the default entry of elilo.conf"
-	elif ! EF_SUMS=$(elilo_sums); then
-		EF_SUMS=""
-		EF_WHY="its files cannot be read"
-	else
-		EF_PACKAGE=${package}
+		return 1
 	fi
 }
 
-# elilo_follow_state - the part of elilo_follow for an image that is not
-# complete: it follows the package of run-state when each of its files has its
-# SHA-256 there, or is that of the installed record of that package (a run that
-# did not copy, or that failed between the two renames). Return 1 otherwise.
-elilo_follow_state() {
+# elilo_known PACKAGE SUMS PRESENT - succeed when each file of the default image,
+# whose sums are PRESENT, has its sum in SUMS of run-state or is that of the
+# installed record of PACKAGE (a run that did not copy, or that failed between the
+# two renames). elilo_target was called for PACKAGE: without a record of it only
+# the sums count.
+elilo_known() {
 	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
-	[ -n "${RS_ELILO_PACKAGE}" ] && [ -n "${RS_ELILO_SUMS}" ] || return 1
-	# Without it only the sums count.
-	elilo_target "${RS_ELILO_PACKAGE}"
-	elilo_sum "${image}" && [ "${EL_SUM}" = "${RS_ELILO_SUMS%%:*}" ] ||
-		elilo_same "${image}" "${ET_KERNEL}" || return 1
-	[ -z "${initrd}" ] ||
-		{ elilo_sum "${initrd}" && [ "${EL_SUM}" = "${RS_ELILO_SUMS#*:}" ]; } ||
+	[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || return 1
+	[ "${3%%:*}" = "${2%%:*}" ] || elilo_same "${image}" "${ET_KERNEL}" || return 1
+	[ -z "${initrd}" ] || [ "${3#*:}" = "${2#*:}" ] ||
 		{ [ -n "${ET_VERSION}" ] &&
-			elilo_same "${initrd}" "${CY_BOOT}/initrd-${ET_VERSION}.img"; } || return 1
-	EF_PACKAGE=${RS_ELILO_PACKAGE} EF_SUMS=${RS_ELILO_SUMS}
+			elilo_same "${initrd}" "${CY_BOOT}/initrd-${ET_VERSION}.img"; }
 }
 
 # elilo_copy_possible - succeed when the files of the default image are such that
