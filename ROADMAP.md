@@ -725,9 +725,8 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
 
 - [x] Read `eliloconfig`, the documentation of `elilo` 3.16 and the stock kernel and
       initrd scripts, and record the facts (2026-11-30, facts 192 to 198)
-- [ ] Settle D36 to D39, and write the design
-      ([docs/design/milestone-11-elilo.md](docs/design/milestone-11-elilo.md), a draft of
-      2026-11-30 that waits for the author; the author chose to check and offer the copy)
+- [x] Settle D36 to D39, and write the design (2026-11-30;
+      [docs/design/milestone-11-elilo.md](docs/design/milestone-11-elilo.md))
 - [ ] Author: make a full VirtualBox clone with the machine off. The tests of this
       milestone run there and not on the test machine, and not together with those of
       Slackware 16.0
@@ -740,7 +739,7 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       kernel change; record the facts
 - [ ] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix
 
-Exit criteria are settled with the design. The row is added only after a real run.
+The exit criteria are those of the design. The row is added only after a real run.
 
 ## Support matrix
 
@@ -773,10 +772,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D36 | 11 | How is ELILO recognised as the bootloader that is used, and told from one that is only left on the disk, with a GRUB next to it? |
-| D37 | 11 | What is checked after a kernel change: the kernel and the initrd of the EFI partition against the installed ones, `elilo.conf`, the free space? |
-| D38 | 11 | What is offered when that check fails, where GRUB has `update-grub`? |
-| D39 | 11 | Does the tool copy files to the EFI partition itself, and how does the kernel that booted before stay bootable? |
 
 ## Decision log
 
@@ -850,3 +845,7 @@ settled decision moves to the decision log.
 | 2026-11-30 | D35 (the author's decision of 2026-11-29): slack-update will support ELILO, as Milestone 11. Its design comes before its code, and its row joins the gate only after a real run, on a full VirtualBox clone. It is built while the rest of Milestone 10 waits for Slackware 16.0; neither holds the other back, and their tests are not mixed. LILO stays out. |
 | 2026-11-30 | The copyright lines of the source files, tests, icons, desktop entries, man pages and Makefile name the author, Pablo Romano Gómez, and not a user name. The history, the tag `v0.1.0` and the documents are not changed. |
 | 2026-11-30 | The two corrections of stage 9b are not a 0.1.1: they wait for the next version. |
+| 2026-11-30 | D36: with an ELILO configuration on the EFI partition, the EFI variables decide: `elilo-efi` when `BootCurrent` starts an `elilo*.efi` of the partition on `/boot/efi`, with no other ELILO or GRUB before it in `BootOrder`. A GRUB left on the disk does not matter; GRUB in use with an ELILO left stays `several`. A passing case, such as a `BootNext`, is `unknown`. Without an ELILO configuration nothing changes. |
+| 2026-11-30 | D37: after a kernel change the default image of `elilo.conf` must have the content of the installed kernel of the package it follows, with its modules and initrd. Where the tool does not know what ELILO boots (hand-made files, a second system, an `elilo.conf` that it does not understand) the result is `unchecked`, a warning and not a failure (the author's choice). It is the one exception to the rule that a result the tool does not recognise is a failure. |
+| 2026-11-30 | D38: when the check fails, the tool offers to copy the kernel and the initrd to the names that `elilo.conf` already has, with a question that defaults to no; a no leaves the commands. It never writes `elilo.conf`, a boot entry or `elilo.efi`, and does not run `eliloconfig`, which hides its copy errors. The author chose this over checking only and over offering `eliloconfig`. |
+| 2026-11-30 | D39: the tool copies only over files whose SHA-256 it has recorded as those of an installed kernel or initrd of this system, under a temporary name, compared and then renamed. The previous kernel is not kept, as with GRUB; the manual explains `make-kernel-backup`. Full rules in `docs/design/milestone-11-elilo.md`. |

@@ -2,10 +2,10 @@
 
 * **Author:** promano7
 * **Date:** 2026-11-30
-* **Status:** draft, waiting for the author's approval.
+* **Status:** approved by the author on 2026-11-30.
 
-This is the design of Milestone 11. It settles D36 to D39 when it is approved. What was
-decided by the author is marked **[author]**; the rest is a proposal of this document.
+This is the design of Milestone 11. It settles D36 to D39. What the author decided is
+marked **[author]**; the rest was proposed here and approved with the document.
 What was read and not run is in facts 192 to 198. Nothing here was measured on a machine
 that boots with ELILO, so the design has a measurement before its code ("The order of
 the work").
