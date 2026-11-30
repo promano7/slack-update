@@ -1210,9 +1210,9 @@ elilo_readable() {
 }
 
 # elilo_quote TEXT - set EL_QUOTED to TEXT as one word for the shell, which is
-# TEXT itself when it is plain. A quoted word has no blank of its own, so in a
-# point of the check it shows where the name ends, and never has the "; " that
-# separates the points of a reason.
+# TEXT itself when it is plain. A blank in it has a backslash before it or is
+# \x20, so a word between two blanks is never found in it: it can be cut out of a
+# point of the check by the words around it. Nor is the "; " between points.
 elilo_quote() {
 	printf -v EL_QUOTED '%q' "$1"
 	case "${EL_QUOTED}" in
@@ -1220,44 +1220,64 @@ elilo_quote() {
 	esac
 }
 
+# elilo_quoted_dir WORD - set EL_QUOTED to the directory of the file WORD, both as
+# elilo_quote gives them.
+elilo_quoted_dir() {
+	EL_QUOTED=${1%/*}
+	case "$1" in
+	"\$'"*) EL_QUOTED+="'" ;;
+	esac
+}
+
 # elilo_advice RESULT POINT... - print what the user can do, as root, about the
 # POINTs of the check of ELILO whose result is RESULT (failed, declined or
 # unchecked). The texts are all that the front end has, so the points are told by
 # the words that root_elilo_check writes; the paths of those that are used here
-# are quoted. A copy is named only where it makes a kernel and an initrd that
+# are quoted, and cut out by those words, as they can have blanks. A copy is named only where it makes a kernel and an initrd that
 # fit: not when the kernel of the package is not there, nor when it is not known.
 elilo_advice() {
 	local result=$1 point word conf="" name package=${RS_ELILO_PACKAGE:-kernel-generic}
 	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
 	local copy=1 version=0 space=0 unknown=0 i
+	local add="" dir
 	local -a sources=() dests=() links=() initrds=() plain=() notes=() new=()
 	shift
 	for point in "$@"; do
 		case "${point}" in
 		# First, as it has text of the file.
-		*" is not understood ("*) conf=${point%% *} must=1 ;;
+		*" is not understood ("*)
+			conf=${point%% is not understood (*}
+			conf=${conf%% changed meanwhile: *}
+			conf=${conf%% line [0123456789]*} must=1
+			;;
 		*" changed meanwhile: its default entry names other files")
-			conf=${point%% *} must=1 names=1
+			conf=${point% changed meanwhile: *} must=1 names=1
 			;;
 		*" changed meanwhile: its default entry does not start this system any more")
-			conf=${point%% *} must=1 system=1
+			conf=${point% changed meanwhile: *} must=1 system=1
 			;;
 		"ELILO is not recognised any more"*) mount=1 must=1 ;;
-		"what the default entry of "* | "this system was not booted from the default entry of "*)
-			conf=${point#*default entry of }
-			conf=${conf%% *} must=1
+		"what the default entry of "*)
+			conf=${point#what the default entry of }
+			conf=${conf% boots is not the kernel of *} must=1
+			;;
+		"this system was not booted from the default entry of "*)
+			conf=${point#this system was not booted from the default entry of } must=1
+			;;
+		"the default entry of "*" names no initrd, and there is "*)
+			add=${point#* names no initrd, and there is }
 			;;
 		"the package "*" is not installed any more")
-			conf=${point#*default entry of }
-			conf=${conf%% *} must=1 gone=1 copy=0
+			conf=${point#* whose kernel the default entry of }
+			conf=${conf% boots, is not installed any more} must=1 gone=1 copy=0
 			;;
 		"more than one package called "*) several=1 copy=0 ;;
 		"slack-update cannot tell the version of the package "*) reinstall=1 copy=0 ;;
 		*" has a version in its name, so "*" must name the new ones")
 			conf=${point#*" has a version in its name, so "}
-			conf=${conf%% *} version=1
+			conf=${conf% must name the new ones} version=1
 			;;
-		*": /boot/efi is mounted read-only") writable=1 ;;
+		*": /boot/efi is mounted read-only"*) writable=1 ;;
 		*" is not a file of the EFI partition")
 			word=${point% is not a file of the EFI partition}
 			plain+=("${word#slack-update does not copy the files: }")
@@ -1267,7 +1287,7 @@ elilo_advice() {
 			;;
 		*" changed since the beginning of this run")
 			word=${point% changed since the beginning of this run}
-			notes+=("${word##* } is not the file that slack-update saw: keep it under another name first when you need it.")
+			notes+=("${word#slack-update does not copy the files: } is not the file that slack-update saw: keep it under another name first when you need it.")
 			;;
 		*" KiB are needed on /boot/efi and "*) space=1 ;;
 		*" are one file")
@@ -1322,7 +1342,7 @@ elilo_advice() {
 	fi
 	if [ "${gone}" -eq 1 ]; then
 		printf '  slackpkg install %s\n' "${package}"
-		printf '    installs the package again\n'
+		printf '    installs the package again; so does installpkg with the file of the package\n'
 	fi
 	if [ "${several}" -eq 1 ]; then
 		printf '  ls -d %s/%s-*\n' "${CY_PKG_DB}" "${package}"
@@ -1356,15 +1376,30 @@ elilo_advice() {
 	if [ "${result}" = unchecked ]; then
 		printf '  In case it should follow the kernel of Slackware, copy it there:\n'
 	fi
+	if [ -n "${add}" ]; then
+		word=${add#no }
+		printf '  That entry names no initrd, and the kernel of Slackware may need one: without it the machine may not start. In that case copy the initrd too, and add the line initrd=%s below its image= line in %s.\n' \
+			"${word##*/}" "${conf}"
+	fi
 	new=()
 	for i in "${!sources[@]}"; do
 		if [ "${version}" -eq 1 ]; then
-			printf '  cp %s %s/\n' "${sources[i]}" "${dests[i]%/*}"
+			elilo_quoted_dir "${dests[i]}"
+			printf '  cp %s %s/\n' "${sources[i]}" "${EL_QUOTED}"
 			new+=("${sources[i]##*/}")
 		else
 			printf '  cp %s %s\n' "${sources[i]}" "${dests[i]}"
 		fi
 	done
+	if [ -n "${add}" ]; then
+		if [ "${word}" != "${add}" ]; then
+			name=${word##*/initrd-}
+			printf '  geninitrd %s/vmlinuz-%s\n' "${word%/*}" "${name%.img}"
+			printf '    makes %s\n' "${word}"
+		fi
+		elilo_quoted_dir "${conf}"
+		printf '  cp %s %s/\n' "${word}" "${EL_QUOTED}"
+	fi
 	if [ "${version}" -eq 1 ]; then
 		word=${new[0]}
 		[ "${#new[@]}" -eq 1 ] || word+=" and ${new[1]}"

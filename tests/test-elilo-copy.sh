@@ -317,6 +317,46 @@ refused "another image with another initrd" \
 owing "printf 'image=vmlinuz.slack-update\n\tlabel=two\n' >>\"\${CONF}\"; esp_file EFI/Slackware/vmlinuz.slack-update mine"
 refused "an image with the name of a copy" \
 	"${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
+# The same beside a file that is already the new one: a file that elilo.conf names
+# is never removed as a leftover, whatever comes later.
+for space in 1024 36700160; do
+	owing "printf 'image=vmlinuz.slack-update\n\tlabel=two\n' >>\"\${CONF}\"; esp_file EFI/Slackware/vmlinuz.slack-update mine"
+	printf 'kernel 7.3.7\n' >"${IMAGE}"
+	export FAKE_DF_FREE=${space}
+	check $'y\n'
+	output_is "the kernel is new, an image has the name of its copy, ${space} KiB" "failed
+${POINT_INITRD}
+${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
+	unchanged "the kernel is new, an image has the name of its copy, ${space} KiB"
+	owing 'sed -i "s/=initrd\.gz/=vmlinuz.slack-update/" "${CONF}"; mv "${INITRD}" "${IMAGE}.slack-update"'
+	printf 'kernel 7.3.7\n' >"${IMAGE}"
+	export FAKE_DF_FREE=${space}
+	check $'y\n'
+	output_is "the kernel is new, the initrd has the name of its copy, ${space} KiB" "failed
+@R@/boot/efi/EFI/Slackware/vmlinuz.slack-update is not a copy of @R@/boot/initrd-7.3.7.img
+${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
+	unchanged "the kernel is new, the initrd has the name of its copy, ${space} KiB"
+	owing "printf 'image=vmlinuz\n\tlabel=two\n\tinitrd=initrd.gz\nimage=other\n\tlabel=three\n\tinitrd=INITRD.GZ.slack-update\n' >>\"\${CONF}\"; esp_file EFI/Slackware/initrd.gz.slack-update mine"
+	printf 'initrd 7.3.7\n' >"${INITRD}"
+	export FAKE_DF_FREE=${space}
+	check $'y\n'
+	output_is "the initrd is new, another initrd has the name of its copy, ${space} KiB" "failed
+${POINT_KERNEL}
+${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/initrd.gz.slack-update"
+	unchanged "the initrd is new, another initrd has the name of its copy, ${space} KiB"
+done
+# As vfat does with a short name: another name of the same file.
+owing "printf 'image=VMLINU~1.SLA\n\tlabel=two\n' >>\"\${CONF}\"; esp_file EFI/Slackware/vmlinuz.slack-update mine; ln \"\${IMAGE}.slack-update\" \"\${DIR}/VMLINU~1.SLA\""
+refused "another name of the file with the name of a copy" \
+	"${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
+owing
+printf 'kernel 7.3.7\n' >"${IMAGE}"
+mkdir "${IMAGE}.slack-update"
+check $'y\n'
+output_is "a directory with the name of the copy of the other file" "failed
+${POINT_INITRD}
+${NO_COPY} @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update is in the way"
+unchanged "a directory with the name of the copy of the other file"
 owing
 mkdir "${IMAGE}.slack-update"
 refused "a directory with the name of a copy" \
@@ -465,7 +505,7 @@ fails "a copy that differs" cmp 2 '*.slack-update' 'printf x >>"${!#}"' "${COPY_
 fails "sync of the first" sync 1 '*.slack-update' 'exit 1' "${COPY_INITRD}"
 fails "sync of the second" sync 2 '*.slack-update' 'exit 1' "${COPY_KERNEL}"
 fails "the first mv" mv 1 '*.slack-update' 'exit 1' "no file was replaced: mv failed"
-# What was copied is changed back by nobody: it was never there.
+# The copy of the first cannot be removed after the second failed.
 owing
 fake rm 1 '*.slack-update' 'exit 1'
 fake cp 2 '*.slack-update' 'exit 1'
@@ -576,7 +616,13 @@ meanwhile "one was copied" 'cp "${INITRD_NEW}" "${INITRD}"'
 assert_equal "a copy by hand of one at the question: failed" "failed ${CHANGED}" "${VERDICT} ${OUT##*$'\n'}"
 assert_equal "a copy by hand of one at the question: the kernel" "kernel 7.3.4" "$(cat "${IMAGE}")"
 meanwhile "both were copied" 'cp "${INITRD_NEW}" "${INITRD}"; cp "${KERNEL_NEW}" "${IMAGE}"'
-assert_equal "a copy by hand of both at the question: good" "${OK_NEW}" "${OUT}"
+assert_equal "a copy by hand of both at the question: ok, and no word of a copy" \
+	"ok
+ELILO boots the installed kernel 7.3.7, with its modules and initrd" "${OUT}"
+meanwhile "an entry names the copy" 'printf "image=vmlinuz.slack-update\n\tlabel=two\n" >>"${CONF}"; esp_file EFI/Slackware/vmlinuz.slack-update mine'
+assert_equal "an entry that names the copy at the question: failed" \
+	"failed ${NO_COPY} an entry of elilo.conf names ${IMAGE}.slack-update" "${VERDICT} ${OUT##*$'\n'}"
+assert_equal "an entry that names the copy at the question: its file" mine "$(cat "${IMAGE}.slack-update")"
 # Between the copies and the renames.
 owing
 fake cmp 2 '*.slack-update' "printf 'mine\n' >'${IMAGE}'"
@@ -590,6 +636,19 @@ fake cmp 2 '*.slack-update' "sed -i '/efi/d' '${R}/proc/self/mountinfo'"
 check $'y\n'
 assert_equal "unmounted before the renames: failed" failed "${VERDICT}"
 unchanged "unmounted before the renames"
+# The copies cannot be removed there, and that is said.
+LEFT="may be left on the EFI partition: the next copy removes it)"
+owing
+fake cmp 2 '*.slack-update' "sed -i '/efi/d' '${R}/proc/self/mountinfo'; /usr/bin/cmp \"\$@\"; mv '${ESP}' '${FIXTURE}/away'; mkdir '${ESP}'; exit 0"
+check $'y\n'
+assert_equal "really unmounted before the renames" \
+	"failed ${NO_COPY} it is not known whether /boot/efi can be written (${INITRD}.slack-update ${LEFT} (${IMAGE}.slack-update ${LEFT}" \
+	"${VERDICT} ${OUT##*$'\n'}"
+owing
+fake cp 2 '*.slack-update' "mv '${ESP}' '${FIXTURE}/away'; mkdir '${ESP}'"
+check $'y\n'
+assert_equal "unmounted before the second copy" \
+	"${COPY_KERNEL//@R@/"${R}"} (${INITRD}.slack-update ${LEFT}" "${OUT##*$'\n'}"
 # What appears with the name of a copy is not one, and stays.
 owing
 fake cp 1 '*.slack-update' "printf 'mine\n' >'${IMAGE}.slack-update'"
@@ -628,6 +687,71 @@ for name in "a; b" "it's \$(touch x)" 'x is not a copy of y' 'a&b|c*'; do
 	check $'y\n'
 	assert_equal "directory '${name}': fixed" "${OK_NEW}" "${OUT}"
 	assert_equal "directory '${name}': the kernel" "kernel 7.3.7" "$(cat "${IMAGE}")"
+done
+
+# advice_lines RESULT - the advice for the points of OUT.
+advice_lines() {
+	local -a points
+	mapfile -t points <<<"${OUT#*$'\n'}"
+	(
+		# shellcheck source=src/elilo-common.sh
+		. "${tests_dir}/../src/elilo-common.sh"
+		# shellcheck disable=SC2034 # read by elilo_advice
+		RS_ELILO_PACKAGE=kernel-generic RS_ELILO_FILES="${FILES:-}" CY_BOOT="${R}/boot" CY_PKG_DB="${PKGS}"
+		elilo_advice "${VERDICT}" "${points[@]}"
+	)
+}
+
+# odd_advice NAME SCRIPT TEXT... - with a directory that has blanks, after SCRIPT,
+# the advice has each TEXT, where @D@ is the directory, quoted.
+odd_advice() {
+	local name=$1 script=$2 quoted text
+	shift 2
+	for dir in "My Slackware" "My  line 3 (x) boots is" "a changed since b"; do
+		odd_names "${dir}"
+		FILES="/EFI/${dir}/vmlinuz:/EFI/${dir}/initrd.gz"
+		eval "${script}"
+		check ''
+		ADVICE=$(advice_lines)
+		printf -v quoted '%q' "${DIR}"
+		for text in "$@"; do
+			assert_contains "${dir}, ${name}" "${text//@D@/"${quoted}"}" "${ADVICE}"
+		done
+	done
+}
+MUST_NAME="  The default entry of @D@/elilo.conf must name a kernel"
+odd_advice "not understood meanwhile" 'printf "surprise\n" >>"${CONF}"' "${MUST_NAME}"
+odd_advice "the whole file not understood" ': >"${CONF}"' "${MUST_NAME}"
+odd_advice "other files" 'sed -i "s/vmlinuz\$/kernel/" "${CONF}"' "${MUST_NAME}"
+odd_advice "another root" 'sed -i "s|/dev/sda2|/dev/sda1|" "${CONF}"' "${MUST_NAME}"
+odd_advice "not installed" 'pkg_remove kernel-generic-7.3.7-x86_64-1' "${MUST_NAME}"
+odd_advice "a changed file" 'printf "mine\n" >"${IMAGE}"' \
+	"  @D@/vmlinuz is not the file that slack-update saw"
+odd_advice "no initrd" 'rm "${INITRD_NEW}"' " @D@/vmlinuz" "/boot/initrd-7.3.7.img @D@/initrd.gz"
+NONE="sed -i '/^elilo_/d' \"\${STATE}\""
+odd_advice "unchecked, not understood" "${NONE}; printf 'surprise\\n' >>\"\${CONF}\"" "${MUST_NAME}"
+odd_advice "unchecked, another kernel" "${NONE}" "${MUST_NAME}"
+odd_advice "unchecked, not booted" \
+	"${NONE}; cp \"\${KERNEL_NEW}\" \"\${IMAGE}\"; cp \"\${INITRD_NEW}\" \"\${INITRD}\"" "${MUST_NAME}"
+
+# With versions in the names the commands name the directory.
+for dir in "My Slackware" $'Sla\tck ware' "it's; x"; do
+	odd_names "${dir}"
+	mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
+	sed -i 's/=vmlinuz$/=vmlinuz-7.3.4/' "${CONF}"
+	sed -i '/^elilo_/d' "${STATE}"
+	FILES=""
+	check ''
+	ADVICE=$(advice_lines)
+	assert_equal "${dir}, versions: unchecked" unchecked "${VERDICT}"
+	assert_equal "${dir}, versions: no separator of points" 0 "$(grep -c '; ' <<<"${OUT}")"
+	grep '^  cp ' <<<"${ADVICE}" >"${FIXTURE}/commands"
+	bash "${FIXTURE}/commands"
+	assert_equal "${dir}, versions: the commands copy" "kernel 7.3.7 initrd 7.3.7" \
+		"$(cat "${DIR}/vmlinuz-7.3.7") $(cat "${DIR}/initrd-7.3.7.img")"
+	words=$(sed -n 's/^  Then edit \(.*\): its default entry must name the new files, vmlinuz-7.3.7 and initrd-7.3.7.img\.$/\1/p' <<<"${ADVICE}")
+	assert_equal "${dir}, versions: the file to edit" "${CONF}" \
+		"$(bash -c "printf '%s' ${words}" 2>&1)"
 done
 
 # --- whole runs ---
@@ -701,6 +825,16 @@ printf 'initrd 7.3.8\n' >"${R}/boot/initrd-7.3.8.img"
 run_root --elilo-begin
 assert_equal "run, yes: a later backup does not take the package over" kernel-generic \
 	"$(state_get elilo_package)"
+
+# No command of the copy keeps the run lock.
+new_run
+for name in cp sync cmp mv; do
+	fake "${name}" 1 '*.slack-update' "ls -l /proc/\$\$/fd >>'${FIXTURE}/fds'"
+done
+run_with $'y\ny\n'
+unfake
+assert_equal "run, yes: the descriptors were seen" 4 "$(grep -c ' 0 -> ' "${FIXTURE}/fds")"
+assert_equal "run, yes: no descriptor of the lock" 0 "$(grep -c -F "/slack-update/run.lock" "${FIXTURE}/fds")"
 
 # No, and a second run with the old initrd gone from /boot.
 new_run
@@ -964,7 +1098,8 @@ advice "summary, no modules" "  slackpkg reinstall kernel-generic" "${CP_KERNEL}
 
 new_run "pkg_remove kernel-generic-7.3.7-x86_64-1"
 summary_of
-advice "summary, not installed any more" "${CONF} ${MUST}" "  slackpkg install kernel-generic" \
+advice "summary, not installed any more" "${CONF} ${MUST}" "  slackpkg install kernel-generic
+    installs the package again; so does installpkg with the file of the package" \
 	"Then run slack-update upgrade again: it checks again and offers the copy."
 no_cp "summary, not installed any more"
 
@@ -1061,7 +1196,18 @@ unfollowed
 sed -i '/initrd/d' "${CONF}"
 summary_of
 advice "unchecked, no initrd" "${CP_KERNEL}"
-assert_equal "unchecked, no initrd: one cp" 1 "$(printf '%s\n' "${ADVICE}" | grep -c '^  cp ')"
+NO_INITRD="That entry names no initrd, and the kernel of Slackware may need one: without it the machine may not start. In that case copy the initrd too, and add the line initrd=initrd-7.3.7.img below its image= line in"
+advice "unchecked, no initrd: what it may need" "${CASE}" "  ${NO_INITRD} ${CONF}.
+${CP_KERNEL}
+  cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/"
+assert_equal "unchecked, no initrd: the list" 0 \
+	"$(printf '%s\n' "${SUMMARY}" | grep -c '^  - .*names no initrd')"
+unfollowed 'rm "${R}/boot/initrd-7.3.7.img"'
+sed -i '/initrd/d' "${CONF}"
+summary_of
+advice "unchecked, no initrd in either place" "${NO_INITRD} ${CONF}." "  geninitrd @R@/boot/vmlinuz-7.3.7
+    makes @R@/boot/initrd-7.3.7.img
+  cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/"
 
 # unchecked_no_cp NAME SCRIPT - the target cannot be told, or is not whole.
 unchecked_no_cp() {

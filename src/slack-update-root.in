@@ -698,7 +698,7 @@ root_elilo_unchanged() {
 # kernel first. Return 1 with the reason in RE_WHY when it cannot be done. Nothing
 # is changed.
 root_elilo_plan() {
-	local dest source temp file i
+	local dest source temp file folded
 	RE_FILES=("${EC_IMAGE[EC_DEFAULT]}") RE_DESTS=() RE_SOURCES=()
 	root_elilo_possible || return 1
 	[ -z "${EC_INITRD[EC_DEFAULT]}" ] || RE_FILES+=("${EC_INITRD[EC_DEFAULT]}")
@@ -714,10 +714,8 @@ root_elilo_plan() {
 			RE_WHY="slack-update does not copy the files: ${EL_QUOTED} changed since the beginning of this run"
 			return 1
 		fi
-		elilo_same "${source}" "${dest}" && continue
-		RE_DESTS+=("${dest}")
-		RE_SOURCES+=("${source}")
-		# Only a leftover of this program may have this name.
+		# Only a leftover of this program may have this name. It is removed also
+		# when DEST is already good, so this is asked of each file.
 		temp=${dest}.slack-update
 		elilo_quote "${temp}"
 		if [ -e "${temp}" ] && [ ! -f "${temp}" ] && [ ! -L "${temp}" ]; then
@@ -725,14 +723,18 @@ root_elilo_plan() {
 			return 1
 		fi
 		elilo_fold "${temp}"
-		temp=${EL_FOLDED}
+		folded=${EL_FOLDED}
 		for file in "${EC_IMAGE[@]}" "${EC_INITRD[@]}"; do
 			elilo_fold "${file}"
-			if [ "${EL_FOLDED}" = "${temp}" ]; then
+			# vfat has a second, short name for a file like this.
+			if [ "${EL_FOLDED}" = "${folded}" ] || [ "${file}" -ef "${temp}" ]; then
 				RE_WHY="slack-update does not copy the files: an entry of elilo.conf names ${EL_QUOTED}"
 				return 1
 			fi
 		done
+		elilo_same "${source}" "${dest}" && continue
+		RE_DESTS+=("${dest}")
+		RE_SOURCES+=("${source}")
 	done
 	# As one file they cannot be the kernel and the initrd.
 	if [ "${#RE_FILES[@]}" -eq 2 ] && [ "${RE_FILES[0]}" -ef "${RE_FILES[1]}" ]; then
@@ -743,7 +745,8 @@ root_elilo_plan() {
 
 # root_elilo_copy - offer to copy the files that root_elilo_judge found, and do
 # it after a yes. Return 0 when they were copied, 1 when that is not possible, 2
-# after a no and 3 when it failed, with a line about it in RE_WHY. A signal at
+# after a no, 3 when it failed, with a line about it in RE_WHY, and 4 when after
+# the yes nothing was wrong any more, so that nothing was copied. A signal at
 # the question ends this shell, as at that of update-grub: the traps of the run
 # are not those of the command substitution in which this is called.
 root_elilo_copy() {
@@ -763,7 +766,7 @@ root_elilo_copy() {
 	# The question can be open for hours.
 	shown=$(printf '%q ' "${RE_SOURCES[@]}" "${RE_DESTS[@]}")
 	root_elilo_judge
-	[ "${#RE_POINTS[@]}" -gt 0 ] || return 0
+	[ "${#RE_POINTS[@]}" -gt 0 ] || return 4
 	if [ "${RE_FIXABLE}" -eq 0 ]; then
 		RE_WHY="nothing was copied"
 		return 3
@@ -788,7 +791,7 @@ root_elilo_copy() {
 # and a trap that sets it to 1. The kernel is renamed last.
 root_elilo_replace() {
 	local i temp size need=0 free
-	RE_TEMPS=()
+	RE_TEMPS=() RE_WRITTEN=0 RE_RENAMED=0
 	for i in "${RE_FILES[@]}"; do
 		temp=${i}.slack-update
 		elilo_quote "${temp}"
@@ -830,6 +833,7 @@ root_elilo_replace() {
 			root_elilo_undo
 			return 3
 		fi
+		RE_WRITTEN=$((RE_WRITTEN + 1))
 	done
 	if ! root_elilo_possible; then
 		root_elilo_undo
@@ -857,6 +861,7 @@ root_elilo_replace() {
 			sync -f "${CY_BOOT}/efi"
 			return 3
 		fi
+		RE_RENAMED=$((RE_RENAMED + 1))
 	done
 	trap 'RE_SIGNAL=1' INT TERM HUP
 	if ! sync -f "${CY_BOOT}/efi"; then
@@ -867,8 +872,8 @@ root_elilo_replace() {
 }
 
 # root_elilo_write SOURCE TEMP - copy SOURCE to the new file TEMP, which is added
-# to RE_TEMPS, down to the disk, and compare them. cp never writes through what has that name: it removes
-# it and makes a new file. The mode is not asked for, as vfat has none.
+# to RE_TEMPS, down to the disk, and compare them. cp never writes through what
+# has that name: it makes a new file. The mode is not asked for, as vfat has none.
 root_elilo_write() {
 	[ "${RE_SIGNAL}" -eq 0 ] || return 1
 	[ ! -e "$2" ] && [ ! -L "$2" ] || return 1
@@ -879,16 +884,21 @@ root_elilo_write() {
 }
 
 # root_elilo_undo - remove the copies that were not renamed (RE_TEMPS), also when
-# a signal comes, and add to RE_WHY what could not be removed. After a signal that
-# is the reason, whatever failed because of it.
+# a signal comes, and add to RE_WHY what could not be removed, and what was whole
+# and is not seen any more, as after umount. After a signal that is the reason,
+# whatever failed because of it.
 root_elilo_undo() {
-	local temp
+	local temp i
 	trap '' INT TERM HUP
 	[ "${RE_SIGNAL}" -eq 0 ] || RE_WHY="no file was replaced: stopped by a signal"
-	for temp in "${RE_TEMPS[@]}"; do
-		rm -f -- "${temp}" && continue
+	for ((i = RE_RENAMED; i < ${#RE_TEMPS[@]}; i++)); do
+		temp=${RE_TEMPS[i]}
 		elilo_quote "${temp}"
-		RE_WHY+=" (${EL_QUOTED} could not be removed)"
+		if [ "${i}" -lt "${RE_WRITTEN}" ] && [ ! -e "${temp}" ]; then
+			RE_WHY+=" (${EL_QUOTED} may be left on the EFI partition: the next copy removes it)"
+		elif ! rm -f -- "${temp}"; then
+			RE_WHY+=" (${EL_QUOTED} could not be removed)"
+		fi
 	done
 }
 
@@ -947,7 +957,8 @@ root_elilo_check() {
 	fi
 
 	RE_WHY=""
-	root_elilo_copy >&2
+	# Without descriptor 7: no command of it keeps the run lock.
+	root_elilo_copy >&2 7>&-
 	rc=$?
 	case "${rc}" in
 	0)
@@ -960,6 +971,10 @@ root_elilo_check() {
 		;;
 	2)
 		root_elilo_print declined "${RE_POINTS[@]}"
+		return 0
+		;;
+	4)
+		root_elilo_print ok "${RE_REASON}"
 		return 0
 		;;
 	*)
@@ -1006,7 +1021,17 @@ root_elilo_slackware() {
 		{ [ -f "${source}" ] && [ -s "${source}" ] && ! [ "${source}" -ef "${initrd}" ]; } ||
 		return 0
 	root_elilo_file "${ET_KERNEL}" "${image}"
-	[ -z "${initrd}" ] || root_elilo_file "${source}" "${initrd}"
+	if [ -n "${initrd}" ]; then
+		root_elilo_file "${source}" "${initrd}"
+	elif [ "${#RE_POINTS[@]}" -gt "${count}" ]; then
+		# Whether that kernel starts without one is not known.
+		elilo_quote "${source}"
+		if [ -f "${source}" ] && [ -s "${source}" ]; then
+			RE_POINTS+=("the default entry of ${RE_CONF} names no initrd, and there is ${EL_QUOTED}")
+		else
+			RE_POINTS+=("the default entry of ${RE_CONF} names no initrd, and there is no ${EL_QUOTED}")
+		fi
+	fi
 	[ "${#RE_POINTS[@]}" -gt "${count}" ] && ! root_elilo_possible || return 0
 	RE_POINTS+=("${RE_WHY}")
 }

@@ -3029,7 +3029,7 @@ upgrade_summary_kernel() {
 			# What differs from the kernel of Slackware is nothing wrong.
 			case "${point}" in
 			*" is not understood ("*) ;;
-			*" is not a copy of "* | "slack-update does not copy the files: "*) continue ;;
+			*" is not a copy of "* | *" names no initrd, and there is "* | "slack-update does not copy the files: "*) continue ;;
 			esac
 			printf '  - %s\n' "${point}"
 		done
