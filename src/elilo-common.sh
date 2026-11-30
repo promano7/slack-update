@@ -20,8 +20,8 @@
 # cycle-common.sh, whose cycle_grub_files it uses and whose cycle_bootloader
 # uses elilo_find.
 
-# shellcheck disable=SC2034 # the EL_ and EE_ variables set here are read by
-# slack-update and slack-update-root, which this file is built into.
+# shellcheck disable=SC2034 # the EL_, EE_ and EC_ variables set here are read
+# by slack-update and slack-update-root, which this file is built into.
 
 # The vendor of the variables that the EFI specification defines.
 EL_VENDOR=8be4df61-93ca-11d2-aa0d-00e098032b8c
@@ -386,4 +386,333 @@ elilo_find() {
 		EL_STATE=several
 	fi
 	return 0
+}
+
+# elilo_conf_read - read the elilo.conf of EL_DIR and set
+#   EC_FILE     its path
+#   EC_LABEL    the label of each image
+#   EC_IMAGE    the kernel of each image
+#   EC_INITRD   the initrd of each image, empty when it has none
+#   EC_ROOT     the root= that each image gives, empty when none
+#   EC_DEFAULT  the index of the image that is booted
+# Files are real paths; one that does not exist is as it is written. Return 1
+# when the file is not understood, with EC_LINE, the number of a line or
+# nothing, and EC_WHY, a short reason; nothing else but EC_FILE is set then.
+# Less is accepted than ELILO accepts: what was measured and what is simple.
+# What the file holds is data: it is compared as fixed text only.
+elilo_conf_read() {
+	local line number=0 key value section=global default="" default_line=""
+	local global_append="" global_initrd="" last i folded
+	local -a appends=() initrd_lines=() image_lines=()
+	local -A seen=() labels=()
+	EC_FILE="" EC_LINE="" EC_WHY="" EC_DEFAULT=""
+	EC_LABEL=() EC_IMAGE=() EC_INITRD=() EC_ROOT=()
+
+	elilo_conf_load || return 1
+	while IFS= read -r line; do
+		number=$((number + 1))
+		elilo_conf_line "${line}" || elilo_conf_bad "${number}" "${EC_WHY}" || return 1
+		key=${EL_KEY} value=${EL_VALUE}
+		[ -n "${key}" ] || continue
+		last=$((${#EC_IMAGE[@]} - 1))
+
+		if [ "${key}" = image ]; then
+			if [ "${last}" -ge 0 ] && [ -z "${EC_LABEL[last]}" ]; then
+				elilo_conf_bad "${image_lines[last]}" "this image has no label"
+				return 1
+			fi
+			section=image
+			seen=()
+			elilo_conf_path "${value}"
+			EC_LABEL+=("") EC_INITRD+=("") EC_ROOT+=("")
+			EC_IMAGE+=("${EL_TEXT}")
+			appends+=("") initrd_lines+=("") image_lines+=("${number}")
+			continue
+		fi
+		if [ -n "${seen[${key}]+x}" ]; then
+			elilo_conf_bad "${number}" "'${key}' is repeated"
+			return 1
+		fi
+		seen[${key}]=1
+
+		case "${section} ${key}" in
+		"global default") default=${value} default_line=${number} ;;
+		"global append") global_append=${number} ;;
+		"global initrd")
+			elilo_conf_path "${value}"
+			global_initrd=${EL_TEXT}
+			;;
+		"image label")
+			elilo_fold "${value}"
+			# The k keeps a label such as @ from being a subscript of its own.
+			if [ -n "${labels["k${EL_FOLDED}"]+x}" ]; then
+				elilo_conf_bad "${number}" "two images have this label"
+				return 1
+			fi
+			labels["k${EL_FOLDED}"]=1
+			EC_LABEL[last]=${value}
+			[ "${value}" != "${default}" ] || EC_DEFAULT=${last}
+			;;
+		"image initrd")
+			elilo_conf_path "${value}"
+			EC_INITRD[last]=${EL_TEXT}
+			initrd_lines[last]=${number}
+			;;
+		"image append") appends[last]=${value} ;;
+		"image root") EC_ROOT[last]=${value} ;;
+		esac
+	done <<<"${EL_TEXT}"
+
+	last=$((${#EC_IMAGE[@]} - 1))
+	if [ "${last}" -lt 0 ]; then
+		elilo_conf_bad "" "it has no image"
+	elif [ -z "${EC_LABEL[last]}" ]; then
+		elilo_conf_bad "${image_lines[last]}" "this image has no label"
+	elif [ -n "${default}" ] && [ -z "${EC_DEFAULT}" ]; then
+		elilo_conf_cut "${default}"
+		elilo_conf_bad "${default_line}" "no image has exactly the label '${EL_TEXT}'"
+	fi || return 1
+	EC_DEFAULT=${EC_DEFAULT:-0}
+
+	# What ELILO does in these two was not measured.
+	if [ -n "${global_append}" ] && [ -z "${appends[EC_DEFAULT]}" ]; then
+		elilo_conf_bad "${global_append}" "the default image has no append of its own"
+		return 1
+	fi
+	if [ -n "${global_initrd}" ] && [ -n "${EC_INITRD[EC_DEFAULT]}" ]; then
+		elilo_fold "${global_initrd}"
+		folded=${EL_FOLDED}
+		elilo_fold "${EC_INITRD[EC_DEFAULT]}"
+		if [ "${EL_FOLDED}" != "${folded}" ]; then
+			elilo_conf_bad "${initrd_lines[EC_DEFAULT]}" \
+				"the initrd of the default image is not the one above the images"
+			return 1
+		fi
+	fi
+
+	for i in "${!EC_IMAGE[@]}"; do
+		EC_INITRD[i]=${EC_INITRD[i]:-${global_initrd}}
+		! elilo_conf_append_root "${appends[i]}" || EC_ROOT[i]=${EL_TEXT}
+	done
+}
+
+# elilo_conf_bad LINE WHY - set the outputs of a configuration that is not
+# understood because of LINE (empty for the whole file), and return 1.
+elilo_conf_bad() {
+	EC_LABEL=() EC_IMAGE=() EC_INITRD=() EC_ROOT=()
+	EC_DEFAULT="" EC_LINE=$1 EC_WHY=$2
+	return 1
+}
+
+# elilo_conf_cut TEXT - set EL_TEXT to TEXT, cut when it is long.
+elilo_conf_cut() {
+	EL_TEXT=$1
+	[ "${#1}" -le 20 ] || EL_TEXT=${1:0:20}...
+}
+
+# elilo_conf_load - find and read the configuration: set EC_FILE, and EL_TEXT
+# to its content with nothing but printable ASCII, tabs, newlines, and \003 for
+# a carriage return and \004 for anything else. Return 1 with EC_LINE and EC_WHY
+# when it cannot be read, is too long or has a NUL.
+elilo_conf_load() {
+	local dir text before
+	if [ -z "${EL_DIR}" ]; then
+		elilo_conf_bad "" "the ELILO directory is not known"
+		return 1
+	fi
+	dir=${EL_DIR#"${CY_BOOT}/efi"}
+	if ! EC_FILE=$(elilo_esp_path "${dir}/elilo.conf"); then
+		# Alone it was not measured; next to elilo.conf it is not read (fact 206).
+		if EC_FILE=$(elilo_esp_path "${dir}/elilo-x86_64.conf"); then
+			elilo_conf_bad "" "there is no elilo.conf next to it"
+		else
+			EC_FILE=${EL_DIR}/elilo.conf
+			elilo_conf_bad "" "there is no elilo.conf"
+		fi
+		return 1
+	fi
+	if [ ! -f "${EC_FILE}" ]; then
+		elilo_conf_bad "" "it is not a regular file"
+		return 1
+	fi
+	# bash drops a NUL without a word, and treats \001 and \177 as its own.
+	if ! text=$(
+		set -o pipefail
+		head -c 65537 -- "${EC_FILE}" 2>/dev/null |
+			LC_ALL=C tr '\000\015\001-\010\013\014\016-\037\177-\377' '\002\003\004' &&
+			printf x
+	); then
+		elilo_conf_bad "" "it cannot be read"
+		return 1
+	fi
+	text=${text%x}
+	if [ "${#text}" -gt 65536 ]; then
+		elilo_conf_bad "" "it is longer than 64 kB"
+		return 1
+	fi
+	before=${text%%$'\002'*}
+	if [ "${before}" != "${text}" ]; then
+		before=${before//[!$'\n']/}
+		elilo_conf_bad "$((${#before} + 1))" "a NUL character"
+		return 1
+	fi
+	EL_TEXT=${text}
+}
+
+# elilo_conf_trim TEXT - set EL_TEXT to TEXT without the blanks and tabs around.
+elilo_conf_trim() {
+	EL_TEXT=${1#"${1%%[! $'\t']*}"}
+	EL_TEXT=${EL_TEXT%"${EL_TEXT##*[! $'\t']}"}
+}
+
+# elilo_conf_line LINE - set EL_KEY to the option in LINE, empty when it has
+# none, and EL_VALUE to its value. Return 1 with EC_WHY when the line is not
+# understood. It reads the section of elilo_conf_read.
+elilo_conf_line() {
+	local body=${1%%#*} quotes
+	EL_KEY="" EL_VALUE=""
+	case "${body}" in
+	*$'\003')
+		EC_WHY="a line end of Windows (CRLF)"
+		return 1
+		;;
+	*[$'\003\004']*)
+		EC_WHY="a control character, or one that is not ASCII"
+		return 1
+		;;
+	esac
+	quotes=${body//[!\"]/}
+	if [ $((${#quotes} % 2)) -ne 0 ]; then
+		EC_WHY="the double quotes do not end, or have a # in them"
+		return 1
+	fi
+	elilo_conf_trim "${body}"
+	body=${EL_TEXT}
+	[ -n "${body}" ] || return 0
+	elilo_conf_trim "${body%%=*}"
+	EL_KEY=${EL_TEXT}
+	if [ -z "${EL_KEY}" ]; then
+		EC_WHY="there is no option before the ="
+		return 1
+	fi
+	if ! elilo_conf_kind "${section}" "${EL_KEY}"; then
+		elilo_conf_cut "${EL_KEY}"
+		if elilo_conf_kind global "${EL_KEY}"; then
+			EC_WHY="'${EL_TEXT}' is not an option of an image"
+		elif elilo_conf_kind image "${EL_KEY}"; then
+			EC_WHY="'${EL_TEXT}' is before the first image"
+		elif [ "${EL_KEY}" != "${EL_KEY//$'\t'/}" ]; then
+			EC_WHY="unknown option, with a tab in it"
+		else
+			EC_WHY="unknown option '${EL_TEXT}'"
+		fi
+		return 1
+	fi
+	if [ "${EL_KIND}" = flag ]; then
+		[ "${body}" != "${EL_KEY}" ] || return 0
+		EC_WHY="'${EL_KEY}' takes no value"
+		return 1
+	fi
+	if [ "${body}" = "${EL_KEY}" ]; then
+		EC_WHY="'${EL_KEY}' has no value"
+		return 1
+	fi
+	elilo_conf_trim "${body#*=}"
+	elilo_conf_value "${EL_KIND}" "${EL_TEXT}"
+}
+
+# elilo_conf_kind SECTION OPTION - set EL_KIND to what the value of OPTION is in
+# SECTION (global or image): flag (it has none), number, chooser, name (of a
+# file), label, root or text. It is empty, and 1 is returned, for an option that
+# is not one of SECTION.
+elilo_conf_kind() {
+	EL_KIND=""
+	case "$1 $2" in
+	"global prompt" | "global debug" | "global noedd30" | "global checkalt" | \
+		"global read-only" | "image read-only" | "image text-mode") EL_KIND=flag ;;
+	"global timeout" | "global delay" | "global verbose") EL_KIND=number ;;
+	"global chooser") EL_KIND=chooser ;;
+	"global image" | "image image" | "global initrd" | "image initrd" | \
+		"global message" | "global f"[123456789] | "global f1"[012]) EL_KIND=name ;;
+	"global default" | "image label") EL_KIND=label ;;
+	"global root" | "image root") EL_KIND=root ;;
+	"global append" | "image append" | "image literal" | \
+		"image description") EL_KIND=text ;;
+	esac
+	[ -n "${EL_KIND}" ]
+}
+
+# elilo_conf_value KIND VALUE - set EL_VALUE to VALUE, of the option EL_KEY,
+# without its quotes. Return 1 with EC_WHY when it is not a KIND.
+elilo_conf_value() {
+	local value=$2
+	case "${value}" in
+	\"*)
+		value=${value#\"}
+		EL_VALUE=${value%%\"*}
+		if [ "${EL_VALUE}\"" != "${value}" ]; then
+			EC_WHY="text after the double quotes"
+			return 1
+		fi
+		;;
+	*[$' \t"=']*)
+		# How ELILO reads a = here was not measured.
+		EC_WHY="a value with a blank, a = or a quote has to be in double quotes"
+		return 1
+		;;
+	*) EL_VALUE=${value} ;;
+	esac
+	if [ -z "${EL_VALUE}" ]; then
+		EC_WHY="'${EL_KEY}' has no value"
+		return 1
+	fi
+	case "${EL_VALUE}" in
+	*\\*)
+		EC_WHY="a backslash in a value"
+		return 1
+		;;
+	*[%\&]*)
+		EC_WHY="% or & in a value, which ELILO replaces"
+		return 1
+		;;
+	esac
+	EC_WHY=""
+	case "$1 ${EL_VALUE}" in
+	"text "*) ;;
+	*$'\t'*) EC_WHY="a tab in the value of '${EL_KEY}'" ;;
+	"number "*[!0123456789]*) EC_WHY="'${EL_KEY}' takes a number" ;;
+	"chooser simple" | "chooser textmenu") ;;
+	"chooser "*) EC_WHY="an unknown chooser" ;;
+	"root "*" "*) EC_WHY="a blank in the value of 'root'" ;;
+	"name "*:* | "name "*..* | "name "*\;*)
+		EC_WHY="a file name with a : or ; or .. in it"
+		;;
+	esac
+	[ -z "${EC_WHY}" ]
+}
+
+# elilo_conf_path NAME - set EL_TEXT to the real path of the file NAME of the
+# configuration, or to the path as it is written when there is none.
+elilo_conf_path() {
+	local name=$1
+	case "${name}" in
+	/*) ;;
+	*) name=${EL_DIR#"${CY_BOOT}/efi"}/${name} ;;
+	esac
+	EL_TEXT=$(elilo_esp_path "${name}") || EL_TEXT=${CY_BOOT}/efi${name}
+}
+
+# elilo_conf_append_root APPEND - set EL_TEXT to the value of the last root= of
+# a command line. Return 1 when it has none.
+elilo_conf_append_root() {
+	local word found=1
+	local -a words
+	IFS=$' \t' read -r -a words <<<"$1"
+	EL_TEXT=""
+	for word in "${words[@]}"; do
+		case "${word}" in
+		root=*) EL_TEXT=${word#root=} found=0 ;;
+		esac
+	done
+	return "${found}"
 }
