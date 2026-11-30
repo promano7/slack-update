@@ -68,6 +68,11 @@ assert_contains "front end derives the package database from the root" \
 	"CY_PKG_DB=${R}/var/lib/pkgtools/packages" "${OUT}"
 assert_contains "front end derives the boot directory from the root" \
 	"CY_BOOT=${R}/boot" "${OUT}"
+for name in CY_EFIVARS=/sys/firmware/efi/efivars CY_MOUNTINFO=/proc/self/mountinfo \
+	CY_DISK=/dev/disk; do
+	assert_contains "front end derives ${name%%=*} from the root" \
+		"${name%%=*}=${R}${name#*=}" "${OUT}"
+done
 assert_contains "front end uses the lock directory override" \
 	"CY_LOCK_DIR=${FIXTURE}/lock" "${OUT}"
 assert_contains "front end uses the root phase override" \

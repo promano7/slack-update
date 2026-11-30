@@ -40,7 +40,7 @@ assert_equal "root phase with an unknown argument exits 64" 64 "$?"
 
 for built in "${SLACK_UPDATE}" "${SLACK_UPDATE_ROOT_PHASE_BUILT}"; do
 	name=$(basename "${built}")
-	for marker in '@CYCLE_COMMON@' '@VERSION@' '@LIBEXECDIR@'; do
+	for marker in '@CYCLE_COMMON@' '@ELILO_COMMON@' '@VERSION@' '@LIBEXECDIR@'; do
 		if grep -qF -- "${marker}" "${built}"; then found=yes; else found=no; fi
 		assert_equal "${name} has no ${marker} left" no "${found}"
 	done

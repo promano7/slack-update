@@ -25,8 +25,12 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "${tests_dir}/lib.sh"
 # shellcheck source=tests/cycle-fixture.sh
 . "${tests_dir}/cycle-fixture.sh"
+# shellcheck source=tests/elilo-fixture.sh
+. "${tests_dir}/elilo-fixture.sh"
 # shellcheck source=src/cycle-common.sh
 . "${tests_dir}/../src/cycle-common.sh"
+# shellcheck source=src/elilo-common.sh
+. "${tests_dir}/../src/elilo-common.sh"
 
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
@@ -150,6 +154,15 @@ assert_contains "refusal names unknown" "bootloader is unknown" "${OUT}"
 fresh
 rm "${R}/boot/efi/EFI/GRUB/grubx64.efi"
 assert_equal "no grubx64.efi" unknown "$(cycle_bootloader)"
+
+# ELILO is recognised, and refused.
+elilo_fixture_new
+cycle_config
+assert_equal "fixture of ELILO" elilo-efi "$(cycle_bootloader)"
+gate
+assert_equal "ELILO is refused" 1 "${STATUS}"
+assert_equal "refusal names elilo-efi" \
+	"bootloader is elilo-efi; only grub-efi is supported" "${OUT}"
 
 # Variant.
 fresh

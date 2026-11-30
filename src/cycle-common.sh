@@ -114,6 +114,9 @@ cycle_config() {
 	CY_BOOT=${CY_ROOT}/boot
 	CY_MODULES=${CY_ROOT}/lib/modules
 	CY_FUNCTIONS_D=${CY_ROOT}/usr/libexec/slackpkg/functions.d
+	CY_EFIVARS=${CY_ROOT}/sys/firmware/efi/efivars
+	CY_MOUNTINFO=${CY_ROOT}/proc/self/mountinfo
+	CY_DISK=${CY_ROOT}/dev/disk
 }
 
 # cycle_print_config - print the resolved configuration, one NAME=value line
@@ -125,7 +128,7 @@ cycle_print_config() {
 		CY_SBO_ETC CY_PKG_DB CY_CSB_URL CY_UPGRADEPKG CY_PGREP CY_CSB_DIR CY_CSB_WORK \
 		CY_CSB_BUILT CY_STOCK_LIST CY_REMOVED_DB \
 		CY_SLACKPKG_LIB CY_STATE_DIR CY_LOG_DIR CY_BOOT CY_MODULES \
-		CY_FUNCTIONS_D; do
+		CY_FUNCTIONS_D CY_EFIVARS CY_MOUNTINFO CY_DISK; do
 		printf '%s=%s\n' "${name}" "${!name}"
 	done
 	if [ -n "${CY_ROOT_PHASE+x}" ]; then
@@ -281,25 +284,29 @@ cycle_mirror_release() {
 	printf '%s\n' "${tail%?}"
 }
 
-# cycle_bootloader - print grub-efi, several (GRUB together with lilo or
-# elilo) or unknown.
-cycle_bootloader() {
-	local grub=0 other=0 file
-	if [ -e "${CY_BOOT}/grub/grub.cfg" ]; then
-		for file in "${CY_BOOT}"/efi/EFI/*/grubx64.efi; do
-			[ -e "${file}" ] && grub=1
-		done
-	fi
-	[ -e "${CY_ETC}/lilo.conf" ] && other=1
-	for file in "${CY_BOOT}"/efi/EFI/elilo.conf "${CY_BOOT}"/efi/EFI/*/elilo.conf; do
-		[ -e "${file}" ] && other=1
+# cycle_grub_files - succeed when the files of GRUB on EFI are there.
+cycle_grub_files() {
+	local file
+	[ -e "${CY_BOOT}/grub/grub.cfg" ] || return 1
+	for file in "${CY_BOOT}"/efi/EFI/*/grubx64.efi; do
+		[ ! -e "${file}" ] || return 0
 	done
-	if [ "${grub}" -eq 1 ] && [ "${other}" -eq 0 ]; then
-		printf 'grub-efi\n'
-	elif [ "${grub}" -eq 1 ]; then
+	return 1
+}
+
+# cycle_bootloader - print grub-efi, elilo-efi, several (more than one boot
+# loader that may be the one used) or unknown. With an ELILO configuration on
+# the EFI partition elilo_find decides (D36).
+cycle_bootloader() {
+	elilo_find
+	if [ "${EL_STATE}" != absent ]; then
+		printf '%s\n' "${EL_STATE}"
+	elif ! cycle_grub_files; then
+		printf 'unknown\n'
+	elif [ -e "${CY_ETC}/lilo.conf" ]; then
 		printf 'several\n'
 	else
-		printf 'unknown\n'
+		printf 'grub-efi\n'
 	fi
 }
 

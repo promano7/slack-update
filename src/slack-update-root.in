@@ -28,6 +28,8 @@ readonly EXIT_REFUSED=3
 
 # @CYCLE_COMMON@
 
+# @ELILO_COMMON@
+
 # @SBO_COMMON@
 
 # @CSB_COMMON@

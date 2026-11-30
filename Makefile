@@ -55,13 +55,13 @@ TRAY_TEST_HELPERS = fake_watcher
 # Every shell file in the repository, for the syntax check and the linter.
 SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 	src/slack-update-terminal.in \
-	src/cycle-common.sh src/sbo-common.sh src/csb-common.sh \
+	src/cycle-common.sh src/elilo-common.sh src/sbo-common.sh src/csb-common.sh \
 	tests/run-tests.sh tests/lib.sh \
 	tests/broken-fixture.sh tests/fake-ldd.sh \
 	tests/fake-slackpkg.sh tests/fake-flatpak.sh tests/fake-sbopkg.sh \
 	tests/fake-clock.sh tests/fake-sleep.sh \
 	tests/fake-bus.sh tests/fake-notify.sh tests/update-fixture.sh \
-	tests/cycle-fixture.sh tests/sbo-fixture.sh tests/csb-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
+	tests/cycle-fixture.sh tests/elilo-fixture.sh tests/sbo-fixture.sh tests/csb-fixture.sh tests/fake-su.sh tests/fake-sudo.sh \
 	tests/fake-tmux.sh tests/fake-update-grub.sh tests/fake-df.sh \
 	tests/fake-uname.sh tests/fake-script.sh tests/fake-upgradepkg.sh tests/check-root.sh \
 	tests/net-guard/git tests/net-guard/rsync \
@@ -74,21 +74,23 @@ SHELL_SOURCES = src/slack-update.in src/slack-update-root.in \
 all: $(SCRIPTS) $(BUILD_DIR)/slack-update.1
 
 # Each script is its .in file with the version and the libexec directory
-# filled in, the line "# @CYCLE_COMMON@" replaced by src/cycle-common.sh and
-# the line "# @SBO_COMMON@" replaced by src/sbo-common.sh and the line
-# "# @CSB_COMMON@" replaced by src/csb-common.sh.
-$(BUILD_DIR)/slack-update: src/slack-update.in src/cycle-common.sh src/sbo-common.sh src/csb-common.sh Makefile
+# filled in, the line "# @CYCLE_COMMON@" replaced by src/cycle-common.sh, the
+# line "# @ELILO_COMMON@" by src/elilo-common.sh, the line "# @SBO_COMMON@" by
+# src/sbo-common.sh and the line "# @CSB_COMMON@" by src/csb-common.sh.
+$(BUILD_DIR)/slack-update: src/slack-update.in src/cycle-common.sh src/elilo-common.sh src/sbo-common.sh src/csb-common.sh Makefile
 	mkdir -p $(BUILD_DIR)
 	sed -e 's|@VERSION@|$(VERSION)|g' -e 's|@LIBEXECDIR@|$(LIBEXECDIR)|g' \
 		-e '/^# @CYCLE_COMMON@$$/{r src/cycle-common.sh' -e 'd;}' \
+		-e '/^# @ELILO_COMMON@$$/{r src/elilo-common.sh' -e 'd;}' \
 		-e '/^# @SBO_COMMON@$$/{r src/sbo-common.sh' -e 'd;}' \
 		-e '/^# @CSB_COMMON@$$/{r src/csb-common.sh' -e 'd;}' $< > $@
 	chmod 755 $@
 
-$(BUILD_DIR)/slack-update-root: src/slack-update-root.in src/cycle-common.sh src/sbo-common.sh src/csb-common.sh Makefile
+$(BUILD_DIR)/slack-update-root: src/slack-update-root.in src/cycle-common.sh src/elilo-common.sh src/sbo-common.sh src/csb-common.sh Makefile
 	mkdir -p $(BUILD_DIR)
 	sed -e 's|@VERSION@|$(VERSION)|g' -e 's|@LIBEXECDIR@|$(LIBEXECDIR)|g' \
 		-e '/^# @CYCLE_COMMON@$$/{r src/cycle-common.sh' -e 'd;}' \
+		-e '/^# @ELILO_COMMON@$$/{r src/elilo-common.sh' -e 'd;}' \
 		-e '/^# @SBO_COMMON@$$/{r src/sbo-common.sh' -e 'd;}' \
 		-e '/^# @CSB_COMMON@$$/{r src/csb-common.sh' -e 'd;}' $< > $@
 	chmod 755 $@

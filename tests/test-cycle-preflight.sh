@@ -27,6 +27,8 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "${tests_dir}/cycle-fixture.sh"
 # shellcheck source=src/cycle-common.sh
 . "${tests_dir}/../src/cycle-common.sh"
+# shellcheck source=src/elilo-common.sh
+. "${tests_dir}/../src/elilo-common.sh"
 
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 

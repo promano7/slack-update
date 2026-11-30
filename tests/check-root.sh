@@ -120,8 +120,8 @@ cr_require_build() {
 		cr_refuse "run it through the Makefile: sudo make check-root"
 	[ -f "${built}" ] ||
 		cr_refuse "${built} is missing: run make as your user first"
-	for source in src/slack-update-root.in src/cycle-common.sh src/sbo-common.sh \
-		src/csb-common.sh Makefile; do
+	for source in src/slack-update-root.in src/cycle-common.sh src/elilo-common.sh \
+		src/sbo-common.sh src/csb-common.sh Makefile; do
 		if [ "${CR_REPO}/${source}" -nt "${built}" ]; then
 			cr_refuse "${built} is older than ${source}: run make as your user first"
 		fi
@@ -590,6 +590,7 @@ cr_build_copy() {
 	[ "$(grep -cE "^[[:space:]]*CY_PGREP=/bin/false\$" "${common}")" = 1 ] || return 1
 	sed -e "s|@VERSION@|${CR_VERSION}|g" -e "s|@LIBEXECDIR@|${CR_LIBEXECDIR}|g" \
 		-e "/^# @CYCLE_COMMON@\$/{r ${common}" -e 'd;}' \
+		-e "/^# @ELILO_COMMON@\$/{r ${CR_REPO}/src/elilo-common.sh" -e 'd;}' \
 		-e "/^# @SBO_COMMON@\$/{r ${CR_REPO}/src/sbo-common.sh" -e 'd;}' \
 		-e "/^# @CSB_COMMON@\$/{r ${CR_REPO}/src/csb-common.sh" -e 'd;}' \
 		"${CR_REPO}/src/slack-update-root.in" >"${CR_COPY}" || return 1
@@ -612,7 +613,7 @@ cr_check_copy() {
 	config=$("${CR_WORDS[@]}" TERM=dumb "${CR_COPY}" --print-config 2>&1)
 	printf '%s\n' "${config}" >"${CR_DIR}/out/print-config"
 	for name in CY_ROOT CY_ETC CY_PKG_DB CY_SLACKPKG_LIB CY_STATE_DIR CY_LOG_DIR \
-		CY_BOOT CY_MODULES CY_FUNCTIONS_D; do
+		CY_BOOT CY_MODULES CY_FUNCTIONS_D CY_EFIVARS CY_MOUNTINFO CY_DISK; do
 		value=$(printf '%s\n' "${config}" | sed -n "s/^${name}=//p")
 		case "${value}" in
 		"${CR_SEP}" | "${CR_SEP}"/*) ;;
