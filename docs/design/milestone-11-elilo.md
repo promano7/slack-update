@@ -2,13 +2,13 @@
 
 * **Author:** promano7
 * **Date:** 2026-11-30
-* **Status:** approved by the author on 2026-11-30.
+* **Status:** approved by the author on 2026-11-30. Corrected the same day with the
+  measurement on the clone (facts 199 to 208), before any code.
 
 This is the design of Milestone 11. It settles D36 to D39. What the author decided is
 marked **[author]**; the rest was proposed here and approved with the document.
-What was read and not run is in facts 192 to 198. Nothing here was measured on a machine
-that boots with ELILO, so the design has a measurement before its code ("The order of
-the work").
+What was read and not run is in facts 192 to 198. What was measured on a machine that
+boots with ELILO, before the code, is in facts 199 to 208.
 
 ## Why
 
@@ -93,6 +93,9 @@ another configuration).
 | No EFI variables at all, and GRUB's files are there | `several`, as today |
 | Anything else, such as a one-time boot of another system or a variable that cannot be parsed | `unknown` |
 
+An ELILO that fails leaves the next entry of `BootOrder` to boot (fact 203). When that is
+GRUB, `BootCurrent` is GRUB and the answer is `several`.
+
 Entries before it without such a file are passed over: they are CD, USB and network
 entries that usually have nothing to boot, and other systems. `several` is a mismatch
 that lasts (`update_pending_ignored`) and `unknown` one that can pass, so the packages
@@ -110,27 +113,31 @@ The ELILO directory that is used is that of the booted entry.
 
 ## Reading `elilo.conf`
 
-The file is `elilo-x86_64.conf` of that directory, else `elilo.conf` (fact 193). It is
-parsed and never sourced, in the root phase and in the pre-flight. The accepted grammar is
-smaller than ELILO's, and a file outside of it is **not understood**:
+The file is `elilo.conf` of that directory, also when there is an `elilo-x86_64.conf` next
+to it (fact 206, against fact 193). An `elilo-x86_64.conf` alone was not measured and is
+**not understood**. The file is parsed and never sourced, in the root phase and in the
+pre-flight. The accepted grammar is smaller than ELILO's, and a file outside of it is not
+understood:
 
 - blank lines, comments from `#` to the end of the line, `key` alone, `key=value` with
-  optional blanks around `=`, and a value in double quotes with no backslash inside;
+  optional blanks around `=` (fact 204), and a value in double quotes;
+- no backslash in any value, quoted or not (fact 203);
 - the global options `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
   `read-only`, `append`, `initrd`, `chooser`, `message`, `f1` to `f12`, `debug`,
   `noedd30` and `checkalt`, before the first `image`;
 - `image`, and after it `label`, `root`, `read-only`, `append`, `literal`, `initrd`,
   `description` and `text-mode`;
 - at least one image, no repeated option in one section, no repeated label, and a
-  `default` that is the label of an image;
-- file names of printable ASCII with no `:`, `..`, `;` or control character. `\` and `/`
-  separate directories. A name that starts with one is from the root of the EFI partition,
-  any other from the ELILO directory.
+  `default` that is the label of an image, compared with regard to case;
+- file names of printable ASCII with no `:`, `..`, `;` or control character. `/` separates
+  directories. A name that starts with it is from the root of the EFI partition, any other
+  from the ELILO directory.
 
 The **default image** is the one whose label is `default`, else the first. Its initrd is
-its own, else the global one, else none. That a global `initrd` works so, and that a label
-is compared with regard to case, is measured on the clone; until then a file with a global
-`initrd` is not understood.
+its own, else the global one (fact 201), else none. Its `append` replaces the global one
+(fact 205). When it has none and there is a global `append`, what ELILO does was not
+measured, and the file is not understood. Its `root=` is the last one of the command line
+that ELILO makes: that of its `append`, else its option `root` (fact 205).
 
 ## What ELILO follows
 
@@ -142,7 +149,7 @@ the same as `/boot/initrd-VERSION.img` or it names no initrd.
 At the start of a run, before anything is changed, the root phase decides which package
 the default image follows:
 
-- The image has a `root=` (its `root`, or in its `append`, which is `/dev/...`, `UUID=`,
+- The image has a `root=` (see "Reading `elilo.conf`"; it is `/dev/...`, `UUID=`,
   `PARTUUID=` or `LABEL=`) that is the root file system of the running system. Without
   it, or with that of another system, it follows none.
 - It is complete: it follows the package of that record. When several records have that
@@ -258,7 +265,7 @@ are accepted and said in the manual.
 - `cycle_bootloader`: every row and every condition of "ours", case of names, a variable
   that is cut short, inactive entries; and the present tests of GRUB unchanged.
 - The parser: the file that `eliloconfig` writes, hand-made ones with several images, the
-  examples of the package, and each thing outside the grammar.
+  example of the package, and each thing outside the grammar.
 - What it follows: each rule, a root of another system, each way to write `root=`, a
   kernel backup, two records, a file replaced by the user, and a second run after a no.
 - The check: every row of both tables, no initrd, owed, a package no longer installed.
@@ -274,12 +281,12 @@ and then the owed check of the next run with a yes.
 
 1. **The clone** (the author): a full VirtualBox clone with the machine off and a new
    network address, at the present kernel. A snapshot of it.
-2. **The measurement**, before any code: run `eliloconfig` on the clone, restart, and
-   record the variables, `/proc/cmdline`, the files and their modes; then each uncertain
-   point of the parser. If ELILO 3.16 does not
+2. **The measurement** (done on 2026-11-30, facts 199 to 208), before any code: run
+   `eliloconfig` on the clone, restart, and record the variables, `/proc/cmdline`, the
+   files and their modes; then each uncertain point of the parser. If ELILO 3.16 does not
    boot the current kernel there, the milestone stops here.
 3. GRUB is removed from the EFI partition and from the boot entries of the clone, not its
-   package, after ELILO was seen to boot.
+   package, after ELILO was seen to boot (done, fact 207).
 4. The design is corrected with what was measured. Then the code, on a branch
    `milestone-11` that is not pushed to `main`, with the gate and the support matrix in
    its last commit.

@@ -729,11 +729,11 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       [docs/design/milestone-11-elilo.md](docs/design/milestone-11-elilo.md))
 - [x] Write the plan (2026-11-30;
       [2026-11-30-milestone-11.md](docs/superpowers/plans/2026-11-30-milestone-11.md))
-- [ ] Author: make a full VirtualBox clone with the machine off. The tests of this
+- [x] Author: make a full VirtualBox clone with the machine off. The tests of this
       milestone run there and not on the test machine, and not together with those of
-      Slackware 16.0
-- [ ] Author: set up ELILO on the clone, see it boot, and only then remove GRUB there;
-      record the facts
+      Slackware 16.0 (2026-11-30)
+- [x] Author: set up ELILO on the clone, see it boot, and only then remove GRUB there;
+      record the facts (2026-11-30, facts 199 to 208; the design was corrected with them)
 - [ ] Build it, with tests with fakes in `make check` and its part of
       `sudo make check-root`
 - [ ] README, manual and man page
