@@ -69,7 +69,7 @@ assert_contains "front end derives the package database from the root" \
 assert_contains "front end derives the boot directory from the root" \
 	"CY_BOOT=${R}/boot" "${OUT}"
 for name in CY_EFIVARS=/sys/firmware/efi/efivars CY_MOUNTINFO=/proc/self/mountinfo \
-	CY_DISK=/dev/disk; do
+	CY_DISK=/dev/disk CY_CMDLINE=/proc/cmdline; do
 	assert_contains "front end derives ${name%%=*} from the root" \
 		"${name%%=*}=${R}${name#*=}" "${OUT}"
 done

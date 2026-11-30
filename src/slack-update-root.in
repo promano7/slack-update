@@ -3163,6 +3163,37 @@ root_step_test() {
 	root_judge "${step}" "${SP_EXIT}" "${log}" "${before}" "${after}"
 }
 
+# root_elilo_image - test command: print what is found about the default image
+# of ELILO, one NAME=value line each, and a line for each installed kernel.
+root_elilo_image() {
+	local name line answer
+	elilo_find
+	printf 'EL_STATE=%s\n' "${EL_STATE}"
+	[ "${EL_STATE}" = elilo-efi ] || return 0
+	if ! elilo_conf_read; then
+		printf 'EC_FILE=%s\nEC_LINE=%s\nEC_WHY=%s\n' "${EC_FILE}" "${EC_LINE}" "${EC_WHY}"
+		return 0
+	fi
+	elilo_image
+	printf 'EC_FILE=%s\n' "${EC_FILE}"
+	for name in EC_IMAGE EC_INITRD EC_ROOT; do
+		line="${name}[EC_DEFAULT]"
+		printf '%s=%s\n' "${name}" "${!line}"
+	done
+	printf 'EI_STATE=%s\nEI_VERSION=%s\nEI_RECORDS=%s\n' \
+		"${EI_STATE}" "${EI_VERSION}" "${EI_RECORDS[*]}"
+	answer=no
+	! elilo_root_ours "${EC_ROOT[EC_DEFAULT]}" || answer=yes
+	printf 'root_ours=%s\n' "${answer}"
+	answer=no
+	! elilo_booted || answer=yes
+	printf 'booted=%s\n' "${answer}"
+	printf 'sums=%s\n' "$(elilo_sums)"
+	while IFS= read -r line; do
+		printf 'kernel=%s\n' "${line}"
+	done < <(elilo_kernels)
+}
+
 root_main() {
 	local command=${1:-} clean=0 reason
 
@@ -3186,7 +3217,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check | --elilo-image) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -3264,6 +3295,14 @@ root_main() {
 			[ -n "${2:-}" ] || return "${EXIT_USAGE}"
 			root_kernel_check "$2"
 		fi
+		;;
+	--elilo-image)
+		# Hidden test command.
+		if [ "${CY_TEST}" -ne 1 ]; then
+			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
+			return "${EXIT_USAGE}"
+		fi
+		root_elilo_image
 		;;
 	--lock-test | --state-test)
 		# Hidden test commands.

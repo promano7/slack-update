@@ -20,8 +20,8 @@
 # cycle-common.sh, whose cycle_grub_files it uses and whose cycle_bootloader
 # uses elilo_find.
 
-# shellcheck disable=SC2034 # the EL_, EE_ and EC_ variables set here are read
-# by slack-update and slack-update-root, which this file is built into.
+# shellcheck disable=SC2034 # the EL_, EE_, EC_ and EI_ variables set here are
+# read by slack-update and slack-update-root, which this file is built into.
 
 # The vendor of the variables that the EFI specification defines.
 EL_VENDOR=8be4df61-93ca-11d2-aa0d-00e098032b8c
@@ -256,13 +256,29 @@ elilo_unescape() {
 	EL_TEXT+=${rest}
 }
 
+# elilo_mount_source FIELD... - set EL_TEXT to the source and EL_TYPE to the type
+# in the fields of a line of the mount table; both are empty when it has none.
+elilo_mount_source() {
+	EL_TEXT="" EL_TYPE=""
+	# After the options, the sixth, come optional fields, and a - that ends them.
+	shift 6 || return 0
+	while [ "$#" -ge 3 ]; do
+		if [ "$1" = - ]; then
+			EL_TYPE=$2
+			elilo_unescape "$3"
+			return 0
+		fi
+		shift
+	done
+}
+
 # elilo_partition_mounted GUID - succeed when the GPT partition GUID is the one
 # mounted on /boot/efi, as vfat. The last line of the mount table that names
 # /boot/efi counts: it is the mount that is seen, unless a later one on /boot or
 # / hides it. The line must be of the whole partition (its root is /), else the
 # files are not at the paths of the entry.
 elilo_partition_mounted() {
-	local link=${CY_DISK}/by-partuuid/$1 source="" type="" i device
+	local link=${CY_DISK}/by-partuuid/$1 source="" type="" device
 	local -a fields
 	[ -n "$1" ] && [ -r "${CY_MOUNTINFO}" ] && [ -e "${link}" ] || return 1
 	while read -r -a fields; do
@@ -272,15 +288,8 @@ elilo_partition_mounted() {
 		/ | /boot | /boot/efi) source="" type="" ;;
 		esac
 		[ "${EL_TEXT}" = /boot/efi ] && [ "${fields[3]}" = / ] || continue
-		# After the options come optional fields, and a - that ends them.
-		for ((i = 6; i + 2 < ${#fields[@]}; i++)); do
-			if [ "${fields[i]}" = - ]; then
-				type=${fields[i + 1]}
-				elilo_unescape "${fields[i + 2]}"
-				source=${EL_TEXT}
-				break
-			fi
-		done
+		elilo_mount_source "${fields[@]}"
+		source=${EL_TEXT} type=${EL_TYPE}
 	done <"${CY_MOUNTINFO}"
 	[ "${type}" = vfat ] || return 1
 	case "${source}" in
@@ -747,4 +756,207 @@ elilo_conf_append_root() {
 		esac
 	done
 	return "${found}"
+}
+
+# elilo_kernels - print the installed records that can be followed, one line
+# each: RECORD, VERSION and FILE, separated by tabs. Its file list has exactly
+# one file boot/vmlinuz*, which is FILE (a real path, there or not), and exactly
+# one directory lib/modules/VERSION/.
+elilo_kernels() {
+	local record line in_list kernels versions kernel version
+	while IFS= read -r record; do
+		in_list=0 kernels=0 versions=0 kernel="" version=""
+		while IFS= read -r line || [ -n "${line}" ]; do
+			if [ "${in_list}" -eq 0 ]; then
+				[ "${line}" != "FILE LIST:" ] || in_list=1
+				continue
+			fi
+			case "${line}" in
+			boot/vmlinuz*/*) ;;
+			boot/vmlinuz*)
+				kernel=${line}
+				kernels=$((kernels + 1))
+				;;
+			lib/modules/?*/?*) ;;
+			lib/modules/?*/)
+				version=${line#lib/modules/}
+				version=${version%/}
+				versions=$((versions + 1))
+				;;
+			esac
+		done <"${record}"
+		[ "${kernels}" -eq 1 ] && [ "${versions}" -eq 1 ] || continue
+		# They could not be told from the next field or line.
+		case "${record##*/}${version}${kernel}" in
+		*[$'\t\n']*) continue ;;
+		esac
+		printf '%s\t%s\t%s\n' "${record##*/}" "${version}" "${CY_ROOT}/${kernel}"
+	done < <(LC_ALL=C grep -l -E '^boot/vmlinuz' "${CY_PKG_DB}"/* 2>/dev/null)
+	return 0
+}
+
+# The functions below are about the default image: elilo_find has to give
+# elilo-efi and elilo_conf_read to succeed before, in the same shell. Those that
+# set variables are called directly, not in a command substitution.
+
+# elilo_same FILE FILE - succeed when both are regular files with one content,
+# and not one file: a link in /boot to the EFI partition shows no copy.
+elilo_same() {
+	[ -f "$1" ] && [ -f "$2" ] && ! [ "$1" -ef "$2" ] && cmp -s -- "$1" "$2"
+}
+
+# elilo_image - find out which installed kernel the default image is, and set
+#   EI_STATE    complete when its kernel is that of an installed record, whose
+#               modules are there, and its initrd is the one of that version or
+#               it names none; else other
+#   EI_VERSION  the version of that record, only with complete
+#   EI_RECORDS  the records whose kernel has its content, also with other, and
+#               of any version
+# Two versions that are both complete cannot be told apart: that is other.
+elilo_image() {
+	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
+	local record version file several=0
+	EI_STATE=other EI_VERSION="" EI_RECORDS=()
+	while IFS=$'\t' read -r record version file; do
+		elilo_same "${image}" "${file}" || continue
+		EI_RECORDS+=("${record}")
+		[ -d "${CY_MODULES}/${version}" ] || continue
+		[ -z "${initrd}" ] ||
+			elilo_same "${initrd}" "${CY_BOOT}/initrd-${version}.img" || continue
+		[ "${EI_VERSION:-${version}}" = "${version}" ] || several=1
+		EI_VERSION=${version}
+	done < <(elilo_kernels)
+	if [ "${several}" -eq 1 ]; then
+		EI_VERSION=""
+	elif [ -n "${EI_VERSION}" ]; then
+		EI_STATE=complete
+	fi
+}
+
+# elilo_device FILE - set EL_DEVICE to the real path of the device FILE. Return
+# 1 when it is not there, not below /dev, or /dev/root, which names no device.
+elilo_device() {
+	EL_DEVICE=""
+	case "$1/" in
+	/dev/root/ | *//* | */./* | */../*) return 1 ;;
+	/dev/?*) ;;
+	*) return 1 ;;
+	esac
+	[ -e "${CY_ROOT}$1" ] && EL_DEVICE=$(readlink -f -- "${CY_ROOT}$1") &&
+		[ -n "${EL_DEVICE}" ]
+}
+
+# elilo_root_device - set EL_DEVICE to the real path of the device mounted on /.
+# The last line of the mount table that names it counts. Return 1 when there is
+# none, as with an overlay.
+elilo_root_device() {
+	local source=""
+	local -a fields
+	EL_DEVICE=""
+	[ -r "${CY_MOUNTINFO}" ] || return 1
+	while read -r -a fields; do
+		[ "${#fields[@]}" -ge 5 ] && [ "${fields[4]}" = / ] || continue
+		elilo_mount_source "${fields[@]}"
+		source=${EL_TEXT}
+	done <"${CY_MOUNTINFO}"
+	elilo_device "${source}"
+}
+
+# elilo_udev_name NAME - set EL_TEXT to NAME of a link in /dev/disk, where udev
+# writes some characters as \x and two hexadecimal digits.
+elilo_udev_name() {
+	local rest=$1 char
+	local re='^([^\]*)\\x([0123456789abcdef][0123456789abcdef])(.*)$'
+	EL_TEXT=""
+	while [[ ${rest} =~ ${re} ]]; do
+		rest=${BASH_REMATCH[3]}
+		EL_TEXT+=${BASH_REMATCH[1]}
+		printf -v char '%b' "\\x${BASH_REMATCH[2]}"
+		EL_TEXT+=${char}
+	done
+	EL_TEXT+=${rest}
+}
+
+# elilo_root_ours VALUE - succeed when VALUE, of a root=, is the device mounted
+# on /. Letters of a UUID count in either case; when two links then have its
+# name, both have to be ours.
+elilo_root_ours() {
+	local dir name=$1 root link device found=1
+	case "${name}" in
+	*[\"\']*) return 1 ;;
+	esac
+	elilo_root_device || return 1
+	root=${EL_DEVICE}
+	case "${name}" in
+	/*)
+		elilo_device "${name}" && [ "${EL_DEVICE}" = "${root}" ]
+		return
+		;;
+	UUID=?*) dir=by-uuid ;;
+	PARTUUID=?*) dir=by-partuuid ;;
+	LABEL=?*) dir=by-label ;;
+	*) return 1 ;;
+	esac
+	name=${name#*=}
+	if [ "${dir}" != by-label ]; then
+		elilo_fold "${name}"
+		name=${EL_FOLDED}
+	fi
+	for link in "${CY_DISK}/${dir}"/*; do
+		elilo_udev_name "${link##*/}"
+		if [ "${dir}" != by-label ]; then
+			elilo_fold "${EL_TEXT}"
+			EL_TEXT=${EL_FOLDED}
+		fi
+		[ "${EL_TEXT}" = "${name}" ] || continue
+		device=$(readlink -f -- "${link}") && [ "${device}" = "${root}" ] || return 1
+		found=0
+	done
+	return "${found}"
+}
+
+# elilo_sum FILE - set EL_SUM to the SHA-256 of FILE. Return 1 when it is not a
+# regular file or cannot be read.
+elilo_sum() {
+	EL_SUM=""
+	[ -f "$1" ] || return 1
+	# From standard input, so that no name is in the output.
+	EL_SUM=$(sha256sum 2>/dev/null <"$1") || return 1
+	EL_SUM=${EL_SUM%% *}
+	[ "${#EL_SUM}" -eq 64 ]
+}
+
+# elilo_sums - print SHA256:SHA256 of the default image and its initrd, - for no
+# initrd. Return 1, printing nothing, when one cannot be read.
+elilo_sums() {
+	local kernel initrd=-
+	elilo_sum "${EC_IMAGE[EC_DEFAULT]}" || return 1
+	kernel=${EL_SUM}
+	if [ -n "${EC_INITRD[EC_DEFAULT]}" ]; then
+		elilo_sum "${EC_INITRD[EC_DEFAULT]}" || return 1
+		initrd=${EL_SUM}
+	fi
+	printf '%s:%s\n' "${kernel}" "${initrd}"
+}
+
+# elilo_booted - succeed when the running system was booted by ELILO from the
+# default image: the first BOOT_IMAGE of its command line is dev, digits, : and
+# the name from the root of the EFI partition (facts 200 and 204).
+elilo_booted() {
+	local word name="" re='^BOOT_IMAGE=dev[0123456789]+:(.*)$'
+	local -a words=()
+	[ -r "${CY_CMDLINE}" ] || return 1
+	# It returns 1 at the end of the file, with the words.
+	IFS=$' \t\n' read -r -d '' -a words <"${CY_CMDLINE}"
+	for word in "${words[@]}"; do
+		[ "${word}" != "${word#BOOT_IMAGE=}" ] || continue
+		[[ ${word} =~ ${re} ]] || return 1
+		name=${BASH_REMATCH[1]}
+		break
+	done
+	[ -n "${name}" ] || return 1
+	elilo_fold "${name//\\//}"
+	name=${EL_FOLDED}
+	elilo_fold "${EC_IMAGE[EC_DEFAULT]#"${CY_BOOT}/efi"}"
+	[ "${EL_FOLDED}" = "${name}" ]
 }

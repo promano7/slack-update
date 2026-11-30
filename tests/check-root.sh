@@ -613,7 +613,8 @@ cr_check_copy() {
 	config=$("${CR_WORDS[@]}" TERM=dumb "${CR_COPY}" --print-config 2>&1)
 	printf '%s\n' "${config}" >"${CR_DIR}/out/print-config"
 	for name in CY_ROOT CY_ETC CY_PKG_DB CY_SLACKPKG_LIB CY_STATE_DIR CY_LOG_DIR \
-		CY_BOOT CY_MODULES CY_FUNCTIONS_D CY_EFIVARS CY_MOUNTINFO CY_DISK; do
+		CY_BOOT CY_MODULES CY_FUNCTIONS_D CY_EFIVARS CY_MOUNTINFO CY_DISK \
+		CY_CMDLINE; do
 		value=$(printf '%s\n' "${config}" | sed -n "s/^${name}=//p")
 		case "${value}" in
 		"${CR_SEP}" | "${CR_SEP}"/*) ;;

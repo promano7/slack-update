@@ -21,19 +21,30 @@
 EFI_GUID=596dedcb-f329-453b-840d-52aaae3466a2
 EFI_GUID_ROOT=d9bfcdc1-dfa5-4e8b-904c-098a69c0428c
 EFI_VENDOR=8be4df61-93ca-11d2-aa0d-00e098032b8c
+# The file system of the root partition.
+FS_UUID_ROOT=6f3c0f6e-27d5-4b7c-9d2b-5e0a7c1d9b84
 EFIVARS=""
 
 # elilo_fixture_new - a cycle_fixture_new whose machine boots ELILO as the
 # measured one after eliloconfig (facts 199 and 200): GRUB is left on the disk
-# and its entry is the next one.
+# and its entry is the next one. The files of the EFI partition are copies of
+# those of /boot.
 elilo_fixture_new() {
 	cycle_fixture_new
 	EFIVARS="${R}/sys/firmware/efi/efivars"
-	mkdir -p "${EFIVARS}" "${R}/proc/self" "${R}/dev/disk/by-partuuid"
+	mkdir -p "${EFIVARS}" "${R}/proc/self" "${R}/dev/disk/by-partuuid" \
+		"${R}/dev/disk/by-uuid" "${R}/dev/disk/by-label"
 	: >"${R}/dev/sda1"
 	: >"${R}/dev/sda2"
 	ln -s ../../sda1 "${R}/dev/disk/by-partuuid/${EFI_GUID}"
 	ln -s ../../sda2 "${R}/dev/disk/by-partuuid/${EFI_GUID_ROOT}"
+	ln -s ../../sda1 "${R}/dev/disk/by-uuid/4A2C-9F0E"
+	ln -s ../../sda2 "${R}/dev/disk/by-uuid/${FS_UUID_ROOT}"
+	ln -s ../../sda2 "${R}/dev/disk/by-label/slackware"
+	printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz  root=/dev/sda2 vga=normal ro ro' \
+		>"${R}/proc/cmdline"
+	printf 'kernel 7.3.4\n' >"${R}/boot/vmlinuz-7.3.4"
+	printf 'initrd 7.3.4\n' >"${R}/boot/initrd-7.3.4.img"
 	esp_mount rw,relatime
 	esp_file EFI/Slackware/elilo.efi 'elilo'
 	esp_file EFI/Slackware/vmlinuz 'kernel 7.3.4'

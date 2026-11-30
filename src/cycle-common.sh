@@ -117,6 +117,7 @@ cycle_config() {
 	CY_EFIVARS=${CY_ROOT}/sys/firmware/efi/efivars
 	CY_MOUNTINFO=${CY_ROOT}/proc/self/mountinfo
 	CY_DISK=${CY_ROOT}/dev/disk
+	CY_CMDLINE=${CY_ROOT}/proc/cmdline
 }
 
 # cycle_print_config - print the resolved configuration, one NAME=value line
@@ -128,7 +129,7 @@ cycle_print_config() {
 		CY_SBO_ETC CY_PKG_DB CY_CSB_URL CY_UPGRADEPKG CY_PGREP CY_CSB_DIR CY_CSB_WORK \
 		CY_CSB_BUILT CY_STOCK_LIST CY_REMOVED_DB \
 		CY_SLACKPKG_LIB CY_STATE_DIR CY_LOG_DIR CY_BOOT CY_MODULES \
-		CY_FUNCTIONS_D CY_EFIVARS CY_MOUNTINFO CY_DISK; do
+		CY_FUNCTIONS_D CY_EFIVARS CY_MOUNTINFO CY_DISK CY_CMDLINE; do
 		printf '%s=%s\n' "${name}" "${!name}"
 	done
 	if [ -n "${CY_ROOT_PHASE+x}" ]; then
