@@ -3,7 +3,7 @@
 # Stand-in for sudo in the cycle tests: "-- CMD ARGS..." logs its arguments to
 # FAKE_SUDO_LOG and runs CMD ARGS....
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

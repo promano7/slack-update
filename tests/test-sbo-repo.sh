@@ -3,7 +3,7 @@
 # Tests of src/sbo-common.sh: the sbopkg configuration, the choice of the SBo
 # repository, the installed _SBo packages and the comparison of versions.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

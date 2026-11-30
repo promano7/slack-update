@@ -10,7 +10,7 @@
 # loader to resolve the file, so only run this on packages you already trust
 # enough to have installed.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

@@ -3,7 +3,7 @@
 # Tests for SBo in the update check: "check", "status" and the notifications,
 # among them the one for a repository that sbopkg is not set to.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

@@ -4,7 +4,7 @@
 # file FAKE_BUS_ANSWERS holds how many more times it succeeds; each call
 # counts it down by one and exits 0 while it was above 0, else 1.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

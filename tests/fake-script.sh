@@ -5,7 +5,7 @@
 # the terminal, and exits with the code of CMD. With FAKE_SCRIPT_USE_SHELL=1 it
 # runs CMD with $SHELL, as script does.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

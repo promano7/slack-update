@@ -9,7 +9,7 @@
 # before it are logged as one extra field, opts=OPTIONS.
 # SLACKPKGPLUS of the environment, when it is set, is logged as the last field.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

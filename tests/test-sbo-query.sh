@@ -3,7 +3,7 @@
 # Tests of the SBo query of src/sbo-common.sh: the cache of the user, the git
 # and rsync paths, the answers and their failures.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

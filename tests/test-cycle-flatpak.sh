@@ -4,7 +4,7 @@
 # Flatpak system installation after the slackpkg steps, with the fake slackpkg
 # and the fake Flatpak programmed per step. The real flatpak is never run.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

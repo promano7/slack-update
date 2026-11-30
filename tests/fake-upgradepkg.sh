@@ -7,7 +7,7 @@
 # arguments on one line, to $SLACK_UPDATE_FAKE_LOG. It never touches the real
 # package database: with neither root set it refuses.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

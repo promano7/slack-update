@@ -8,7 +8,7 @@
 # the code of COMMAND, 124 when it is still running after LIMIT seconds, or 77
 # when this host has no usable pseudo-terminal.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

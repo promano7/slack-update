@@ -3,7 +3,7 @@
 # Stand-in for df in the cycle tests: "-Pk DIR" prints a header and one line
 # with the free KiB taken from FAKE_DF_FREE.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

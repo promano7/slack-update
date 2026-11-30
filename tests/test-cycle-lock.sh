@@ -3,7 +3,7 @@
 # Tests of the run lock and of run-state, through the hidden test commands
 # --lock-test and --state-test of the root phase.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

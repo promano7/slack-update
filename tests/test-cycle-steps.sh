@@ -3,7 +3,7 @@
 # Tests of running a slackpkg step and judging it (D18), through the hidden
 # test command --step of the root phase.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

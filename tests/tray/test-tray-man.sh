@@ -3,7 +3,7 @@
 # Tests for the man page of slack-update-tray. Its installation is tested in
 # test-tray-install.sh.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

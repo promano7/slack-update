@@ -6,7 +6,7 @@
 # the step, and a machine without Flatpak. tmux, su, script and flatpak are
 # fakes; the root phase is the real one built by make.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

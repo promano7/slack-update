@@ -3,7 +3,7 @@
 # Tests of the rebuild advice of src/sbo-common.sh: the repository, the
 # command for each broken SBo package, its notes and the order.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

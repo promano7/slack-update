@@ -3,7 +3,7 @@
 # Tests of the csb query of src/csb-common.sh: the cache of the user, the
 # answers and their failures, and the classes in the result.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

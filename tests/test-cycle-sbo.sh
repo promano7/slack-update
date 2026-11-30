@@ -7,7 +7,7 @@
 # sbopkg is programmed per call; the real sbopkg is never run, and the
 # repository of Ponce is a local git repository.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

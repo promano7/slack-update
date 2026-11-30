@@ -5,7 +5,7 @@
 # refused call fails the test file; the fixtures of the update check point
 # csb and the cache at the fixture.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

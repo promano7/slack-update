@@ -6,7 +6,7 @@
 # SIGTERM to its parent. When FAKE_SLEEP_RUN is set, it runs that bash
 # command with the new time in FAKE_SLEEP_NOW.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

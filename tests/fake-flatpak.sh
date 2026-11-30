@@ -9,7 +9,7 @@
 # KEY.N.status or KEY.status (default 0). Every call is logged in calls.log
 # with its arguments and the LC_ALL it saw.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

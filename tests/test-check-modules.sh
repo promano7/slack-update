@@ -5,7 +5,7 @@
 # once the new kernel runs, sent by check (the record of run-state, the
 # once-per-kernel file modules-notified, the locks).
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

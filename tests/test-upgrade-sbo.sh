@@ -7,7 +7,7 @@
 # phase is the real one built by make, followed by a wrapper that leaves the
 # run-state and sbo-results of a finished sbo step, in the format of the step.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

@@ -3,7 +3,7 @@
 # Tests of the rebuild advice in "slack-update broken": the block after the
 # list of broken packages, for the people report only.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

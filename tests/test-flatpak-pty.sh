@@ -6,7 +6,7 @@
 # tests/pty-drive.py; flatpak, slackpkg and su are the fakes. The fake script
 # has no terminal, so it cannot show this.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

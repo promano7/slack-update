@@ -3,7 +3,7 @@
 # Tests for "slack-update broken": naming the package that used to ship a
 # missing library, from the removed-packages records.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

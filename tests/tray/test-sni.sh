@@ -3,7 +3,7 @@
 # Tests for the StatusNotifierItem of slack-update-tray and its menu, with a
 # fake tray host on a session bus of their own.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

@@ -3,7 +3,7 @@
 # Stand-in for update-grub in the cycle tests: logs the call to
 # FAKE_UPDATE_GRUB_LOG and runs the bash command FAKE_UPDATE_GRUB_RUN when set and exits with its code.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

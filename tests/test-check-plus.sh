@@ -4,7 +4,7 @@
 # Tests for "slack-update check" and "status" with slackpkg+ installed. The answers
 # of slackpkg are the captures in slackpkgplus-1.8.4.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

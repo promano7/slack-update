@@ -4,7 +4,7 @@
 # It exits FAKE_NOTIFY_STATUS (default 0); on success it appends its
 # arguments, joined with "|", as one line to FAKE_NOTIFY_LOG.
 #
-# Copyright (C) 2026 promano7
+# Copyright (C) 2026 Pablo Romano Gómez
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
