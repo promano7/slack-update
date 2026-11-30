@@ -534,15 +534,211 @@ root_kernel_check() {
 # changed since BEFORE_FILE, or when the running kernel is none of the
 # versions of the kernel records.
 root_kernel_restart_needed() {
-	local before=$1 running record ver rc
+	local before=$1 rc
 	root_kernel_targets "${before}" >/dev/null
 	rc=$?
 	[ "${rc}" -eq 2 ] || return 0
+	root_kernel_running_gone
+}
+
+# root_kernel_running_gone - succeed when the running kernel is none of the
+# versions of the kernel records.
+root_kernel_running_gone() {
+	local running record ver
 	running=$("${CY_UNAME}" -r)
 	while IFS=$'\t' read -r record ver; do
 		[ -n "${record}" ] && [ -n "${ver}" ] && [ "${ver}" = "${running}" ] && return 1
 	done < <(root_kernel_records)
 	return 0
+}
+
+# root_elilo_followed - succeed when the default image of ELILO follows a
+# package in this run (root_elilo_begin).
+root_elilo_followed() {
+	[ "${RS_BOOTLOADER}" = elilo-efi ] && [ -n "${RS_ELILO_PACKAGE}" ]
+}
+
+# root_elilo_print LINE... - print the lines. What is in them does not make more.
+root_elilo_print() {
+	printf '%s\n' "${@//[[:cntrl:]]/"?"}"
+}
+
+# root_elilo_read - find ELILO and read its configuration. Return 1 with the
+# reason in RE_POINTS when that cannot be done.
+root_elilo_read() {
+	local where=""
+	RE_POINTS=()
+	elilo_find
+	if [ "${EL_STATE}" != elilo-efi ]; then
+		RE_POINTS=("ELILO is not recognised any more as the boot loader of this system (/boot/efi is not mounted, or the boot entries changed)")
+		return 1
+	fi
+	elilo_conf_read && return 0
+	[ -z "${EC_LINE}" ] || where="line ${EC_LINE}"
+	# What is followed was understood at the beginning of the run.
+	if root_elilo_followed; then
+		RE_POINTS=("${EC_FILE} changed meanwhile: ${where:-it} is not understood (${EC_WHY})")
+	else
+		RE_POINTS=("${EC_FILE}${where:+ ${where}} is not understood (${EC_WHY})")
+	fi
+	return 1
+}
+
+# root_elilo_file SOURCE DEST - add to RE_POINTS when DEST, of the EFI partition,
+# is not a copy of SOURCE, the kernel or the initrd of the target. RE_FIXABLE is
+# 0 then when SOURCE is not good for a copy.
+root_elilo_file() {
+	if [ ! -e "$1" ]; then
+		RE_POINTS+=("$1 does not exist (version ${ET_VERSION})")
+	elif [ ! -f "$1" ] || [ ! -s "$1" ]; then
+		RE_POINTS+=("$1 is empty or not a regular file (version ${ET_VERSION})")
+	elif [ "$1" -ef "$2" ]; then
+		RE_POINTS+=("$1 and $2 are one file")
+	else
+		elilo_same "$1" "$2" || RE_POINTS+=("$2 is not a copy of $1")
+		return 0
+	fi
+	RE_FIXABLE=0
+}
+
+# root_elilo_judge - judge the default image, which follows RS_ELILO_PACKAGE. Set
+# RE_POINTS to what is wrong, one text each, empty when ELILO boots the installed
+# kernel of that package with its modules and initrd, and RE_FIXABLE to 1 when
+# a copy to the EFI partition would correct all of it. RE_REASON is the reason of
+# a good one.
+root_elilo_judge() {
+	local package=${RS_ELILO_PACKAGE} initrd names rc record ver
+	RE_FIXABLE=0 RE_REASON=""
+	root_elilo_read || return 0
+	elilo_fold "${RS_ELILO_FILES}"
+	names=${EL_FOLDED}
+	elilo_files
+	elilo_fold "${EL_TEXT}"
+	if [ "${EL_FOLDED}" != "${names}" ]; then
+		RE_POINTS=("${EC_FILE} changed meanwhile: its default entry names other files")
+		return 0
+	elif ! elilo_root_ours "${EC_ROOT[EC_DEFAULT]}"; then
+		RE_POINTS=("${EC_FILE} changed meanwhile: its default entry does not start this system any more")
+		return 0
+	fi
+
+	elilo_target "${package}"
+	rc=$?
+	case "${rc}" in
+	0) ;;
+	2)
+		RE_POINTS=("more than one package called ${package} is installed")
+		return 0
+		;;
+	*)
+		RE_POINTS=("the package ${package}, whose kernel the default entry of ${EC_FILE} boots, is not installed any more")
+		# It is there, and elilo_kernels leaves it out.
+		while IFS=$'\t' read -r record ver; do
+			cycle_pkg_split "${record}"
+			[ "${PK_NAME}" = "${package}" ] || continue
+			RE_POINTS=("${record} does not list one kernel and the modules of one version")
+		done < <(root_kernel_records)
+		return 0
+		;;
+	esac
+
+	RE_FIXABLE=1
+	initrd=${EC_INITRD[EC_DEFAULT]}
+	if [ ! -d "${CY_MODULES}/${ET_VERSION}" ]; then
+		RE_POINTS+=("${CY_MODULES}/${ET_VERSION} is not a directory (version ${ET_VERSION})")
+		RE_FIXABLE=0
+	fi
+	RE_REASON="ELILO boots the installed kernel ${ET_VERSION}, with its modules"
+	root_elilo_file "${ET_KERNEL}" "${EC_IMAGE[EC_DEFAULT]}"
+	if [ -n "${initrd}" ]; then
+		RE_REASON+=" and initrd"
+		root_elilo_file "${CY_BOOT}/initrd-${ET_VERSION}.img" "${initrd}"
+	fi
+}
+
+# root_elilo_copy - offer to copy the files that root_elilo_judge found, and do
+# it after a yes. Return 0 when they were copied, 1 when that is not possible, 2
+# after a no and 3 when it failed, with a line about it in RE_WHY.
+root_elilo_copy() {
+	RE_WHY="slack-update does not copy them"
+	return 1
+}
+
+# root_elilo_check BEFORE_FILE [all] - what root_kernel_check is for GRUB, for
+# ELILO (D37): compare the kernel records with BEFORE_FILE ("all": judge in any
+# case) and print none, ok, fixed, declined, failed or unchecked, then, after ok
+# and fixed, the reason in one line, and after the others what is wrong, one
+# point per line. unchecked is that of an image that follows no package and is
+# not known to be good. The caller has read run-state. The question of the copy
+# and its output go to standard error, so that standard output holds the verdict
+# alone.
+root_elilo_check() {
+	local rc
+	if [ "${2:-}" != all ]; then
+		root_kernel_targets "$1" >/dev/null
+		rc=$?
+		if [ "${rc}" -eq 2 ]; then
+			root_elilo_print none
+			return 0
+		fi
+	fi
+	if ! root_elilo_followed; then
+		root_elilo_check_none
+		return 0
+	fi
+
+	root_elilo_judge
+	if [ "${#RE_POINTS[@]}" -eq 0 ]; then
+		root_elilo_print ok "${RE_REASON}"
+		return 0
+	elif [ "${RE_FIXABLE}" -eq 0 ]; then
+		root_elilo_print failed "${RE_POINTS[@]}"
+		return 0
+	fi
+
+	RE_WHY=""
+	root_elilo_copy >&2
+	rc=$?
+	case "${rc}" in
+	0)
+		root_elilo_judge
+		if [ "${#RE_POINTS[@]}" -eq 0 ]; then
+			root_elilo_print fixed "files copied to the EFI partition; ${RE_REASON}"
+			return 0
+		fi
+		RE_WHY=""
+		;;
+	2)
+		root_elilo_print declined "${RE_POINTS[@]}"
+		return 0
+		;;
+	*)
+		# One of the two can be copied.
+		root_elilo_judge
+		[ "${#RE_POINTS[@]}" -gt 0 ] || RE_WHY=${RE_WHY:-the copy did not finish}
+		;;
+	esac
+	root_elilo_print failed "${RE_POINTS[@]}" ${RE_WHY:+"${RE_WHY}"}
+}
+
+# root_elilo_check_none - the check of an image that follows no package: nothing
+# is offered, and nothing is a failure, as its owner makes the boot files.
+root_elilo_check_none() {
+	if ! root_elilo_read; then
+		root_elilo_print unchecked "${RE_POINTS[@]}"
+		return 0
+	fi
+	elilo_image
+	if [ "${EI_STATE}" != complete ]; then
+		root_elilo_print unchecked \
+			"what the default entry of ${EC_FILE} boots is not the kernel of an installed package with its modules and initrd"
+	elif ! elilo_booted; then
+		root_elilo_print unchecked \
+			"this system was not booted from the default entry of ${EC_FILE}"
+	else
+		root_elilo_print ok \
+			"ELILO boots the installed kernel ${EI_VERSION} and does not follow a package"
+	fi
 }
 
 # --- the run (flow of a run, steps 2 to 7) ---
@@ -813,13 +1009,16 @@ root_changed_count() {
 # root_kernel_owed - set RUN_KERNEL_OWED from the run-state read last: the
 # kernel check is owed when the previous run did not finish (it may have
 # installed a kernel and never checked it) or when its kernel check failed
-# or was declined. A run that owes it checks every kernel record (D14).
+# or was declined. A run that owes it checks every kernel record (D14), or what
+# ELILO boots.
 root_kernel_owed() {
 	RUN_KERNEL_OWED=""
 	if [ "${RS_STATE}" = in-progress ]; then
 		RUN_KERNEL_OWED="the previous run did not finish"
 	elif [ "${RS_RESULT_KERNEL}" = failed ]; then
 		RUN_KERNEL_OWED="the kernel and bootloader check of the previous run failed"
+	elif [ "${RS_RESULT_KERNEL}" = declined ] && [ "${RS_BOOTLOADER}" = elilo-efi ]; then
+		RUN_KERNEL_OWED="the copy to the EFI partition was declined in the previous run"
 	elif [ "${RS_RESULT_KERNEL}" = declined ]; then
 		RUN_KERNEL_OWED="update-grub was declined in the previous run"
 	fi
@@ -1254,29 +1453,47 @@ root_step_clean_system() {
 # every run that got its run directory, also when a step failed. When the
 # check is owed (RUN_KERNEL_OWED), every kernel record is checked; a restart
 # is then counted only when a kernel changed in this run or the running
-# kernel is not installed.
+# kernel is not installed. With ELILO, what it boots is checked (D37); unchecked
+# is a warning.
 root_step_kernel() {
 	local out verdict points="" reason iso start line mode="" what="the new kernel is"
+	local elilo=0 check=root_kernel_check
 	[ -f "${RUN_DIR}/kernel-before" ] || return 0
 	cycle_state_write step=kernel || true
 	printf '\n==> kernel and bootloader check\n'
+	if [ "${RS_BOOTLOADER}" = elilo-efi ]; then
+		elilo=1
+		check=root_elilo_check
+	fi
 	if [ -n "${RUN_KERNEL_OWED}" ]; then
-		printf 'Every installed kernel is checked again: %s.\n' "${RUN_KERNEL_OWED}"
+		if [ "${elilo}" -eq 1 ]; then
+			printf 'What ELILO boots is checked again: %s.\n' "${RUN_KERNEL_OWED}"
+		else
+			printf 'Every installed kernel is checked again: %s.\n' "${RUN_KERNEL_OWED}"
+		fi
 		mode=all
 		what="checked again: every installed kernel is"
 	fi
 	root_now_iso iso
 	start=${SECONDS}
-	out=$(root_kernel_check "${RUN_DIR}/kernel-before" ${mode:+"${mode}"})
+	out=$("${check}" "${RUN_DIR}/kernel-before" ${mode:+"${mode}"})
 	verdict=${out%%$'\n'*}
 	[[ ${out} != *$'\n'* ]] || points=${out#*$'\n'}
 	case "${verdict}" in
 	none) reason="no kernel package changed" ;;
-	ok | fixed)
+	ok | fixed | unchecked)
 		reason="${what} in grub.cfg, with its modules and initrd"
 		[ "${verdict}" = ok ] || reason="update-grub ran; ${reason}"
-		if root_kernel_restart_needed "${RUN_DIR}/kernel-before"; then
+		[ "${elilo}" -eq 0 ] || reason=${points}
+		# An image that does not follow a package and is good does not have
+		# to boot the new kernel.
+		if [ "${elilo}" -eq 1 ] && [ "${verdict}" = ok ] && ! root_elilo_followed; then
+			! root_kernel_running_gone || RUN_RESTART=1
+		elif root_kernel_restart_needed "${RUN_DIR}/kernel-before"; then
 			RUN_RESTART=1
+		fi
+		if [ "${verdict}" = unchecked ]; then
+			RUN_WARNINGS+=("slack-update does not know the kernel that ELILO boots")
 		fi
 		;;
 	declined | failed)
@@ -1284,7 +1501,10 @@ root_step_kernel() {
 		while IFS= read -r line; do
 			[ -n "${line}" ] && reason+="${reason:+; }${line}"
 		done <<<"${points}"
-		[ "${verdict}" = failed ] || reason="update-grub was declined; ${reason}"
+		if [ "${verdict}" = declined ]; then
+			[ "${elilo}" -eq 1 ] && line="the copy to the EFI partition" || line=update-grub
+			reason="${line} was declined; ${reason}"
+		fi
 		;;
 	*)
 		verdict=failed
@@ -1301,7 +1521,14 @@ root_step_kernel() {
 		while IFS= read -r line; do
 			[ -n "${line}" ] && printf 'slack-update:   %s\n' "${line}" >&2
 		done <<<"${points:-${reason}}"
-		printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
+		if [ "${elilo}" -eq 1 ]; then
+			printf 'slack-update: To fix it by hand: reinstall the kernel package when its module directory is missing, make the initrd again with geninitrd when it is missing, and then copy the kernel and the initrd to the files that the default entry of elilo.conf names.\n' >&2
+		else
+			printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
+		fi
+		;;
+	unchecked)
+		printf 'slack-update: warning: slack-update does not know the kernel that ELILO boots. Look at what it boots before you restart the machine.\n' >&2
 		;;
 	esac
 	cycle_state_write "result_kernel=${verdict}" "reason_kernel=${reason}" || true
@@ -3241,7 +3468,7 @@ root_main() {
 	esac
 
 	case "${command}" in
-	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check | --elilo-image | --elilo-begin) ;;
+	run | --print-config | --gate | --lock-test | --state-test | --preflight | --ask | --step | --guard | --blacklist-lost | --kernel-records | --kernel-check | --elilo-image | --elilo-begin | --elilo-check) ;;
 	*)
 		echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 		return "${EXIT_USAGE}"
@@ -3320,15 +3547,19 @@ root_main() {
 			root_kernel_check "$2"
 		fi
 		;;
-	--elilo-image | --elilo-begin)
+	--elilo-image | --elilo-begin | --elilo-check)
 		# Hidden test commands. --elilo-begin writes run-state as the beginning
-		# of a run does.
+		# of a run does; --elilo-check BEFORE_FILE [all] reads it.
 		if [ "${CY_TEST}" -ne 1 ]; then
 			echo "slack-update: ${PROGRAM_NAME} cannot be run on its own" >&2
 			return "${EXIT_USAGE}"
 		fi
 		if [ "${command}" = --elilo-image ]; then
 			root_elilo_image
+		elif [ "${command}" = --elilo-check ]; then
+			[ -n "${2:-}" ] || return "${EXIT_USAGE}"
+			cycle_state_read
+			root_elilo_check "$2" "${3:-}"
 		else
 			cycle_state_read
 			root_run_begin && root_elilo_begin

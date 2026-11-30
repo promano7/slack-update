@@ -3006,7 +3006,7 @@ upgrade_result_line() {
 # upgrade_summary_kernel - after a failed or declined kernel check: do not
 # restart, what is missing, and how to fix it by hand.
 upgrade_summary_kernel() {
-	local rest point
+	local rest point initrd=0
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined) ;;
 	*) return 0 ;;
@@ -3014,22 +3014,31 @@ upgrade_summary_kernel() {
 	printf '\nDo not restart the machine: the kernel and bootloader check failed, so it may not boot.\n'
 	printf 'What is missing:\n'
 	rest=${RS_REASON_KERNEL#update-grub was declined; }
+	rest=${rest#the copy to the EFI partition was declined; }
 	while :; do
 		point=${rest%%; *}
 		printf '  - %s\n' "${point}"
+		case "${RS_BOOTLOADER}:${point}" in
+		# The names of files of the EFI partition are in other points.
+		elilo-efi:*/initrd-*" (version "*) initrd=1 ;;
+		elilo-efi:*) ;;
+		*initrd*) initrd=1 ;;
+		esac
 		[ "${point}" != "${rest}" ] || break
 		rest=${rest#*; }
 	done
 	printf 'To fix it by hand, as root:\n'
-	printf '  update-grub   writes grub.cfg again for the installed kernels\n'
-	case "${RS_REASON_KERNEL}" in
-	*initrd*) printf '  geninitrd     makes the missing initrd\n' ;;
-	esac
+	[ "${RS_BOOTLOADER}" = elilo-efi ] ||
+		printf '  update-grub   writes grub.cfg again for the installed kernels\n'
+	[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
 	case "${RS_REASON_KERNEL}" in
 	*"is not a directory"*)
 		printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
 		;;
 	esac
+	if [ "${RS_BOOTLOADER}" = elilo-efi ]; then
+		printf '  cp            copies the kernel and the initrd to the files that the default entry of elilo.conf names\n'
+	fi
 	printf 'Check the points above again after the fix, before you restart.\n'
 }
 
@@ -3428,6 +3437,9 @@ upgrade_summary_next() {
 		kernel_failed=1
 		next+=("fix the kernel and bootloader as shown above before you restart the machine; the next run of ${PROGRAM_NAME} upgrade checks them again")
 		;;
+	unchecked)
+		next+=("before you restart the machine, check what ELILO boots: ${PROGRAM_NAME} does not know it")
+		;;
 	esac
 	case "$1" in
 	completed | completed-with-warnings) ;;
@@ -3489,7 +3501,9 @@ upgrade_summary_next() {
 	restart) next+=("after the restart, rebuild the SBo kernel-module packages as shown above") ;;
 	after) next+=("rebuild the SBo kernel-module packages as shown above") ;;
 	esac
-	if [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${kernel_failed}" -eq 0 ]; then
+	if [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${RS_RESULT_KERNEL}" = unchecked ]; then
+		next+=("after that check, restart the machine")
+	elif [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${kernel_failed}" -eq 0 ]; then
 		next+=("restart the machine to use the new kernel")
 	fi
 	[ "${#next[@]}" -gt 0 ] || next+=("nothing: the installed packages match the mirror")
