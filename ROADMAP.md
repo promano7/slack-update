@@ -8,7 +8,7 @@ it, and [docs/manual.md](docs/manual.md) is its manual.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-29):** Milestones 0 to 9 are closed. Milestone 1 closed
+**Status (2026-11-30):** Milestones 0 to 9 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -66,13 +66,16 @@ on 2026-11-29 (fact 184). Milestone 10 (publication; D33 and D34 settled, design
 `docs/superpowers/plans/2026-11-29-milestone-10.md`) began the same day: the man
 pages, the manual, the short README, the changelog and the release procedure were
 written, and version 0.1.0 was published on 2026-11-29 (fact 191). What is left of it
-waits for the Slackware 16.0 release and a second machine.
+waits for the Slackware 16.0 release and a second machine. Milestone 11 (ELILO, D35)
+began on 2026-11-30 with its design, and does not wait for the rest of Milestone 10.
 
 ## How to read this file
 
 - Milestones are done in order, and the first public version contains Milestones 1
-  to 9 (D33). A waiting period inside one milestone, such as "five real upgrades",
-  does not block building the next one.
+  to 9 (D33). Milestones 10 and 11 are the exception: what is left of 10 waits for
+  Slackware 16.0, 11 is built meanwhile, and neither holds the other back (D35). A
+  waiting period inside one milestone, such as "five real upgrades", does not block
+  building the next one.
 - A decision is settled by the author before the first task that depends on it.
   It then moves from "Open decisions" to the "Decision log".
 - A box is ticked only when the task is done and its result is recorded: in a
@@ -664,6 +667,13 @@ expected result in `make check` and every changed copy gives `unrecognised`; the
 tests of a plain system pass unchanged; the confirmation above shows the three
 cases that the design names. All met on 2026-11-29 (fact 184).
 
+Corrections after the milestone, not in 0.1.0; they wait for the next version:
+
+- [x] A read error on `CHECKSUMS.md5.asc` is a file that cannot be read, as the design
+      says, and not a file without the marker (2026-11-30; tests in
+      `tests/test-check-plus.sh`)
+- [x] Wrap the comment of `update_status_read` (2026-11-30)
+
 ## Milestone 10 - Publication
 
 The first public version contains Milestones 1 to 9 (D33). The tray is in it with
@@ -706,6 +716,30 @@ make targets of its own. The design is
 - [ ] Write the SlackBuild, `slack-desc` and `.info` files
 - [ ] Submit to SlackBuilds.org
 
+## Milestone 11 - ELILO
+
+Goal: `slack-update upgrade` runs on Slackware -current with ELILO on EFI, and after a
+kernel change it does not let the user restart into an EFI partition that still has the
+old kernel without saying so. No stock script updates ELILO (the note after fact 42).
+LILO is out of scope: it normally means BIOS, and would need another machine.
+
+- [x] Read `eliloconfig`, the documentation of `elilo` 3.16 and the stock kernel and
+      initrd scripts, and record the facts (2026-11-30, facts 192 to 198)
+- [ ] Settle D36 to D39, and write the design under `docs/design/`
+- [ ] Author: make a full VirtualBox clone with the machine off. The tests of this
+      milestone run there and not on the test machine, and not together with those of
+      Slackware 16.0
+- [ ] Author: set up ELILO on the clone, see it boot, and only then remove GRUB there;
+      record the facts
+- [ ] Build it, with tests with fakes in `make check` and its part of
+      `sudo make check-root`
+- [ ] README, manual and man page
+- [ ] Author: run `sudo make check-root`, and real runs on the clone, one of them with a
+      kernel change; record the facts
+- [ ] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix
+
+Exit criteria are settled with the design. The row is added only after a real run.
+
 ## Support matrix
 
 The table has one row per configuration. The last column lists the milestones
@@ -725,8 +759,9 @@ The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for the tray; Milestones 5 to 8 are listed on the desktops of
 their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
 runs 21 and 26 for Milestone 6, the exit run for Milestone 7; for Milestone 8
-the desktop that runs 27 and 28 rebuilt). Planned row, not started: Slackware
-16.0. slackpkg+ has no row (D32): the tool refuses to run as root there.
+the desktop that runs 27 and 28 rebuilt). Planned rows: Slackware 16.0 (Milestone 10),
+not started, and -current with ELILO on EFI (Milestone 11). slackpkg+ has no row
+(D32): the tool refuses to run as root there.
 
 ## Open decisions
 
@@ -736,6 +771,10 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
+| D36 | 11 | How is ELILO recognised as the bootloader that is used, and told from one that is only left on the disk, with a GRUB next to it? |
+| D37 | 11 | What is checked after a kernel change: the kernel and the initrd of the EFI partition against the installed ones, `elilo.conf`, the free space? |
+| D38 | 11 | What is offered when that check fails, where GRUB has `update-grub`? |
+| D39 | 11 | Does the tool copy files to the EFI partition itself, and how does the kernel that booted before stay bootable? |
 
 ## Decision log
 
@@ -806,3 +845,6 @@ settled decision moves to the decision log.
 | 2026-11-29 | D32: the corrections of `broken` and `check` ship with the first public version. The support matrix gets no row for slackpkg+, as a row allows commands as root; the README gives the version and the date of the measurement. |
 | 2026-11-29 | D33: the first public version contains Milestones 1 to 9, and the tray keeps make targets of its own. This replaces the decisions of 2026-11-10 (csb not in the first version) and 2026-11-11 (Milestones 1 to 3): the whole is what the real runs used, and a version without Milestones 4 to 8 would be a combination never run. |
 | 2026-11-29 | D34: the README becomes short, its detail moves to `docs/manual.md`, and the man pages are short reference pages. |
+| 2026-11-30 | D35 (the author's decision of 2026-11-29): slack-update will support ELILO, as Milestone 11. Its design comes before its code, and its row joins the gate only after a real run, on a full VirtualBox clone. It is built while the rest of Milestone 10 waits for Slackware 16.0; neither holds the other back, and their tests are not mixed. LILO stays out. |
+| 2026-11-30 | The copyright lines of the source files, tests, icons, desktop entries, man pages and Makefile name the author, Pablo Romano Gómez, and not a user name. The history, the tag `v0.1.0` and the documents are not changed. |
+| 2026-11-30 | The two corrections of stage 9b are not a 0.1.1: they wait for the next version. |
