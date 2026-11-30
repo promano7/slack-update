@@ -607,7 +607,7 @@ root_elilo_file() {
 # a copy to the EFI partition would correct all of it. RE_REASON is the reason of
 # a good one.
 root_elilo_judge() {
-	local package=${RS_ELILO_PACKAGE} initrd names rc record ver
+	local package=${RS_ELILO_PACKAGE} initrd names record ver found="" count=0
 	RE_FIXABLE=0 RE_REASON=""
 	root_elilo_read || return 0
 	elilo_fold "${RS_ELILO_FILES}"
@@ -622,25 +622,23 @@ root_elilo_judge() {
 		return 0
 	fi
 
-	elilo_target "${package}"
-	rc=$?
-	case "${rc}" in
-	0) ;;
-	2)
+	# Among all records: elilo_target does not see those without one version.
+	while IFS=$'\t' read -r record ver; do
+		cycle_pkg_split "${record}"
+		[ "${PK_NAME}" = "${package}" ] || continue
+		found=${record}
+		count=$((count + 1))
+	done < <(root_kernel_records)
+	if [ "${count}" -eq 0 ]; then
+		RE_POINTS=("the package ${package}, whose kernel the default entry of ${EC_FILE} boots, is not installed any more")
+		return 0
+	elif [ "${count}" -gt 1 ]; then
 		RE_POINTS=("more than one package called ${package} is installed")
 		return 0
-		;;
-	*)
-		RE_POINTS=("the package ${package}, whose kernel the default entry of ${EC_FILE} boots, is not installed any more")
-		# It is there, and elilo_kernels leaves it out.
-		while IFS=$'\t' read -r record ver; do
-			cycle_pkg_split "${record}"
-			[ "${PK_NAME}" = "${package}" ] || continue
-			RE_POINTS=("${record} does not list one kernel and the modules of one version")
-		done < <(root_kernel_records)
+	elif ! elilo_target "${package}"; then
+		RE_POINTS=("slack-update cannot tell the version of the package ${package} (${found}): reinstall the kernel package of Slackware")
 		return 0
-		;;
-	esac
+	fi
 
 	RE_FIXABLE=1
 	initrd=${EC_INITRD[EC_DEFAULT]}
@@ -783,6 +781,8 @@ RUN_MODULES_PACKAGES=
 RUN_LOST=""
 RUN_JOURNAL_FAILED=0
 RUN_KERNEL_OWED=""
+# The boot loader that the gate of this run accepted.
+RUN_BOOTLOADER=""
 # 1 once the step sbo has printed its heading (root_sbo_end).
 ROOT_SBO_BEGAN=0
 ROOT_SBO_WHY=""
@@ -899,7 +899,7 @@ root_preflight_review() {
 	local findings rc level code message entry blocked=0
 	local -a warns=()
 	ROOT_PF_BLOCKS=""
-	findings=$(cycle_preflight root)
+	findings=$(cycle_preflight root "${RUN_BOOTLOADER}")
 	rc=$?
 	while IFS=$'\t' read -r level code message; do
 		case "${level}" in
@@ -1026,7 +1026,7 @@ root_kernel_owed() {
 
 # root_run_begin - write run-state "in progress" at step prepare, with the
 # values of the previous run cleared except the releases of the last
-# completed run and what ELILO followed. When the kernel check is owed,
+# completed run, its boot loader and what ELILO followed. When the kernel check is owed,
 # result_kernel stays failed until this run checks the kernel, so that a run
 # that stops before the check still leaves it owed.
 root_run_begin() {
@@ -1036,7 +1036,8 @@ root_run_begin() {
 	args+=("started=${now}")
 	for key in ${CY_RS_KEYS}; do
 		case "${key}" in
-		state | step | started | last_release_* | upgrade_pending | modules_* | elilo_*) ;;
+		state | step | started | last_release_* | upgrade_pending | modules_* | \
+			bootloader | elilo_*) ;;
 		*) args+=("${key}=") ;;
 		esac
 	done
@@ -1088,23 +1089,40 @@ root_run_files() {
 	return 0
 }
 
+# root_loader_words BOOTLOADER - print it as text for the user.
+root_loader_words() {
+	case "$1" in
+	grub-efi) printf 'GRUB\n' ;;
+	elilo-efi) printf 'ELILO\n' ;;
+	several) printf 'more than one\n' ;;
+	*) printf 'none that is known\n' ;;
+	esac
+}
+
 # root_elilo_begin - write the boot loader of this run into run-state, and the
 # package that the default image of ELILO follows, before anything is changed;
-# elilo_package, elilo_sums and elilo_files are empty when it follows none.
+# elilo_package, elilo_sums and elilo_files are empty when it follows none. Stop
+# the run at prepare, with run-state as it is, when the boot loader is not the
+# one that the gate accepted (RUN_BOOTLOADER).
 root_elilo_begin() {
-	local bootloader
+	local bootloader why
 	EF_PACKAGE="" EF_SUMS="" EF_FILES=""
 	bootloader=$(cycle_bootloader)
-	case "${bootloader}" in
-	grub-efi) ;;
-	elilo-efi)
+	if [ "${bootloader}" = elilo-efi ]; then
 		# Again, as that was in a subshell.
 		elilo_find
-		if [ "${EL_STATE}" = elilo-efi ] && elilo_conf_read; then
-			elilo_follow
-		fi
+		bootloader=${EL_STATE}
+	fi
+	case "${bootloader}:${RUN_BOOTLOADER}" in
+	grub-efi:grub-efi) ;;
+	elilo-efi:elilo-efi) ! elilo_conf_read || elilo_follow ;;
+	*)
+		why="the boot loader changed while the run began (before: $(root_loader_words "${RUN_BOOTLOADER}"), now: $(root_loader_words "${bootloader}")), and nothing was upgraded"
+		printf 'slack-update: %s\n' "${why}" >&2
+		printf 'slack-update: Check that /boot/efi is mounted and that the boot entries are those you want, then run slack-update upgrade again.\n' >&2
+		root_stop failed prepare "${why}"
+		return 1
 		;;
-	*) bootloader="" ;;
 	esac
 	root_state_save prepare "bootloader=${bootloader}" "elilo_package=${EF_PACKAGE}" \
 		"elilo_sums=${EF_SUMS}" "elilo_files=${EF_FILES}"
@@ -1457,14 +1475,11 @@ root_step_clean_system() {
 # is a warning.
 root_step_kernel() {
 	local out verdict points="" reason iso start line mode="" what="the new kernel is"
-	local elilo=0 check=root_kernel_check
+	local elilo=0
 	[ -f "${RUN_DIR}/kernel-before" ] || return 0
 	cycle_state_write step=kernel || true
 	printf '\n==> kernel and bootloader check\n'
-	if [ "${RS_BOOTLOADER}" = elilo-efi ]; then
-		elilo=1
-		check=root_elilo_check
-	fi
+	[ "${RS_BOOTLOADER}" != elilo-efi ] || elilo=1
 	if [ -n "${RUN_KERNEL_OWED}" ]; then
 		if [ "${elilo}" -eq 1 ]; then
 			printf 'What ELILO boots is checked again: %s.\n' "${RUN_KERNEL_OWED}"
@@ -1476,7 +1491,11 @@ root_step_kernel() {
 	fi
 	root_now_iso iso
 	start=${SECONDS}
-	out=$("${check}" "${RUN_DIR}/kernel-before" ${mode:+"${mode}"})
+	case "${RS_BOOTLOADER}" in
+	grub-efi) out=$(root_kernel_check "${RUN_DIR}/kernel-before" ${mode:+"${mode}"}) ;;
+	elilo-efi) out=$(root_elilo_check "${RUN_DIR}/kernel-before" ${mode:+"${mode}"}) ;;
+	*) out="failed"$'\n'"the boot loader of this run is not known" ;;
+	esac
 	verdict=${out%%$'\n'*}
 	[[ ${out} != *$'\n'* ]] || points=${out#*$'\n'}
 	case "${verdict}" in
@@ -1491,9 +1510,6 @@ root_step_kernel() {
 			! root_kernel_running_gone || RUN_RESTART=1
 		elif root_kernel_restart_needed "${RUN_DIR}/kernel-before"; then
 			RUN_RESTART=1
-		fi
-		if [ "${verdict}" = unchecked ]; then
-			RUN_WARNINGS+=("slack-update does not know the kernel that ELILO boots")
 		fi
 		;;
 	declined | failed)
@@ -1523,6 +1539,8 @@ root_step_kernel() {
 		done <<<"${points:-${reason}}"
 		if [ "${elilo}" -eq 1 ]; then
 			printf 'slack-update: To fix it by hand: reinstall the kernel package when its module directory is missing, make the initrd again with geninitrd when it is missing, and then copy the kernel and the initrd to the files that the default entry of elilo.conf names.\n' >&2
+		elif [ -z "${RS_BOOTLOADER}" ]; then
+			printf 'slack-update: Check by hand that the boot loader starts an installed kernel, with its modules and initrd.\n' >&2
 		else
 			printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
 		fi
@@ -3175,6 +3193,8 @@ root_run_end_state() {
 	local -a warnings=()
 	END_STEP=""
 	END_REASON=""
+	[ "${RUN_RESULT[kernel]:-}" != unchecked ] ||
+		warnings+=("slack-update does not know the kernel that ELILO boots")
 	[ "${RUN_GUARD_SKIPPED}" -eq 0 ] || warnings+=("clean-system skipped by its guard")
 	[ "${END_DOTNEW}" -eq 0 ] || warnings+=("${END_DOTNEW} .new file(s) left in ${CY_ETC}")
 	[ "${RUN_RESTART}" -eq 0 ] || warnings+=("a restart is needed for the new kernel")
@@ -3372,6 +3392,7 @@ root_run() {
 	umask 022
 	root_run_args "$@" || return "${EXIT_USAGE}"
 	cycle_lock_take >&2 || return "${EXIT_REFUSED}"
+	RUN_BOOTLOADER=$(cycle_bootloader)
 	root_preflight_review
 	rc=$?
 	if [ "${rc}" -ne 0 ]; then
@@ -3562,6 +3583,7 @@ root_main() {
 			root_elilo_check "$2" "${3:-}"
 		else
 			cycle_state_read
+			RUN_BOOTLOADER=$(cycle_bootloader)
 			root_run_begin && root_elilo_begin
 		fi
 		;;

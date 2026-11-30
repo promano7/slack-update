@@ -3589,7 +3589,8 @@ upgrade_summary() {
 	"" | 0) ;;
 	*) printf '\n%s .new file(s) left in %s.\n' "${RS_DOTNEW}" "${CY_ETC}" ;;
 	esac
-	if [ "${RS_RESTART_NEEDED}" = 1 ]; then
+	# With unchecked, the first thing is to look at what ELILO boots (Next).
+	if [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${RS_RESULT_KERNEL}" != unchecked ]; then
 		printf '\nA restart is needed to use the new kernel.\n'
 	fi
 	upgrade_summary_modules

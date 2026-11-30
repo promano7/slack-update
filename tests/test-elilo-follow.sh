@@ -939,6 +939,15 @@ begin() {
 		"$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)|$(state_get elilo_files)"
 }
 
+# refused NAME WORDS - a run does not begin, and the keys stay.
+refused() {
+	run_root --elilo-begin
+	assert_equal "begin, $1: status" 1 "${STATUS}"
+	assert_contains "begin, $1: the message" "now: $2)" "${ERR}"
+	assert_equal "begin, $1" "elilo-efi|kernel-generic|${SUMS}|${FILES}" \
+		"$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)|$(state_get elilo_files)"
+}
+
 # The run-state of a run of 0.1.0.
 STATE_010="format=1
 state=completed
@@ -994,11 +1003,11 @@ fresh_follow
 printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
 	"elilo_sums=${SUMS}" "elilo_files=${FILES}" >"${STATE}"
 efi_var BootNext 0300
-begin "unknown" "" "" ""
+refused "unknown" "none that is known"
 printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
 	"elilo_sums=${SUMS}" "elilo_files=${FILES}" >"${STATE}"
 : >"${R}/etc/lilo.conf"
-begin "several" "" "" ""
+refused "several" "more than one"
 # GRUB, after ELILO was removed.
 fresh_follow
 printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
@@ -1020,7 +1029,7 @@ rm -r "${ESP:?}/EFI/Slackware"
 chmod 777 "${R}/var/log/slack-update"
 run_root run </dev/null
 chmod 755 "${R}/var/log/slack-update"
-assert_equal "a run that stops at its journal" "failed||kernel-generic|${SUMS}|${FILES}" \
+assert_equal "a run that stops at its journal" "failed|elilo-efi|kernel-generic|${SUMS}|${FILES}" \
 	"$(state_get state)|$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)|$(state_get elilo_files)"
 
 # What run-state holds is data.

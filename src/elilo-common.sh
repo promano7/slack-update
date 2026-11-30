@@ -531,10 +531,11 @@ elilo_conf_bad() {
 	return 1
 }
 
-# elilo_conf_cut TEXT - set EL_TEXT to TEXT, cut when it is long.
+# elilo_conf_cut TEXT - set EL_TEXT to TEXT of the file for a reason: cut when it
+# is long, and without a ;, which separates reasons.
 elilo_conf_cut() {
-	EL_TEXT=$1
-	[ "${#1}" -le 20 ] || EL_TEXT=${1:0:20}...
+	EL_TEXT=${1//;/"?"}
+	[ "${#1}" -le 20 ] || EL_TEXT=${EL_TEXT:0:20}...
 }
 
 # elilo_conf_load - find and read the configuration: set EC_FILE, and EL_TEXT

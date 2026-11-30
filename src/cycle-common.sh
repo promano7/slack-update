@@ -353,9 +353,10 @@ ${name}"*) ;;
 	printf 'plain\n'
 }
 
-# cycle_gate - compare the machine with the support table (release current,
-# bootloader grub-efi, variant plain). Print one line per mismatch, naming
-# the value found. Return 0 when the row matches.
+# cycle_gate [BOOTLOADER] - compare the machine with the support table (release
+# current, bootloader grub-efi, variant plain). Print one line per mismatch,
+# naming the value found. Return 0 when the row matches. BOOTLOADER is what
+# cycle_bootloader printed, for a caller that has to know what was accepted.
 cycle_gate() {
 	local ok=0 installed mirror_release bootloader variant count=0 url="" line
 
@@ -384,7 +385,8 @@ cycle_gate() {
 		fi
 	fi
 
-	bootloader=$(cycle_bootloader)
+	bootloader=${1:-}
+	[ -n "${bootloader}" ] || bootloader=$(cycle_bootloader)
 	if [ "${bootloader}" != grub-efi ]; then
 		printf 'bootloader is %s; only grub-efi is supported\n' "${bootloader}"
 		ok=1
@@ -914,10 +916,11 @@ cycle_pf_elilo() {
 		"slack-update does not copy the kernel that ELILO boots (${why}); after a kernel change the copy is yours"
 }
 
-# cycle_preflight MODE - print one finding per line, "LEVEL<TAB>CODE<TAB>
+# cycle_preflight MODE [BOOTLOADER] - print one finding per line, "LEVEL<TAB>CODE<TAB>
 # MESSAGE", in the order of the table of the design. MODE is "user" (the front
 # end; the run lock is tested) or "root" (the root phase, which holds the run
-# lock itself and trusts nothing found before). Return 0 when no finding is a
+# lock itself and trusts nothing found before). BOOTLOADER is for cycle_gate.
+# Return 0 when no finding is a
 # block. Reads run-state itself, so the state of the previous run must not
 # have been changed yet.
 cycle_preflight() {
@@ -932,7 +935,7 @@ cycle_preflight() {
 	fi
 	while IFS= read -r line; do
 		cycle_pf_emit block gate "${line}"
-	done < <(cycle_gate)
+	done < <(cycle_gate "${2:-}")
 	cycle_pf_elilo "${mode}"
 	if [ "${mode}" = user ] && cycle_lock_held; then
 		cycle_pf_emit block run-lock "another run of slack-update is in progress"

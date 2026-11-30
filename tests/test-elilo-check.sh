@@ -32,16 +32,22 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
-# The programs under test: the gate accepts ELILO, and the copy is a fake one
-# that is counted in FAKE_COPY_LOG and runs FAKE_COPY_RUN.
+# The programs under test: the gate accepts ELILO, the copy is a fake one that is
+# counted in FAKE_COPY_LOG and runs FAKE_COPY_RUN, and FAKE_PREPARE_RUN is run
+# between the gate and what the beginning of a run finds.
 programs=$(mktemp -d)
-gate='s/^\(\tif \[ "${bootloader}" != \)grub-efi \]; then$/\1elilo-efi ]; then/'
+gate='s/^\tif \[ "${bootloader}" != grub-efi \]; then$/\tif [ "${bootloader}" != grub-efi ] \&\& [ "${bootloader}" != elilo-efi ]; then/'
 sed -e "${gate}" "${SLACK_UPDATE}" >"${programs}/slack-update"
 sed -e "${gate}" -e '/^main "\$@"; exit \$?$/i\
 root_elilo_copy() {\
 	printf "copy\\n" >>"${FAKE_COPY_LOG}"\
 	printf "Copy these files?\\n"\
 	eval "${FAKE_COPY_RUN}"\
+}\
+eval "real_$(declare -f root_run_files)"\
+root_run_files() {\
+	eval "${FAKE_PREPARE_RUN:-}"\
+	real_root_run_files\
 }\
 ' "${SLACK_UPDATE_ROOT_PHASE_BUILT}" >"${programs}/slack-update-root"
 chmod 755 "${programs}"/*
@@ -69,6 +75,7 @@ fresh() {
 		>"${R}/var/lib/slackpkg/pkglist"
 	export FAKE_COPY_LOG="${FIXTURE}/copy.log"
 	export FAKE_COPY_RUN="RE_WHY='the copy cannot be made'; return 1"
+	export FAKE_PREPARE_RUN=""
 }
 
 # begin - what the beginning of a run keeps: the kernel records, and what ELILO
@@ -287,7 +294,12 @@ begin
 pkg_remove "${GENERIC}"
 pkg_add "${GENERIC_NEW}" boot/vmlinuz-7.3.7
 check "a record without modules" no "failed
-${GENERIC_NEW} does not list one kernel and the modules of one version"
+slack-update cannot tell the version of the package kernel-generic (${GENERIC_NEW}): reinstall the kernel package of Slackware"
+fresh
+begin
+pkg_add "${GENERIC_NEW}" boot/vmlinuz-7.3.7
+check "two records of the package, one without modules" no "failed
+more than one package called kernel-generic is installed"
 
 # A backup of the old kernel, with which the image is complete.
 fresh
@@ -343,6 +355,11 @@ copied 7.3.7
 cp "${CONF}" "${FIXTURE}/conf"
 printf 'surprise\n' >>"${CONF}"
 changed "not understood" "line 10 is not understood (unknown option 'surprise')"
+: >"${CONF}"
+printf 'a; %s\n' 'b;c' >"${CONF}"
+changed "a ; in it" "line 1 is not understood (unknown option 'a? b?c')"
+printf 'default="x; y"\nimage=vmlinuz\nlabel=one\n' >"${CONF}"
+changed "a ; in a label" "line 1 is not understood (no image has exactly the label 'x? y')"
 : >"${CONF}"
 changed "empty" "it is not understood (it has no image)"
 sed 's/vmlinuz$/kernel/' "${FIXTURE}/conf" >"${CONF}"
@@ -672,7 +689,7 @@ program upgrade-all run "$(upgrade_script 0)"
 run_with $'y\n'
 assert_equal "run, unchecked: a warning" "1 completed-with-warnings  unchecked 1" "$(result)"
 assert_equal "run, unchecked: the reason of the run" \
-	"a restart is needed for the new kernel; ${WARNING}" "$(state_get reason)"
+	"${WARNING}; a restart is needed for the new kernel" "$(state_get reason)"
 assert_equal "run, unchecked: the reason" \
 	"what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd" \
 	"$(state_get reason_kernel)"
@@ -727,10 +744,88 @@ assert_equal "run, complete and none followed, the running kernel is gone: a res
 cycle_fixture_new
 STATE="${R}/var/lib/slack-update/run-state"
 rm -f "${R}/boot/efi/EFI/Slackware/elilo.conf"
-printf 'format=1\nstate=failed\nstep=kernel\nresult_kernel=declined\nbootloader=grub-efi\n' >"${STATE}"
-OUT=$("${REAL_ROOT_PHASE}" run 2>&1 </dev/null)
-assert_contains "GRUB: the text of a declined check" \
-	"Every installed kernel is checked again: update-grub was declined in the previous run." "${OUT}"
+for key in bootloader=grub-efi reason=x; do
+	# The second is of 0.1.0, which wrote no boot loader.
+	printf 'format=1\nstate=failed\nstep=kernel\nresult_kernel=declined\n%s\n' "${key}" >"${STATE}"
+	OUT=$("${REAL_ROOT_PHASE}" run 2>&1 </dev/null)
+	assert_contains "GRUB: the text of a declined check, ${key}" \
+		"Every installed kernel is checked again: update-grub was declined in the previous run." "${OUT}"
+done
+
+# --- the boot loader changes after the gate ---
+
+# keys - the keys of run-state about the boot loader.
+keys() {
+	printf '%s|%s|%s|%s\n' "$(state_get bootloader)" "$(state_get elilo_package)" \
+		"$(state_get elilo_sums)" "$(state_get elilo_files)"
+}
+
+# stopped NAME BEFORE NOW - the run with FAKE_PREPARE_RUN stops at prepare, with
+# BEFORE and NOW in its reason, and the keys of run-state are as they were.
+stopped() {
+	local before
+	before=$(keys)
+	next_run
+	run_with $'y\n'
+	assert_equal "boot loader, $1: stopped at prepare" "2 failed prepare" \
+		"${STATUS} $(state_get state) $(state_get step)"
+	assert_equal "boot loader, $1: the reason" \
+		"the boot loader changed while the run began (before: $2, now: $3), and nothing was upgraded" \
+		"$(state_get reason)"
+	assert_contains "boot loader, $1: the message" "(before: $2, now: $3)" "${ERR}"
+	assert_equal "boot loader, $1: the keys" "${before}" "$(keys)"
+	assert_equal "boot loader, $1: slackpkg was not called" no \
+		"$([ -e "${FAKE_SLACKPKG_DIR}/calls.log" ] && echo yes || echo no)"
+	assert_equal "boot loader, $1: no check" "" "$(state_get result_kernel)"
+	assert_equal "boot loader, $1: no word of grub.cfg" 0 \
+		"$(printf '%s\n' "${OUT}${ERR}" | grep -c 'grub\.cfg')"
+}
+
+# loader_run - a fresh fixture after a run, with its keys in run-state.
+loader_run() {
+	new_run
+	run_with $'y\n'
+	assert_equal "boot loader: the run before" "0 completed  none 0" "$(result)"
+}
+loader_run
+FAKE_PREPARE_RUN="sed -i '/efi/d' '${R}/proc/self/mountinfo'"
+stopped "/boot/efi unmounted" ELILO "none that is known"
+loader_run
+FAKE_PREPARE_RUN="printf 'x' >'${EFIVARS}/BootNext-${EFI_VENDOR}'"
+stopped "BootNext" ELILO "none that is known"
+loader_run
+FAKE_PREPARE_RUN=": >'${R}/etc/lilo.conf'"
+stopped "lilo.conf" ELILO "more than one"
+loader_run
+FAKE_PREPARE_RUN="rm -r '${ESP}/EFI/Slackware'"
+stopped "GRUB instead of ELILO" ELILO GRUB
+loader_run
+mv "${ESP}/EFI/Slackware" "${FIXTURE}/Slackware"
+FAKE_PREPARE_RUN="cp -r '${FIXTURE}/Slackware' '${ESP}/EFI/Slackware'"
+stopped "ELILO instead of GRUB" GRUB ELILO
+loader_run
+FAKE_PREPARE_RUN="cycle_bootloader() { echo elilo-efi; }; sed -i '/efi/d' '${R}/proc/self/mountinfo'"
+stopped "between its two looks" ELILO "none that is known"
+# An owed check stays owed.
+loader_run
+sed -i '/^result_kernel/d' "${STATE}"
+printf 'result_kernel=declined\n' >>"${STATE}"
+FAKE_PREPARE_RUN="rm -r '${ESP}/EFI/Slackware'"
+next_run
+run_with $'y\n'
+assert_equal "boot loader, an owed check" "2 failed prepare failed 0" "$(result)"
+assert_equal "boot loader, an owed check: its reason" \
+	"the copy to the EFI partition was declined in the previous run; the kernel has not been checked again yet" \
+	"$(state_get reason_kernel)"
+# The check does not take an unknown boot loader for GRUB.
+new_run
+FAKE_PREPARE_RUN='root_elilo_begin() { :; }'
+run_with $'y\n'
+assert_equal "no boot loader at the check" "2 failed kernel failed 0" "$(result)"
+assert_equal "no boot loader at the check: the reason" "the boot loader of this run is not known" \
+	"$(state_get reason_kernel)"
+assert_equal "no boot loader at the check: no word of GRUB" 0 \
+	"$(printf '%s\n' "${OUT}${ERR}" | grep -c -i grub)"
 
 # --- the summary of the front end ---
 
@@ -765,7 +860,7 @@ assert_contains "summary, unchecked: what is next" \
 	"  - before you restart the machine, check what ELILO boots: slack-update does not know it
   - after that check, restart the machine" "${SUMMARY}"
 assert_equal "summary, unchecked: no failure, no GRUB" 0 \
-	"$(printf '%s\n' "${SUMMARY}" | grep -c -i -e grub -e 'do not restart' -e 'to use the new kernel$')"
+	"$(printf '%s\n' "${SUMMARY}" | grep -c -i -e grub -e 'do not restart' -e 'to use the new kernel')"
 
 new_upgrade
 FAKE_COPY_RUN='return 2'
@@ -777,6 +872,18 @@ assert_contains "summary, declined: the points" "What is missing:
   - ${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img" "${SUMMARY}"
 assert_equal "summary, declined: no GRUB, and no initrd is missing" 0 \
 	"$(printf '%s\n' "${SUMMARY}" | grep -c -i -e grub -e geninitrd)"
+
+# A run after it that stops before it knows its boot loader.
+next_run
+chmod 777 "${R}/var/log/slack-update"
+printf 'y\ny\n\n' >"${FIXTURE}/answers"
+run_cycle upgrade <"${FIXTURE}/answers"
+chmod 755 "${R}/var/log/slack-update"
+SUMMARY=$(printf '%s\n' "${OUT}" | sed -n '/^==> Summary of the run$/,$p')
+assert_equal "summary, stopped at prepare" "2 failed prepare failed elilo-efi" \
+	"${STATUS} $(state_get state) $(state_get step) $(state_get result_kernel) $(state_get bootloader)"
+assert_contains "summary, stopped at prepare: do not restart" "Do not restart the machine" "${SUMMARY}"
+assert_equal "summary, stopped at prepare: no GRUB" 0 "$(printf '%s\n' "${SUMMARY}" | grep -c -i grub)"
 
 new_upgrade
 program upgrade-all run "$(upgrade_script 0)
