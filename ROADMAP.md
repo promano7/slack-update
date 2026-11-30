@@ -727,6 +727,8 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       initrd scripts, and record the facts (2026-11-30, facts 192 to 198)
 - [x] Settle D36 to D39, and write the design (2026-11-30;
       [docs/design/milestone-11-elilo.md](docs/design/milestone-11-elilo.md))
+- [x] Write the plan (2026-11-30;
+      [2026-11-30-milestone-11.md](docs/superpowers/plans/2026-11-30-milestone-11.md))
 - [ ] Author: make a full VirtualBox clone with the machine off. The tests of this
       milestone run there and not on the test machine, and not together with those of
       Slackware 16.0
