@@ -1,0 +1,1119 @@
+#!/bin/bash
+#
+# Tests of the copy to the EFI partition (D38 and D39) and of what the user reads
+# about it, through the hidden test command --elilo-check of the root phase, whole
+# runs of the root phase and the summary of the front end.
+#
+# Copyright (C) 2026 Pablo Romano Gómez
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+set -u
+
+tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=tests/lib.sh
+. "${tests_dir}/lib.sh"
+# shellcheck source=tests/cycle-fixture.sh
+. "${tests_dir}/cycle-fixture.sh"
+# shellcheck source=tests/elilo-fixture.sh
+. "${tests_dir}/elilo-fixture.sh"
+
+: "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
+: "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
+
+# The programs under test: the gate accepts ELILO. Nothing else is changed.
+programs=$(mktemp -d)
+gate='s/^\tif \[ "${bootloader}" != grub-efi \]; then$/\tif [ "${bootloader}" != grub-efi ] \&\& [ "${bootloader}" != elilo-efi ]; then/'
+sed -e "${gate}" "${SLACK_UPDATE}" >"${programs}/slack-update"
+sed -e "${gate}" "${SLACK_UPDATE_ROOT_PHASE_BUILT}" >"${programs}/slack-update-root"
+chmod 755 "${programs}"/*
+SLACK_UPDATE_ROOT_PHASE_BUILT=${programs}/slack-update-root
+SLACK_UPDATE=${programs}/slack-update
+# In place of the trap of the fixture, with what that one does.
+trap 'run_lock_release; fixture_cleanup; rm -rf -- "${programs}"' EXIT
+
+GENERIC=kernel-generic-7.3.4-x86_64-1
+TEST_PATH=${PATH}
+
+# fresh - a new fixture that boots ELILO and follows kernel-generic 7.3.4.
+fresh() {
+	elilo_fixture_new
+	PATH=${TEST_PATH}
+	ESP="${R}/boot/efi"
+	DIR="${ESP}/EFI/Slackware"
+	CONF="${DIR}/elilo.conf"
+	IMAGE="${DIR}/vmlinuz"
+	INITRD="${DIR}/initrd.gz"
+	KERNEL_NEW="${R}/boot/vmlinuz-7.3.7"
+	INITRD_NEW="${R}/boot/initrd-7.3.7.img"
+	PKGS="${R}/var/lib/pkgtools/packages"
+	STATE="${R}/var/lib/slack-update/run-state"
+	printf 'slackware64 kernel-generic 7.3.4 x86_64 1 %s ./slackware64/a txz\n' "${GENERIC}" \
+		>"${R}/var/lib/slackpkg/pkglist"
+	# A file of another system, and one of the user.
+	esp_file EFI/Other/vmlinuz 'another system'
+	esp_file EFI/Slackware/notes.txt 'mine'
+}
+
+# begin - what the beginning of a run keeps: the kernel records, and what ELILO
+# follows.
+begin() {
+	run_root --kernel-records
+	printf '%s\n' "${OUT}" >"${FIXTURE}/before"
+	run_root --elilo-begin
+}
+
+# upgrade_kernel VER - replace kernel-generic 7.3.4, as upgradepkg and geninitrd
+# do; what ELILO boots stays.
+upgrade_kernel() {
+	pkg_remove "${GENERIC}"
+	rm -rf "${R:?}/lib/modules/7.3.4" "${R:?}/boot/vmlinuz-7.3.4" "${R:?}/boot/initrd-7.3.4.img"
+	pkg_add "kernel-generic-$1-x86_64-1" "boot/vmlinuz-$1" "lib/modules/$1/"
+	mkdir -p "${R}/lib/modules/$1"
+	printf 'kernel %s\n' "$1" >"${R}/boot/vmlinuz-$1"
+	printf 'initrd %s\n' "$1" >"${R}/boot/initrd-$1.img"
+}
+
+# owing - a fixture in which a run upgraded the kernel and the copy is due.
+owing() {
+	fresh
+	[ -z "${1:-}" ] || eval "$1"
+	begin
+	upgrade_kernel 7.3.7
+}
+
+# state_get KEY - the value of KEY in run-state.
+state_get() {
+	sed -n "s/^$1=//p" "${STATE}"
+}
+
+# esp_list - every entry of the EFI partition, with the sum of each file.
+esp_list() {
+	(
+		cd "${ESP}" || exit
+		find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2
+		find . ! -type f -printf '%y %p %l\n' | LC_ALL=C sort
+	)
+}
+
+# left - the names that a copy leaves behind.
+left() {
+	find "${ESP}" -name '*.slack-update' -printf '%f\n'
+}
+
+# check ANSWER [all] - run the check with ANSWER on standard input. Sets VERDICT
+# and BEFORE, the EFI partition before it.
+check() {
+	BEFORE=$(esp_list)
+	printf '%s' "$1" >"${FIXTURE}/answer"
+	run_root --elilo-check "${FIXTURE}/before" ${2:+"$2"} <"${FIXTURE}/answer"
+	VERDICT=${OUT%%$'\n'*}
+}
+
+asked() {
+	case "${ERR}" in
+	*"Copy these files to the EFI partition now?"*) echo yes ;;
+	*) echo no ;;
+	esac
+}
+
+# unchanged NAME - the EFI partition is as it was before the check.
+unchanged() {
+	assert_equal "$1: the EFI partition is as it was" "${BEFORE}" "$(esp_list)"
+}
+
+# copied_only NAME FILE... - the EFI partition is as before but for FILEs, which
+# are the kernel and the initrd of 7.3.7.
+copied_only() {
+	local name=$1 file expected=${BEFORE} sum
+	shift
+	for file in "$@"; do
+		case "${file}" in
+		*/vmlinuz* | */VMLINUZ) sum=$(sha256sum <"${KERNEL_NEW}") ;;
+		*) sum=$(sha256sum <"${INITRD_NEW}") ;;
+		esac
+		expected=$(F=".${file#"${ESP}"}" S=${sum%% *} awk '
+			{ if (substr($0, 67) == ENVIRON["F"]) print ENVIRON["S"] "  " ENVIRON["F"]; else print }' \
+			<<<"${expected}")
+	done
+	assert_equal "${name}: these files, and no other" "${expected}" "$(esp_list)"
+}
+
+# fake COMMAND NTH PATTERN SCRIPT - put a COMMAND first in PATH that runs SCRIPT
+# when an argument matches PATTERN for the NTH time, and then what the real one
+# does.
+fake() {
+	local real
+	real=$(PATH=${TEST_PATH} command -v "$1")
+	mkdir -p "${FIXTURE}/bin"
+	cat >"${FIXTURE}/bin/$1" <<END
+#!/bin/bash
+for arg; do
+	case "\${arg}" in
+	$3)
+		echo x >>'${FIXTURE}/bin/$1.calls'
+		if [ "\$(wc -l <'${FIXTURE}/bin/$1.calls')" -eq $2 ]; then
+			$4
+		fi
+		break
+		;;
+	esac
+done
+exec ${real} "\$@"
+END
+	chmod 755 "${FIXTURE}/bin/$1"
+	PATH=${FIXTURE}/bin:${TEST_PATH}
+}
+
+unfake() {
+	PATH=${TEST_PATH}
+	rm -rf "${FIXTURE:?}/bin"
+}
+
+POINT_KERNEL="@R@/boot/efi/EFI/Slackware/vmlinuz is not a copy of @R@/boot/vmlinuz-7.3.7"
+POINT_INITRD="@R@/boot/efi/EFI/Slackware/initrd.gz is not a copy of @R@/boot/initrd-7.3.7.img"
+
+# output_is NAME EXPECTED - the whole output, with @R@ for the fake root.
+output_is() {
+	assert_equal "$1" "${2//@R@/"${R}"}" "${OUT}"
+}
+
+# --- the question ---
+owing
+check ''
+assert_equal "the question, word for word" \
+	'The default entry of /boot/efi/EFI/Slackware/elilo.conf does not boot the installed kernel 7.3.7.
+  /boot/vmlinuz-7.3.7     -> /boot/efi/EFI/Slackware/vmlinuz
+  /boot/initrd-7.3.7.img  -> /boot/efi/EFI/Slackware/initrd.gz
+Copy these files to the EFI partition now? [y/N] ' "${ERR//"${R}"/}"
+output_is "end of input: declined" "declined
+${POINT_KERNEL}
+${POINT_INITRD}"
+unchanged "end of input"
+for answer in n N "" yes no Y? ' y' 1; do
+	check "${answer}"$'\n'
+	assert_equal "the answer '${answer}': declined" declined "${VERDICT}"
+	unchanged "the answer '${answer}'"
+done
+printf 'kernel 7.3.7\n' >"${IMAGE}"
+check $'n\n'
+assert_equal "only the initrd differs: it is the only one listed" \
+	'The default entry of /boot/efi/EFI/Slackware/elilo.conf does not boot the installed kernel 7.3.7.
+  /boot/initrd-7.3.7.img  -> /boot/efi/EFI/Slackware/initrd.gz
+Copy these files to the EFI partition now? [y/N] ' "${ERR//"${R}"/}"
+
+# --- yes ---
+OK_NEW="fixed
+files copied to the EFI partition; ELILO boots the installed kernel 7.3.7, with its modules and initrd"
+owing
+check $'y\n'
+assert_equal "yes: fixed" "${OK_NEW}" "${OUT}"
+copied_only "yes" "${IMAGE}" "${INITRD}"
+assert_equal "yes: the kernel" "kernel 7.3.7" "$(cat "${IMAGE}")"
+assert_equal "yes: the initrd" "initrd 7.3.7" "$(cat "${INITRD}")"
+assert_equal "yes: nothing is left" "" "$(left)"
+check '' all
+assert_equal "yes: the next check asks nothing" "ok no" "${VERDICT} $(asked)"
+owing
+check $'Y\n'
+assert_equal "Y: fixed" "${OK_NEW}" "${OUT}"
+owing
+printf 'kernel 7.3.7\n' >"${IMAGE}"
+check $'y\n'
+assert_equal "only the initrd: fixed" "${OK_NEW}" "${OUT}"
+copied_only "only the initrd" "${INITRD}"
+owing
+printf 'initrd 7.3.7\n' >"${INITRD}"
+check $'y\n'
+assert_equal "only the kernel: fixed" "${OK_NEW}" "${OUT}"
+copied_only "only the kernel" "${IMAGE}"
+
+# The names on the EFI partition are in upper case.
+owing 'mv "${IMAGE}" "${DIR}/VMLINUZ"; mv "${INITRD}" "${DIR}/INITRD.GZ"'
+check $'y\n'
+assert_equal "names in upper case: fixed" "${OK_NEW}" "${OUT}"
+assert_contains "names in upper case: the real names" " -> ${DIR}/VMLINUZ"$'\n' "${ERR}"
+copied_only "names in upper case" "${DIR}/VMLINUZ" "${DIR}/INITRD.GZ"
+assert_equal "names in upper case: the initrd" "initrd 7.3.7" "$(cat "${DIR}/INITRD.GZ")"
+
+# Without an initrd, only the kernel.
+owing "sed -i '/initrd/d' \"\${CONF}\""
+check $'y\n'
+assert_equal "no initrd in elilo.conf: fixed" \
+	"fixed
+files copied to the EFI partition; ELILO boots the installed kernel 7.3.7, with its modules" "${OUT}"
+copied_only "no initrd in elilo.conf" "${IMAGE}"
+
+# Another image with the same pair.
+owing "printf 'image=vmlinuz\n\tlabel=two\n\tinitrd=initrd.gz\n' >>\"\${CONF}\""
+check $'y\n'
+assert_equal "another image with the same pair: fixed" "${OK_NEW}" "${OUT}"
+owing "printf 'image=other\n\tlabel=two\n\tinitrd=other.gz\n' >>\"\${CONF}\""
+check $'y\n'
+assert_equal "another image with other files: fixed" "${OK_NEW}" "${OUT}"
+
+# A version in the name of the ELILO directory is no matter.
+owing 'mv "${DIR}" "${ESP}/EFI/Slackware-15.0"; DIR="${ESP}/EFI/Slackware-15.0"
+	CONF="${DIR}/elilo.conf" IMAGE="${DIR}/vmlinuz" INITRD="${DIR}/initrd.gz"
+	efi_entry 0004 1 "${EFI_GUID}" "\\EFI\\Slackware-15.0\\elilo.efi"
+	sed -i "s/Slackware/Slackware-15.0/" "${R}/proc/cmdline"'
+check $'y\n'
+assert_equal "a version in the directory: fixed" "${OK_NEW}" "${OUT}"
+
+# --- not offered ---
+
+# refused NAME RE_WHY [ANSWER] - failed with the two points and RE_WHY, nothing
+# asked and nothing changed, also with a yes.
+refused() {
+	check $'y\n'
+	output_is "$1: not offered" "failed
+${POINT_KERNEL}
+${POINT_INITRD}
+$2"
+	assert_equal "$1: not asked" no "$(asked)"
+	unchanged "$1"
+}
+NO_COPY="slack-update does not copy the files:"
+owing
+esp_mount ro,relatime
+refused "mounted read-only" "${NO_COPY} /boot/efi is mounted read-only"
+esp_mount rw,relatime vfat /dev/sda1 ro
+refused "a read-only file system" "${NO_COPY} /boot/efi is mounted read-only"
+owing
+rm "${IMAGE:?}"
+ln -s ../Other/vmlinuz "${IMAGE}"
+refused "a symbolic link as the kernel" "${NO_COPY} vmlinuz is not a file of the EFI partition"
+assert_equal "a symbolic link as the kernel: its target" "another system" "$(cat "${ESP}/EFI/Other/vmlinuz")"
+owing
+rm "${INITRD:?}"
+mkdir "${INITRD}"
+refused "a directory as the initrd" "${NO_COPY} initrd.gz is not a file of the EFI partition"
+owing
+rm "${IMAGE:?}"
+refused "no kernel on the EFI partition" "${NO_COPY} vmlinuz is not a file of the EFI partition"
+owing
+printf 'mine\n' >"${IMAGE}"
+refused "a kernel that changed" "${NO_COPY} @R@/boot/efi/EFI/Slackware/vmlinuz changed since the beginning of this run"
+owing
+printf 'mine\n' >"${INITRD}"
+refused "an initrd that changed" "${NO_COPY} @R@/boot/efi/EFI/Slackware/initrd.gz changed since the beginning of this run"
+owing
+printf 'format=1\nstate=in-progress\nbootloader=elilo-efi\nelilo_package=kernel-generic\nelilo_files=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz\n' >"${STATE}"
+refused "no sums in run-state" "${NO_COPY} @R@/boot/efi/EFI/Slackware/vmlinuz changed since the beginning of this run"
+owing "printf 'image=vmlinuz\n\tlabel=two\n\tinitrd=other.gz\n' >>\"\${CONF}\""
+refused "another image with another initrd" \
+	"${NO_COPY} another entry of elilo.conf has one of its files with another one"
+owing "printf 'image=vmlinuz.slack-update\n\tlabel=two\n' >>\"\${CONF}\"; esp_file EFI/Slackware/vmlinuz.slack-update mine"
+refused "an image with the name of a copy" \
+	"${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
+owing
+mkdir "${IMAGE}.slack-update"
+refused "a directory with the name of a copy" \
+	"${NO_COPY} @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update is in the way"
+owing
+mkfifo "${INITRD}.slack-update"
+refused "a pipe with the name of a copy" \
+	"${NO_COPY} @R@/boot/efi/EFI/Slackware/initrd.gz.slack-update is in the way"
+if [ "${EUID}" -ne 0 ]; then
+	owing
+	chmod 000 "${INITRD_NEW}"
+	refused "an initrd that cannot be read" "${NO_COPY} @R@/boot/initrd-7.3.7.img cannot be read"
+	chmod 644 "${INITRD_NEW}"
+else
+	printf '# skipped: root reads every file\n'
+fi
+owing
+: >"${KERNEL_NEW}"
+check $'y\n'
+output_is "an empty kernel" "failed
+@R@/boot/vmlinuz-7.3.7 is empty or not a regular file (version 7.3.7)
+${POINT_INITRD}"
+unchanged "an empty kernel"
+
+# versioned - a fixture whose elilo.conf has versions in the names of the files.
+versioned() {
+	owing 'sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
+		mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"; mv "${INITRD}" "${DIR}/initrd-7.3.4.img"
+		sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"
+		${1:-:}'
+}
+VERSION_POINTS="@R@/boot/efi/EFI/Slackware/vmlinuz-7.3.4 is not a copy of @R@/boot/vmlinuz-7.3.7
+@R@/boot/efi/EFI/Slackware/initrd-7.3.4.img is not a copy of @R@/boot/initrd-7.3.7.img
+${NO_COPY} vmlinuz-7.3.4 has a version in its name, so @R@/boot/efi/EFI/Slackware/elilo.conf must name the new ones"
+versioned
+check $'y\n'
+output_is "a version in the names" "failed
+${VERSION_POINTS}"
+unchanged "a version in the names"
+versioned
+rm "${R:?}/boot/initrd-7.3.7.img"
+check $'y\n'
+output_is "a version in the names, and no initrd" "failed
+@R@/boot/efi/EFI/Slackware/vmlinuz-7.3.4 is not a copy of @R@/boot/vmlinuz-7.3.7
+@R@/boot/initrd-7.3.7.img does not exist (version 7.3.7)
+${NO_COPY} vmlinuz-7.3.4 has a version in its name, so @R@/boot/efi/EFI/Slackware/elilo.conf must name the new ones"
+
+# --- free space ---
+owing
+export FAKE_DF_FREE=1024
+check $'y\n'
+output_is "not enough space" "failed
+${POINT_KERNEL}
+${POINT_INITRD}
+no file was replaced: 1025 KiB are needed on /boot/efi and 1024 KiB are free"
+unchanged "not enough space"
+export FAKE_DF_FREE=1025
+check $'y\n'
+assert_equal "just enough space" "${OK_NEW}" "${OUT}"
+owing
+truncate -s 5000000 "${KERNEL_NEW}"
+truncate -s 1000000 "${INITRD_NEW}"
+export FAKE_DF_FREE=6883
+check $'y\n'
+assert_contains "the size of both files" "6884 KiB are needed on /boot/efi and 6883 KiB are free" "${OUT}"
+export FAKE_DF_FREE=6884
+check $'y\n'
+assert_equal "both fit" fixed "${VERDICT}"
+owing
+truncate -s 5000000 "${KERNEL_NEW}"
+cp "${KERNEL_NEW}" "${IMAGE}"
+export FAKE_DF_FREE=1025
+check $'y\n'
+assert_equal "only what is copied counts" fixed "${VERDICT}"
+owing
+export FAKE_DF_FREE=much
+check $'y\n'
+output_is "the free space is not known" "failed
+${POINT_KERNEL}
+${POINT_INITRD}
+no file was replaced: the free space on /boot/efi is not known"
+unchanged "the free space is not known"
+
+# --- leftovers ---
+owing
+printf 'half a ker' >"${IMAGE}.slack-update"
+check ''
+assert_equal "a leftover stays until a yes" "half a ker" "$(cat "${IMAGE}.slack-update")"
+check $'y\n'
+assert_equal "a leftover: fixed" "${OK_NEW}" "${OUT}"
+assert_equal "a leftover: nothing is left" "" "$(left)"
+assert_equal "a leftover: the kernel" "kernel 7.3.7" "$(cat "${IMAGE}")"
+owing
+for target in ../Other/vmlinuz nothing.txt; do
+	owing
+	ln -s "${target}" "${IMAGE}.slack-update"
+	check $'y\n'
+	assert_equal "a link ${target} as a leftover: fixed" "${OK_NEW}" "${OUT}"
+	assert_equal "a link ${target} as a leftover: what it names is not written" \
+		"another system no" \
+		"$(cat "${ESP}/EFI/Other/vmlinuz") $([ -e "${DIR}/nothing.txt" ] && echo yes || echo no)"
+	assert_equal "a link ${target} as a leftover: the kernel is a file" "regular file" \
+		"$(LC_ALL=C stat -c %F "${IMAGE}")"
+done
+# A link that comes after the leftovers were removed.
+owing
+fake cp 1 '*.slack-update' "ln -s ../Other/vmlinuz '${INITRD}.slack-update'"
+check $'y\n'
+assert_equal "a link put in the way of cp is not written through" "another system" \
+	"$(cat "${ESP}/EFI/Other/vmlinuz")"
+# The leftover of the file that does not differ, and other names.
+owing
+printf 'kernel 7.3.7\n' >"${IMAGE}"
+printf 'x' >"${IMAGE}.slack-update"
+printf 'x' >"${DIR}/notes.txt.slack-update"
+check $'y\n'
+assert_equal "the leftover of the other file goes, a file of the user stays" \
+	"fixed notes.txt.slack-update" "${VERDICT} $(left)"
+
+# --- failures of the commands ---
+
+# fails NAME COMMAND NTH PATTERN SCRIPT TEXT - the command fails: nothing is
+# changed, nothing is left, and TEXT is the last line; then it works.
+fails() {
+	owing
+	fake "$2" "$3" "$4" "$5"
+	check $'y\n'
+	assert_equal "$1: failed" failed "${VERDICT}"
+	output_is "$1: the output" "failed
+${POINT_KERNEL}
+${POINT_INITRD}
+$6"
+	unchanged "$1"
+	unfake
+	check $'y\n' all
+	assert_equal "$1: the next time" "${OK_NEW}" "${OUT}"
+}
+COPY_KERNEL="no file was replaced: the copy of @R@/boot/vmlinuz-7.3.7 to @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update failed"
+COPY_INITRD="no file was replaced: the copy of @R@/boot/initrd-7.3.7.img to @R@/boot/efi/EFI/Slackware/initrd.gz.slack-update failed"
+fails "cp of the first" cp 1 '*.slack-update' 'exit 1' "${COPY_INITRD}"
+fails "cp of the second" cp 2 '*.slack-update' 'exit 1' "${COPY_KERNEL}"
+fails "cp of the second, half way" cp 2 '*.slack-update' 'printf half >"${!#}"; exit 1' "${COPY_KERNEL}"
+fails "cmp of the first" cmp 1 '*.slack-update' 'exit 1' "${COPY_INITRD}"
+fails "cmp of the second" cmp 2 '*.slack-update' 'exit 2' "${COPY_KERNEL}"
+fails "a copy that differs" cmp 2 '*.slack-update' 'printf x >>"${!#}"' "${COPY_KERNEL}"
+fails "sync of the first" sync 1 '*.slack-update' 'exit 1' "${COPY_INITRD}"
+fails "sync of the second" sync 2 '*.slack-update' 'exit 1' "${COPY_KERNEL}"
+fails "the first mv" mv 1 '*.slack-update' 'exit 1' "no file was replaced: mv failed"
+# What was copied is changed back by nobody: it was never there.
+owing
+fake rm 1 '*.slack-update' 'exit 1'
+fake cp 2 '*.slack-update' 'exit 1'
+check $'y\n'
+assert_equal "a copy that cannot be removed is named" \
+	"${COPY_KERNEL//@R@/"${R}"} (${INITRD}.slack-update could not be removed)" "${OUT##*$'\n'}"
+unfake
+check $'y\n'
+assert_equal "a copy that could not be removed: the next time" "${OK_NEW}" "${OUT}"
+assert_equal "a copy that could not be removed: nothing is left then" "" "$(left)"
+owing
+printf 'x' >"${IMAGE}.slack-update"
+fake rm 1 '*.slack-update' 'exit 1'
+check $'y\n'
+assert_equal "a leftover that cannot be removed" \
+	"no file was replaced: ${IMAGE}.slack-update could not be removed" "${OUT##*$'\n'}"
+unchanged "a leftover that cannot be removed"
+owing
+fake stat 1 '*initrd-7.3.7.img' 'exit 1'
+check $'y\n'
+assert_equal "no size" "no file was replaced: the size of ${INITRD_NEW} is not known" "${OUT##*$'\n'}"
+unchanged "no size"
+
+# The second mv: the one state in between that there can be.
+owing
+fake mv 2 '*.slack-update' 'exit 1'
+check $'y\n'
+output_is "the second mv: failed, and the truth" "failed
+${POINT_KERNEL}
+mv failed: @R@/boot/efi/EFI/Slackware/initrd.gz is the new one and @R@/boot/efi/EFI/Slackware/vmlinuz is still the old one"
+copied_only "the second mv" "${INITRD}"
+assert_equal "the second mv: nothing is left" "" "$(left)"
+# The sync at the end.
+owing
+fake sync 1 '-f' 'exit 1'
+check $'y\n'
+assert_equal "the last sync" \
+	"failed
+the files were replaced, but sync -f ${ESP} failed: run sync before the machine is restarted" "${OUT}"
+copied_only "the last sync" "${IMAGE}" "${INITRD}"
+unfake
+check '' all
+assert_equal "the last sync: the next time" ok "${VERDICT}"
+
+# The order: both are copied, flushed and compared, then the initrd is renamed
+# before the kernel.
+owing
+for name in cp sync cmp mv; do
+	fake "${name}" 0 '*.slack-update' :
+	sed -i "s|^\t\techo x.*|\t\tprintf '%s %s\\\\n' ${name} \"\${!###*/}\" >>'${FIXTURE}/order'|" \
+		"${FIXTURE}/bin/${name}"
+done
+check $'y\n'
+assert_equal "the order" "cp initrd.gz.slack-update
+sync initrd.gz.slack-update
+cmp initrd.gz.slack-update
+cp vmlinuz.slack-update
+sync vmlinuz.slack-update
+cmp vmlinuz.slack-update
+mv initrd.gz
+mv vmlinuz" "$(cat "${FIXTURE}/order")"
+
+# --- what changes while the question is open, and while the files are copied ---
+
+# meanwhile NAME SCRIPT - SCRIPT runs between the question and its answer.
+meanwhile() {
+	owing
+	BEFORE=$(esp_list)
+	mkfifo "${FIXTURE}/in"
+	"${SLACK_UPDATE_ROOT_PHASE_BUILT}" --elilo-check "${FIXTURE}/before" \
+		<"${FIXTURE}/in" >"${FIXTURE}/out" 2>"${FIXTURE}/err" &
+	BG=$!
+	exec 5>"${FIXTURE}/in"
+	wait_for_text "${FIXTURE}/err" 'now? [y/N]' || fail "$1: the question" "not asked"
+	eval "$2"
+	(printf 'y\n' >&5)
+	exec 5>&-
+	wait "${BG}"
+	OUT=$(cat "${FIXTURE}/out")
+	VERDICT=${OUT%%$'\n'*}
+}
+
+# wait_for_text FILE TEXT - wait up to ten seconds until FILE has TEXT.
+wait_for_text() {
+	local i
+	for i in $(seq 1 100); do
+		if grep -q -F -e "$2" "$1" 2>/dev/null; then
+			return 0
+		fi
+		sleep 0.1
+	done
+	return 1
+}
+CHANGED="nothing was copied: what is to be copied changed while the question was open"
+meanwhile "a file changed" 'printf "mine\n" >"${IMAGE}"'
+assert_equal "a file changed at the question: failed" \
+	"failed ${NO_COPY} ${IMAGE} changed since the beginning of this run" "${VERDICT} ${OUT##*$'\n'}"
+assert_equal "a file changed at the question: it stays" "mine initrd 7.3.4" \
+	"$(cat "${IMAGE}") $(cat "${INITRD}")"
+meanwhile "unmounted" "sed -i '/efi/d' \"\${R}/proc/self/mountinfo\""
+assert_equal "unmounted at the question: failed" failed "${VERDICT}"
+unchanged "unmounted at the question"
+meanwhile "another elilo.conf" 'sed -i "s/initrd\.gz/initrd.new/" "${CONF}"; esp_file EFI/Slackware/initrd.new x'
+assert_equal "elilo.conf changed at the question: failed" failed "${VERDICT}"
+assert_equal "elilo.conf changed at the question: nothing copied" "kernel 7.3.4 initrd 7.3.4 x" \
+	"$(cat "${IMAGE}") $(cat "${INITRD}") $(cat "${DIR}/initrd.new")"
+meanwhile "one was copied" 'cp "${INITRD_NEW}" "${INITRD}"'
+assert_equal "a copy by hand of one at the question: failed" "failed ${CHANGED}" "${VERDICT} ${OUT##*$'\n'}"
+assert_equal "a copy by hand of one at the question: the kernel" "kernel 7.3.4" "$(cat "${IMAGE}")"
+meanwhile "both were copied" 'cp "${INITRD_NEW}" "${INITRD}"; cp "${KERNEL_NEW}" "${IMAGE}"'
+assert_equal "a copy by hand of both at the question: good" "${OK_NEW}" "${OUT}"
+# Between the copies and the renames.
+owing
+fake cmp 2 '*.slack-update' "printf 'mine\n' >'${IMAGE}'"
+check $'y\n'
+assert_equal "a file that changes before the renames: failed" \
+	"failed no file was replaced: ${IMAGE} changed meanwhile" "${VERDICT} ${OUT##*$'\n'}"
+assert_equal "a file that changes before the renames: it stays" "mine initrd 7.3.4 " \
+	"$(cat "${IMAGE}") $(cat "${INITRD}") $(left)"
+owing
+fake cmp 2 '*.slack-update' "sed -i '/efi/d' '${R}/proc/self/mountinfo'"
+check $'y\n'
+assert_equal "unmounted before the renames: failed" failed "${VERDICT}"
+unchanged "unmounted before the renames"
+# What appears with the name of a copy is not one, and stays.
+owing
+fake cp 1 '*.slack-update' "printf 'mine\n' >'${IMAGE}.slack-update'"
+check $'y\n'
+assert_equal "a file that takes the name of a copy: failed" \
+	"failed ${COPY_KERNEL//@R@/"${R}"}" "${VERDICT} ${OUT##*$'\n'}"
+assert_equal "a file that takes the name of a copy: it stays" "mine vmlinuz.slack-update" \
+	"$(cat "${IMAGE}.slack-update") $(left)"
+
+# --- quoting: names that are not plain ---
+
+# odd_names DIRECTORY - a fixture whose ELILO directory has that name, and whose
+# run-state follows it.
+odd_names() {
+	fresh
+	mv "${DIR}" "${ESP}/EFI/$1"
+	DIR="${ESP}/EFI/$1"
+	CONF="${DIR}/elilo.conf" IMAGE="${DIR}/vmlinuz" INITRD="${DIR}/initrd.gz"
+	efi_entry 0004 1 "${EFI_GUID}" "\\EFI\\$1\\elilo.efi"
+	run_root --kernel-records
+	printf '%s\n' "${OUT}" >"${FIXTURE}/before"
+	printf 'format=1\nstate=in-progress\nbootloader=elilo-efi\nelilo_package=kernel-generic\nelilo_sums=%s:%s\nelilo_files=%s:%s\n' \
+		"$(sha256sum <"${IMAGE}" | cut -d ' ' -f 1)" "$(sha256sum <"${INITRD}" | cut -d ' ' -f 1)" \
+		"/EFI/$1/vmlinuz" "/EFI/$1/initrd.gz" >"${STATE}"
+	upgrade_kernel 7.3.7
+}
+for name in "a; b" "it's \$(touch x)" 'x is not a copy of y' 'a&b|c*'; do
+	odd_names "${name}"
+	check ''
+	assert_equal "directory '${name}': declined" declined "${VERDICT}"
+	assert_contains "directory '${name}': shown as it is" " -> ${IMAGE}"$'\n' "${ERR}"
+	printf -v quoted '%q' "${IMAGE}"
+	assert_equal "directory '${name}': quoted in the point" \
+		"${quoted} is not a copy of ${KERNEL_NEW}" "$(sed -n 2p <<<"${OUT}")"
+	assert_equal "directory '${name}': no separator of points" 0 "$(grep -c '; ' <<<"${OUT}")"
+	check $'y\n'
+	assert_equal "directory '${name}': fixed" "${OK_NEW}" "${OUT}"
+	assert_equal "directory '${name}': the kernel" "kernel 7.3.7" "$(cat "${IMAGE}")"
+done
+
+# --- whole runs ---
+
+# program SUB EXT CONTENT - write a file of the programmed fake slackpkg.
+program() {
+	printf '%s' "$3" >"${FAKE_SLACKPKG_DIR}/$1.$2"
+}
+
+# next_run - program a fake slackpkg in which every step does nothing.
+next_run() {
+	export FAKE_SLACKPKG_DIR="${FIXTURE}/fake"
+	rm -rf "${FAKE_SLACKPKG_DIR}"
+	mkdir -p "${FAKE_SLACKPKG_DIR}"
+	program check-updates stdout $'Slackpkg: No updated packages since last check.\n'
+	program clean-system.1 stdout $'Looking for packages to remove. Please wait... DONE\n\nNo packages match the pattern for clean-system\n'
+	program clean-system.1 status 20
+}
+
+# new_run - a fresh fixture in which a run upgrades the kernel to 7.3.7, after
+# which SCRIPT is run.
+new_run() {
+	fresh
+	printf 'slackware64 slackpkg 16.0.1 noarch 1 slackpkg-16.0.1-noarch-1 ./slackware64/ap txz\n' \
+		>>"${R}/var/lib/slackpkg/pkglist"
+	next_run
+	program upgrade-all run "R='${R}'; GENERIC='${GENERIC}'
+$(declare -f pkg_add pkg_remove upgrade_kernel)
+upgrade_kernel 7.3.7
+${1:-}"
+}
+
+# run_with ANSWERS ARGS... - run "run ARGS" with ANSWERS on standard input.
+run_with() {
+	local answers=$1
+	shift
+	printf '%s' "${answers}" >"${FIXTURE}/answers"
+	run_root run "$@" <"${FIXTURE}/answers"
+}
+
+# result - the exit code, the result of the run, its step, that of the check and
+# whether a restart is needed.
+result() {
+	printf '%s %s %s %s %s\n' "${STATUS}" "$(state_get state)" "$(state_get step)" \
+		"$(state_get result_kernel)" "$(state_get restart_needed)"
+}
+
+# sums_of KERNEL INITRD - what elilo_sums of run-state is for them.
+sums_of() {
+	printf '%s:%s\n' "$(sha256sum <"$1" | cut -d ' ' -f 1)" "$(sha256sum <"$2" | cut -d ' ' -f 1)"
+}
+
+new_run
+run_with $'y\ny\n'
+assert_equal "run, yes: fixed, and a restart" "1 completed-with-warnings  fixed 1" "$(result)"
+assert_equal "run, yes: the reason" "${OK_NEW#*$'\n'}" "$(state_get reason_kernel)"
+assert_equal "run, yes: the sums of the new files" "$(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" \
+	"$(state_get elilo_sums)"
+assert_equal "run, yes: the package and the names" \
+	"kernel-generic /EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz" \
+	"$(state_get elilo_package) $(state_get elilo_files)"
+assert_equal "run, yes: no advice" 0 "$(printf '%s\n' "${ERR}" | grep -c -e 'by hand' -e '^  cp ')"
+# A backup of the new kernel, and a newer one that was installed without a run:
+# the image is still that of kernel-generic.
+pkg_add kernel-backup-7.3.7-x86_64-1 boot/vmlinuz-7.3.7 lib/modules/7.3.7/
+pkg_remove kernel-generic-7.3.7-x86_64-1
+pkg_add kernel-generic-7.3.8-x86_64-1 boot/vmlinuz-7.3.8 lib/modules/7.3.8/
+mkdir "${R}/lib/modules/7.3.8"
+printf 'kernel 7.3.8\n' >"${R}/boot/vmlinuz-7.3.8"
+printf 'initrd 7.3.8\n' >"${R}/boot/initrd-7.3.8.img"
+run_root --elilo-begin
+assert_equal "run, yes: a later backup does not take the package over" kernel-generic \
+	"$(state_get elilo_package)"
+
+# No, and a second run with the old initrd gone from /boot.
+new_run
+run_with $'y\nn\n'
+assert_equal "run, no: declined" "2 failed kernel declined 0" "$(result)"
+DECLINED="the copy to the EFI partition was declined; "
+POINTS="${IMAGE} is not a copy of ${KERNEL_NEW}; ${INITRD} is not a copy of ${INITRD_NEW}"
+assert_equal "run, no: the reason" "${DECLINED}${POINTS}" "$(state_get reason_kernel)"
+assert_equal "run, no: the sums stay" "$(sums_of "${IMAGE}" "${INITRD}")" "$(state_get elilo_sums)"
+COMMANDS="  cp ${KERNEL_NEW} ${IMAGE}
+  cp ${INITRD_NEW} ${INITRD}"
+assert_equal "run, no: the last lines are the commands" \
+	"slack-update: To fix it by hand, as root:
+${COMMANDS}" "$(tail -n 3 <<<"${ERR}")"
+assert_equal "run, no: no word of GRUB" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -i grub)"
+assert_equal "run, no: the old initrd is gone from /boot" no \
+	"$([ -e "${R}/boot/initrd-7.3.4.img" ] && echo yes || echo no)"
+next_run
+run_with $'y\ny\n' --accepted=reboot-pending
+assert_contains "run after a no: it is owed" \
+	"What ELILO boots is checked again: the copy to the EFI partition was declined in the previous run." "${OUT}"
+assert_equal "run after a no: fixed" "1 completed-with-warnings  fixed 1" "$(result)"
+assert_equal "run after a no: the files" "kernel 7.3.7 initrd 7.3.7" "$(cat "${IMAGE}") $(cat "${INITRD}")"
+next_run
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "run after that: nothing to do" "0 completed  none 0" "$(result)"
+
+# The second mv fails, and the next run offers what is left.
+new_run
+fake mv 2 '*.slack-update' 'exit 1'
+run_with $'y\ny\n'
+unfake
+assert_equal "run, second mv: failed" "2 failed kernel failed 0" "$(result)"
+assert_equal "run, second mv: the reason" \
+	"${IMAGE} is not a copy of ${KERNEL_NEW}; mv failed: ${INITRD} is the new one and ${IMAGE} is still the old one" \
+	"$(state_get reason_kernel)"
+assert_equal "run, second mv: the command" "slack-update: To fix it by hand, as root:
+  cp ${KERNEL_NEW} ${IMAGE}" "$(tail -n 2 <<<"${ERR}")"
+next_run
+run_with $'y\ny\n' --accepted=reboot-pending
+assert_equal "run after it: only the kernel is offered" \
+	"The default entry of ${CONF} does not boot the installed kernel 7.3.7.
+  ${KERNEL_NEW}  -> ${IMAGE}" "$(printf '%s\n' "${ERR}" | head -n 2)"
+assert_equal "run after it: fixed" "1 completed-with-warnings  fixed 1" "$(result)"
+assert_equal "run after it: the sums of both" "$(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" \
+	"$(state_get elilo_sums)"
+# The same, and the next run brings a newer kernel.
+new_run
+fake mv 2 '*.slack-update' 'exit 1'
+run_with $'y\ny\n'
+unfake
+next_run
+program upgrade-all run "R='${R}'; GENERIC=kernel-generic-7.3.7-x86_64-1
+$(declare -f pkg_add pkg_remove upgrade_kernel)
+upgrade_kernel 7.3.8"
+run_with $'y\ny\n' --accepted=reboot-pending
+assert_equal "run after a half copy, with a newer kernel: fixed" \
+	"1 completed-with-warnings  fixed 1" "$(result)"
+assert_equal "run after a half copy, with a newer kernel: the files" \
+	"kernel 7.3.8 initrd 7.3.8" "$(cat "${IMAGE}") $(cat "${INITRD}")"
+
+# --- signals ---
+
+# run_background - start a run of which only the questions before the copy are
+# answered, in a process group of its own, so that a signal reaches all of it as
+# from a terminal. Sets BG, and BEFORE. Descriptor 5 is its terminal.
+run_background() {
+	BEFORE=$(esp_list)
+	mkfifo "${FIXTURE}/in"
+	set -m
+	"${SLACK_UPDATE_ROOT_PHASE_BUILT}" run <"${FIXTURE}/in" \
+		>"${FIXTURE}/out" 2>"${FIXTURE}/err" &
+	BG=$!
+	set +m
+	exec 5>"${FIXTURE}/in"
+	(printf 'y\n' >&5)
+	wait_for_text "${FIXTURE}/err" 'now? [y/N]' || fail "the question of the copy" "not asked"
+}
+
+run_end() {
+	exec 5>&-
+	wait "${BG}"
+	STATUS=$?
+	ERR=$(cat "${FIXTURE}/err")
+}
+for signal in INT HUP TERM; do
+	new_run
+	run_background
+	kill "-${signal}" -- "-${BG}"
+	run_end
+	assert_equal "SIG${signal} at the question: the run fails there" \
+		"2 failed the kernel check did not finish" \
+		"${STATUS} $(state_get result_kernel) $(state_get reason_kernel)"
+	unchanged "SIG${signal} at the question"
+	next_run
+	run_with $'y\ny\n' --accepted=reboot-pending,run-interrupted
+	assert_equal "SIG${signal} at the question: offered again" \
+		"1 completed-with-warnings  fixed 1" "$(result)"
+done
+new_run
+run_background
+run_end
+assert_equal "a closed standard input at the question: declined" "2 declined" \
+	"${STATUS} $(state_get result_kernel)"
+unchanged "a closed standard input at the question"
+
+# in_copy NAME COMMAND NTH SIGNAL TARGET - a signal while the files are copied;
+# the group of the run gets it, or the process that copies.
+in_copy() {
+	new_run
+	fake "$2" "$3" '*.slack-update' "kill -$4 $5; sleep 0.3"
+	run_background
+	(printf 'y\n' >&5)
+	run_end
+	unfake
+	assert_equal "$1: failed" "2 failed" "${STATUS} $(state_get result_kernel)"
+	assert_equal "$1: the reason" "${POINTS//@R@/"${R}"}; no file was replaced: stopped by a signal" \
+		"$(state_get reason_kernel)"
+	unchanged "$1"
+	next_run
+	run_with $'y\ny\n' --accepted=reboot-pending,run-interrupted
+	assert_equal "$1: offered again" "1 completed-with-warnings  fixed 1" "$(result)"
+}
+POINTS="${POINT_KERNEL}; ${POINT_INITRD}"
+in_copy "SIGINT in the first cp" cp 1 INT 0
+in_copy "SIGINT in the second cp" cp 2 INT 0
+in_copy "SIGHUP in the second cp" cp 2 HUP 0
+in_copy "SIGTERM in the second sync" sync 2 TERM 0
+in_copy "SIGINT in the last cmp" cmp 2 INT 0
+in_copy "SIGTERM to the process that copies" cp 2 TERM '"${PPID}"'
+
+# in_rename NTH SIGNAL - a signal at a rename: both are done.
+in_rename() {
+	new_run
+	fake mv "$1" '*.slack-update' "kill -$2 0"
+	run_background
+	(printf 'y\n' >&5)
+	run_end
+	unfake
+	assert_equal "SIG$2 in rename $1: both files" "kernel 7.3.7 initrd 7.3.7" \
+		"$(cat "${IMAGE}") $(cat "${INITRD}")"
+	assert_equal "SIG$2 in rename $1: fixed" fixed "$(state_get result_kernel)"
+	assert_equal "SIG$2 in rename $1: nothing is left" "" "$(left)"
+}
+for signal in INT TERM HUP; do
+	in_rename 1 "${signal}"
+	in_rename 2 "${signal}"
+done
+# While what was copied is removed after a failure.
+new_run
+fake cp 2 '*.slack-update' 'exit 1'
+fake rm 1 '*.slack-update' 'kill -INT 0'
+run_background
+(printf 'y\n' >&5)
+run_end
+unfake
+assert_equal "SIGINT while the copies are removed" "failed " "$(state_get result_kernel) $(left)"
+unchanged "SIGINT while the copies are removed"
+
+# --- what the user reads ---
+
+# summary_of - run the front end with a no to the copy; SUMMARY is its summary.
+summary_of() {
+	export SLACK_UPDATE_ROOT_PHASE=${SLACK_UPDATE_ROOT_PHASE_BUILT}
+	mkdir -p "${FIXTURE}/ldd" "${R}/var/log/pkgtools/removed_packages"
+	export FAKE_LDD_DIR="${FIXTURE}/ldd"
+	export SLACK_UPDATE_PKG_DB="${PKGS}"
+	export SLACK_UPDATE_STOCK_LIST="${R}/var/lib/slackpkg/pkglist"
+	export SLACK_UPDATE_REMOVED_DB="${R}/var/log/pkgtools/removed_packages"
+	export SLACK_UPDATE_LDD="${tests_dir}/fake-ldd.sh"
+	printf 'y\nn\n\n' >"${FIXTURE}/answers"
+	run_cycle upgrade <"${FIXTURE}/answers"
+	SUMMARY=$(printf '%s\n' "${OUT}" | sed -n '/^==> Summary of the run$/,$p')
+	# From the first line about the kernel to the breakage check.
+	ADVICE=$(printf '%s\n' "${SUMMARY}" | sed -n '/^To fix it by hand\|^Before you restart/,/^Check the points\|^$/p')
+}
+
+# advice NAME TEXT... - the advice of the summary has each TEXT, with @R@ for the
+# fake root, the root phase gives the same lines, and nothing is said of GRUB.
+advice() {
+	local name=$1 text
+	shift
+	for text in "$@"; do
+		assert_contains "${name}: the summary" "${text//@R@/"${R}"}" "${ADVICE}"
+	done
+	assert_equal "${name}: no word of GRUB" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -i grub)"
+	text=$(printf '%s\n' "${ADVICE}" | grep '^  ')
+	assert_contains "${name}: the same lines in the root phase" "${text}" "${ERR}"
+}
+
+# no_cp NAME - the advice has no cp.
+no_cp() {
+	assert_equal "$1: no cp" 0 "$(printf '%s\n' "${ADVICE}" | grep -c '^  cp ')"
+}
+MUST="must name a kernel that is the same as an installed /boot/vmlinuz-VERSION whose /lib/modules/VERSION is there, and its initrd, when it has one, must be the same as /boot/initrd-VERSION.img"
+CP_KERNEL="  cp @R@/boot/vmlinuz-7.3.7 @R@/boot/efi/EFI/Slackware/vmlinuz"
+CP_INITRD="  cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/initrd.gz"
+
+new_run
+summary_of
+assert_contains "summary, declined: what is wrong" "What is wrong:
+  - ${IMAGE} is not a copy of ${KERNEL_NEW}
+  - ${INITRD} is not a copy of ${INITRD_NEW}
+To fix it by hand, as root:
+  cp ${KERNEL_NEW} ${IMAGE}
+  cp ${INITRD_NEW} ${INITRD}
+Check the points above again after the fix, before you restart." "${SUMMARY}"
+assert_equal "summary, declined: nothing is missing" 0 "$(printf '%s\n' "${SUMMARY}" | grep -c 'missing')"
+advice "summary, declined" "${CP_KERNEL}" "${CP_INITRD}"
+
+new_run
+esp_mount ro,relatime
+summary_of
+advice "summary, read-only" "  mount -o remount,rw /boot/efi
+${CP_KERNEL}
+${CP_INITRD}"
+
+new_run
+ln -sf ../Other/vmlinuz "${IMAGE}"
+cp "${R}/boot/vmlinuz-7.3.4" "${ESP}/EFI/Other/vmlinuz"
+summary_of
+assert_equal "summary, a link: failed" failed "$(state_get result_kernel)"
+advice "summary, a link" "move it away first" "${CP_KERNEL}"
+
+new_run 'printf "mine\n" >"${R}/boot/efi/EFI/Slackware/initrd.gz"'
+summary_of
+advice "summary, a file of the user" "keep it under another name first" "${CP_KERNEL}
+${CP_INITRD}"
+
+new_run
+printf 'image=vmlinuz\n\tlabel=two\n\tinitrd=other.gz\n' >>"${CONF}"
+summary_of
+advice "summary, another entry" "The other entry of elilo.conf" "${CP_KERNEL}"
+
+new_run
+sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
+mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
+mv "${INITRD}" "${DIR}/initrd-7.3.4.img"
+sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"
+summary_of
+advice "summary, versions in the names" "  cp @R@/boot/vmlinuz-7.3.7 @R@/boot/efi/EFI/Slackware/
+  cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/
+  Then edit @R@/boot/efi/EFI/Slackware/elilo.conf: its default entry must name the new files, vmlinuz-7.3.7 and initrd-7.3.7.img."
+
+new_run 'rm "${R}/boot/initrd-7.3.7.img"'
+summary_of
+advice "summary, no initrd" "  geninitrd @R@/boot/vmlinuz-7.3.7
+    makes @R@/boot/initrd-7.3.7.img
+${CP_KERNEL}
+${CP_INITRD}"
+
+new_run "rm \"\${R}/boot/vmlinuz-7.3.7\""
+summary_of
+advice "summary, no kernel" "  slackpkg reinstall kernel-generic" \
+	"Then run slack-update upgrade again: it checks again and offers the copy."
+no_cp "summary, no kernel"
+
+new_run "rmdir \"\${R}/lib/modules/7.3.7\""
+summary_of
+advice "summary, no modules" "  slackpkg reinstall kernel-generic" "${CP_KERNEL}"
+
+new_run "pkg_remove kernel-generic-7.3.7-x86_64-1"
+summary_of
+advice "summary, not installed any more" "${CONF} ${MUST}" "  slackpkg install kernel-generic" \
+	"Then run slack-update upgrade again: it checks again and offers the copy."
+no_cp "summary, not installed any more"
+
+new_run "pkg_add kernel-generic-7.3.8-x86_64-1 boot/vmlinuz-7.3.8 lib/modules/7.3.8/"
+summary_of
+advice "summary, two packages" "  ls -d ${PKGS}/kernel-generic-*" "removepkg"
+no_cp "summary, two packages"
+
+new_run "sed -i '/lib.modules/d' \"\${R}/var/lib/pkgtools/packages/kernel-generic-7.3.7-x86_64-1\""
+summary_of
+advice "summary, no version" "  slackpkg reinstall kernel-generic"
+no_cp "summary, no version"
+
+new_run "sed -i '/efi/d' \"\${R}/proc/self/mountinfo\""
+summary_of
+advice "summary, not recognised" "  mount /boot/efi"
+no_cp "summary, not recognised"
+
+new_run "sed -i 's/vmlinuz\$/kernel/' \"\${R}/boot/efi/EFI/Slackware/elilo.conf\""
+summary_of
+advice "summary, other files" "The next run of slack-update upgrade looks at the new names." "${CONF} ${MUST}"
+no_cp "summary, other files"
+
+new_run "sed -i 's|/dev/sda2|/dev/sda1|' \"\${R}/boot/efi/EFI/Slackware/elilo.conf\""
+summary_of
+advice "summary, another root" "its root= must be the root file system of this system" "${CONF} ${MUST}"
+no_cp "summary, another root"
+
+new_run "printf 'surprise\n' >>\"\${R}/boot/efi/EFI/Slackware/elilo.conf\""
+summary_of
+assert_equal "summary, not understood meanwhile: failed" failed "$(state_get result_kernel)"
+assert_contains "summary, not understood meanwhile: the line and why" \
+	"  - ${CONF} changed meanwhile: line 10 is not understood (unknown option 'surprise')" "${SUMMARY}"
+advice "summary, not understood meanwhile" "${CONF} ${MUST}"
+no_cp "summary, not understood meanwhile"
+
+# Only the EFI partition is full.
+new_run
+cat >"${FIXTURE}/df" <<END
+#!/bin/bash
+[ "\${2}" != '${ESP}' ] || FAKE_DF_FREE=1024
+export FAKE_DF_FREE
+exec '${SLACK_UPDATE_DF}' "\$@"
+END
+chmod 755 "${FIXTURE}/df"
+SLACK_UPDATE_DF="${FIXTURE}/df" run_with $'y\ny\n'
+assert_equal "run, no space: failed" "2 failed kernel failed 0" "$(result)"
+assert_contains "run, no space: the reason" \
+	"; no file was replaced: 1025 KiB are needed on /boot/efi and 1024 KiB are free" "$(state_get reason_kernel)"
+assert_contains "run, no space: the advice" "  df -h /boot/efi" "${ERR}"
+
+# A check that did not finish.
+new_run
+run_background
+kill -TERM -- "-${BG}"
+run_end
+assert_contains "the check did not finish: what must be true" "elilo.conf ${MUST}" "${ERR}"
+assert_equal "the check did not finish: no word of GRUB" 0 "$(printf '%s\n' "${ERR}" | grep -c -i grub)"
+
+# --- unchecked ---
+
+# unfollowed SCRIPT - a run whose image follows none.
+unfollowed() {
+	new_run "${1:-}"
+	sed -i 's/^\( *append="\).*$/\1ro"/' "${CONF}"
+}
+WARNING="slack-update does not know the kernel that ELILO boots"
+CASE="In case it should follow the kernel of Slackware"
+unfollowed
+summary_of
+assert_equal "unchecked: a warning" "1 unchecked" "${STATUS} $(state_get result_kernel)"
+assert_contains "unchecked: the summary" "${WARNING}:
+  - what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd
+Before you restart the machine, check this, as root:
+  The default entry of ${CONF} ${MUST}" "${SUMMARY}"
+advice "unchecked" "${CASE}" "${CP_KERNEL}
+${CP_INITRD}"
+assert_equal "unchecked: no failure" 0 \
+	"$(printf '%s\n' "${SUMMARY}" | grep -c -i -e 'do not restart' -e 'failed' -e 'by hand')"
+assert_equal "unchecked: the reason" \
+	"what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd; ${IMAGE} is not a copy of ${KERNEL_NEW}; ${INITRD} is not a copy of ${INITRD_NEW}" \
+	"$(state_get reason_kernel)"
+assert_equal "unchecked: nothing is asked" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c 'Copy these files')"
+
+unfollowed
+sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" "${CONF}"
+mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
+summary_of
+advice "unchecked, a version in a name" "${CASE}" "  cp @R@/boot/vmlinuz-7.3.7 @R@/boot/efi/EFI/Slackware/
+  cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/
+  Then edit @R@/boot/efi/EFI/Slackware/elilo.conf"
+
+unfollowed
+sed -i '/initrd/d' "${CONF}"
+summary_of
+advice "unchecked, no initrd" "${CP_KERNEL}"
+assert_equal "unchecked, no initrd: one cp" 1 "$(printf '%s\n' "${ADVICE}" | grep -c '^  cp ')"
+
+# unchecked_no_cp NAME SCRIPT - the target cannot be told, or is not whole.
+unchecked_no_cp() {
+	unfollowed "$2"
+	summary_of
+	assert_equal "unchecked, $1: the result" unchecked "$(state_get result_kernel)"
+	advice "unchecked, $1" "${CONF} ${MUST}"
+	no_cp "unchecked, $1"
+	assert_equal "unchecked, $1: no case" 0 "$(printf '%s\n' "${ADVICE}" | grep -c 'In case')"
+}
+unchecked_no_cp "no kernel-generic" "pkg_remove kernel-generic-7.3.7-x86_64-1"
+unchecked_no_cp "no new initrd" 'rm "${R}/boot/initrd-7.3.7.img"'
+unchecked_no_cp "an empty kernel" ': >"${R}/boot/vmlinuz-7.3.7"'
+unchecked_no_cp "no modules" 'rmdir "${R}/lib/modules/7.3.7"'
+new_run
+sed -i 's|/dev/sda2|/dev/sda1|' "${CONF}"
+summary_of
+assert_equal "unchecked, another system: the result" unchecked "$(state_get result_kernel)"
+no_cp "unchecked, another system"
+
+new_run
+printf 'surprise\n' >>"${CONF}"
+summary_of
+assert_equal "unchecked, not understood: the result" unchecked "$(state_get result_kernel)"
+assert_contains "unchecked, not understood: the line and why" \
+	"  - ${CONF} line 10 is not understood (unknown option 'surprise')" "${SUMMARY}"
+advice "unchecked, not understood" "${CONF} ${MUST}"
+no_cp "unchecked, not understood"
+
+# A line of elilo.conf is no command.
+new_run
+printf 'x is not a copy of y\n' >>"${CONF}"
+summary_of
+no_cp "unchecked, a line like a point"
+
+# --- the commands of odd names ---
+for name in "a; b" "it's" 'x is not a copy of y'; do
+	new_run
+	odd_names "${name}"
+	printf 'slackware64 slackpkg 16.0.1 noarch 1 slackpkg-16.0.1-noarch-1 ./slackware64/ap txz\n' \
+		>>"${R}/var/lib/slackpkg/pkglist"
+	next_run
+	sed -i -e 's/^state=.*/state=failed/' -e '$a result_kernel=failed' "${STATE}"
+	export FAKE_UNAME_R=7.3.7
+	summary_of
+	export FAKE_UNAME_R=7.3.4
+	assert_equal "commands, directory '${name}': declined" declined "$(state_get result_kernel)"
+	printf '%s\n' "${ADVICE}" | grep '^  cp ' >"${FIXTURE}/commands"
+	assert_equal "commands, directory '${name}': two" 2 "$(wc -l <"${FIXTURE}/commands")"
+	bash "${FIXTURE}/commands"
+	assert_equal "commands, directory '${name}': they copy" "kernel 7.3.7 initrd 7.3.7" \
+		"$(cat "${IMAGE}") $(cat "${INITRD}")"
+done
+
+finish

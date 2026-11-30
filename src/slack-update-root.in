@@ -564,7 +564,8 @@ root_elilo_print() {
 }
 
 # root_elilo_read - find ELILO and read its configuration. Return 1 with the
-# reason in RE_POINTS when that cannot be done.
+# reason in RE_POINTS when that cannot be done. RE_CONF is the path of elilo.conf
+# as it is in a point.
 root_elilo_read() {
 	local where=""
 	RE_POINTS=()
@@ -573,13 +574,19 @@ root_elilo_read() {
 		RE_POINTS=("ELILO is not recognised any more as the boot loader of this system (/boot/efi is not mounted, or the boot entries changed)")
 		return 1
 	fi
-	elilo_conf_read && return 0
+	if elilo_conf_read; then
+		elilo_quote "${EC_FILE}"
+		RE_CONF=${EL_QUOTED}
+		return 0
+	fi
+	elilo_quote "${EC_FILE}"
+	RE_CONF=${EL_QUOTED}
 	[ -z "${EC_LINE}" ] || where="line ${EC_LINE}"
 	# What is followed was understood at the beginning of the run.
 	if root_elilo_followed; then
-		RE_POINTS=("${EC_FILE} changed meanwhile: ${where:-it} is not understood (${EC_WHY})")
+		RE_POINTS=("${RE_CONF} changed meanwhile: ${where:-it} is not understood (${EC_WHY})")
 	else
-		RE_POINTS=("${EC_FILE}${where:+ ${where}} is not understood (${EC_WHY})")
+		RE_POINTS=("${RE_CONF}${where:+ ${where}} is not understood (${EC_WHY})")
 	fi
 	return 1
 }
@@ -588,6 +595,7 @@ root_elilo_read() {
 # is not a copy of SOURCE, the kernel or the initrd of the target. RE_FIXABLE is
 # 0 then when SOURCE is not good for a copy.
 root_elilo_file() {
+	local dest
 	if [ ! -e "$1" ]; then
 		RE_POINTS+=("$1 does not exist (version ${ET_VERSION})")
 	elif [ ! -f "$1" ] || [ ! -s "$1" ]; then
@@ -595,30 +603,36 @@ root_elilo_file() {
 	elif [ "$1" -ef "$2" ]; then
 		RE_POINTS+=("$1 and $2 are one file")
 	else
-		elilo_same "$1" "$2" || RE_POINTS+=("$2 is not a copy of $1")
+		elilo_same "$1" "$2" && return 0
+		# The summary makes a command of it.
+		elilo_quote "$2"
+		dest=${EL_QUOTED}
+		elilo_quote "$1"
+		RE_POINTS+=("${dest} is not a copy of ${EL_QUOTED}")
+		RE_DIFFER=1
 		return 0
 	fi
-	RE_FIXABLE=0
+	RE_FIXABLE=0 RE_DIFFER=1
 }
 
 # root_elilo_judge - judge the default image, which follows RS_ELILO_PACKAGE. Set
 # RE_POINTS to what is wrong, one text each, empty when ELILO boots the installed
-# kernel of that package with its modules and initrd, and RE_FIXABLE to 1 when
-# a copy to the EFI partition would correct all of it. RE_REASON is the reason of
-# a good one.
+# kernel of that package with its modules and initrd, RE_FIXABLE to 1 when a copy
+# to the EFI partition would correct all of it, and RE_DIFFER to 1 when one of its
+# files is wrong. RE_REASON is the reason of a good one.
 root_elilo_judge() {
 	local package=${RS_ELILO_PACKAGE} initrd names record ver found="" count=0
-	RE_FIXABLE=0 RE_REASON=""
+	RE_FIXABLE=0 RE_DIFFER=0 RE_REASON=""
 	root_elilo_read || return 0
 	elilo_fold "${RS_ELILO_FILES}"
 	names=${EL_FOLDED}
 	elilo_files
 	elilo_fold "${EL_TEXT}"
 	if [ "${EL_FOLDED}" != "${names}" ]; then
-		RE_POINTS=("${EC_FILE} changed meanwhile: its default entry names other files")
+		RE_POINTS=("${RE_CONF} changed meanwhile: its default entry names other files")
 		return 0
 	elif ! elilo_root_ours "${EC_ROOT[EC_DEFAULT]}"; then
-		RE_POINTS=("${EC_FILE} changed meanwhile: its default entry does not start this system any more")
+		RE_POINTS=("${RE_CONF} changed meanwhile: its default entry does not start this system any more")
 		return 0
 	fi
 
@@ -630,7 +644,7 @@ root_elilo_judge() {
 		count=$((count + 1))
 	done < <(root_kernel_records)
 	if [ "${count}" -eq 0 ]; then
-		RE_POINTS=("the package ${package}, whose kernel the default entry of ${EC_FILE} boots, is not installed any more")
+		RE_POINTS=("the package ${package}, whose kernel the default entry of ${RE_CONF} boots, is not installed any more")
 		return 0
 	elif [ "${count}" -gt 1 ]; then
 		RE_POINTS=("more than one package called ${package} is installed")
@@ -654,12 +668,247 @@ root_elilo_judge() {
 	fi
 }
 
+# root_elilo_possible - succeed when the files of the default image could be
+# replaced (elilo_copy_possible). Else return 1, with the reason in RE_WHY.
+root_elilo_possible() {
+	RE_WHY=""
+	elilo_copy_possible && return 0
+	RE_WHY="slack-update does not copy the files: ${EF_WHY}"
+	case "${EF_WHY}" in
+	*" has a version in its name") RE_WHY+=", so ${RE_CONF} must name the new ones" ;;
+	esac
+	return 1
+}
+
+# root_elilo_unchanged DEST - succeed when DEST, the default image or its initrd,
+# is the file that the run saw when it began, or already that of the target.
+root_elilo_unchanged() {
+	local sum=${RS_ELILO_SUMS%%:*} source=${ET_KERNEL}
+	if [ "$1" != "${EC_IMAGE[EC_DEFAULT]}" ]; then
+		sum=${RS_ELILO_SUMS#*:}
+		source=${CY_BOOT}/initrd-${ET_VERSION}.img
+	fi
+	elilo_same "${source}" "$1" && return 0
+	[ -n "${sum}" ] && elilo_sum "$1" && [ "${EL_SUM}" = "${sum}" ]
+}
+
+# root_elilo_plan - find what a copy would do, after root_elilo_judge with
+# RE_FIXABLE: set RE_FILES to the files of the default image, and RE_DESTS and
+# RE_SOURCES to those that differ from the target and to their sources, the
+# kernel first. Return 1 with the reason in RE_WHY when it cannot be done. Nothing
+# is changed.
+root_elilo_plan() {
+	local dest source temp file i
+	RE_FILES=("${EC_IMAGE[EC_DEFAULT]}") RE_DESTS=() RE_SOURCES=()
+	root_elilo_possible || return 1
+	[ -z "${EC_INITRD[EC_DEFAULT]}" ] || RE_FILES+=("${EC_INITRD[EC_DEFAULT]}")
+	for dest in "${RE_FILES[@]}"; do
+		source=${ET_KERNEL}
+		[ "${dest}" = "${RE_FILES[0]}" ] || source=${CY_BOOT}/initrd-${ET_VERSION}.img
+		elilo_quote "${dest}"
+		if [ ! -f "${source}" ] || [ ! -s "${source}" ] || [ ! -r "${source}" ]; then
+			elilo_quote "${source}"
+			RE_WHY="slack-update does not copy the files: ${EL_QUOTED} cannot be read"
+			return 1
+		elif ! root_elilo_unchanged "${dest}"; then
+			RE_WHY="slack-update does not copy the files: ${EL_QUOTED} changed since the beginning of this run"
+			return 1
+		fi
+		elilo_same "${source}" "${dest}" && continue
+		RE_DESTS+=("${dest}")
+		RE_SOURCES+=("${source}")
+		# Only a leftover of this program may have this name.
+		temp=${dest}.slack-update
+		elilo_quote "${temp}"
+		if [ -e "${temp}" ] && [ ! -f "${temp}" ] && [ ! -L "${temp}" ]; then
+			RE_WHY="slack-update does not copy the files: ${EL_QUOTED} is in the way"
+			return 1
+		fi
+		elilo_fold "${temp}"
+		temp=${EL_FOLDED}
+		for file in "${EC_IMAGE[@]}" "${EC_INITRD[@]}"; do
+			elilo_fold "${file}"
+			if [ "${EL_FOLDED}" = "${temp}" ]; then
+				RE_WHY="slack-update does not copy the files: an entry of elilo.conf names ${EL_QUOTED}"
+				return 1
+			fi
+		done
+	done
+	# As one file they cannot be the kernel and the initrd.
+	if [ "${#RE_FILES[@]}" -eq 2 ] && [ "${RE_FILES[0]}" -ef "${RE_FILES[1]}" ]; then
+		RE_WHY="slack-update does not copy the files: the kernel and the initrd are one file"
+		return 1
+	fi
+}
+
 # root_elilo_copy - offer to copy the files that root_elilo_judge found, and do
 # it after a yes. Return 0 when they were copied, 1 when that is not possible, 2
-# after a no and 3 when it failed, with a line about it in RE_WHY.
+# after a no and 3 when it failed, with a line about it in RE_WHY. A signal at
+# the question ends this shell, as at that of update-grub: the traps of the run
+# are not those of the command substitution in which this is called.
 root_elilo_copy() {
-	RE_WHY="slack-update does not copy them"
-	return 1
+	local i rc width=0 shown
+	root_elilo_plan || return 1
+	for i in "${!RE_SOURCES[@]}"; do
+		[ "${#RE_SOURCES[i]}" -le "${width}" ] || width=${#RE_SOURCES[i]}
+	done
+	printf 'The default entry of %s does not boot the installed kernel %s.\n' \
+		"${EC_FILE//[[:cntrl:]]/"?"}" "${ET_VERSION//[[:cntrl:]]/"?"}"
+	for i in "${!RE_SOURCES[@]}"; do
+		printf '  %-*s  -> %s\n' "${width}" "${RE_SOURCES[i]//[[:cntrl:]]/"?"}" \
+			"${RE_DESTS[i]//[[:cntrl:]]/"?"}"
+	done
+	cycle_ask "Copy these files to the EFI partition now?" || return 2
+
+	# The question can be open for hours.
+	shown=$(printf '%q ' "${RE_SOURCES[@]}" "${RE_DESTS[@]}")
+	root_elilo_judge
+	[ "${#RE_POINTS[@]}" -gt 0 ] || return 0
+	if [ "${RE_FIXABLE}" -eq 0 ]; then
+		RE_WHY="nothing was copied"
+		return 3
+	fi
+	root_elilo_plan || return 3
+	if [ "$(printf '%q ' "${RE_SOURCES[@]}" "${RE_DESTS[@]}")" != "${shown}" ]; then
+		RE_WHY="nothing was copied: what is to be copied changed while the question was open"
+		return 3
+	fi
+
+	RE_SIGNAL=0
+	trap 'RE_SIGNAL=1' INT TERM HUP
+	root_elilo_replace
+	rc=$?
+	trap - INT TERM HUP
+	return "${rc}"
+}
+
+# root_elilo_replace - copy RE_SOURCES next to RE_DESTS, and rename them over
+# those when all of them are whole. Return 3 with the reason in RE_WHY when
+# something fails; the copies are removed then. The caller has set RE_SIGNAL to 0
+# and a trap that sets it to 1. The kernel is renamed last.
+root_elilo_replace() {
+	local i temp size need=0 free
+	RE_TEMPS=()
+	for i in "${RE_FILES[@]}"; do
+		temp=${i}.slack-update
+		elilo_quote "${temp}"
+		[ -f "${temp}" ] || [ -L "${temp}" ] || continue
+		if ! rm -f -- "${temp}"; then
+			RE_WHY="no file was replaced: ${EL_QUOTED} could not be removed"
+			return 3
+		fi
+	done
+	for i in "${RE_SOURCES[@]}"; do
+		size=$(stat -L -c %s -- "${i}" 2>/dev/null)
+		case "${size}" in
+		"" | *[!0123456789]*)
+			elilo_quote "${i}"
+			RE_WHY="no file was replaced: the size of ${EL_QUOTED} is not known"
+			return 3
+			;;
+		esac
+		need=$((need + size))
+	done
+	# The old files stay until the end. 1 MiB more, for what a file system
+	# needs besides.
+	need=$(((need + 1023) / 1024 + 1024))
+	if ! free=$(cycle_free_kib "${CY_BOOT}/efi"); then
+		RE_WHY="no file was replaced: the free space on /boot/efi is not known"
+		return 3
+	elif [ "${free}" -lt "${need}" ]; then
+		RE_WHY="no file was replaced: ${need} KiB are needed on /boot/efi and ${free} KiB are free"
+		return 3
+	fi
+
+	for ((i = ${#RE_DESTS[@]} - 1; i >= 0; i--)); do
+		temp=${RE_DESTS[i]}.slack-update
+		if ! root_elilo_write "${RE_SOURCES[i]}" "${temp}"; then
+			elilo_quote "${RE_SOURCES[i]}"
+			RE_WHY="no file was replaced: the copy of ${EL_QUOTED}"
+			elilo_quote "${temp}"
+			RE_WHY+=" to ${EL_QUOTED} failed"
+			root_elilo_undo
+			return 3
+		fi
+	done
+	if ! root_elilo_possible; then
+		root_elilo_undo
+		return 3
+	fi
+	for i in "${RE_FILES[@]}"; do
+		if ! root_elilo_unchanged "${i}"; then
+			elilo_quote "${i}"
+			RE_WHY="no file was replaced: ${EL_QUOTED} changed meanwhile"
+			root_elilo_undo
+			return 3
+		fi
+	done
+
+	# From here to the end of the renames no signal counts, also not in mv.
+	trap '' INT TERM HUP
+	if [ "${RE_SIGNAL}" -eq 1 ]; then
+		root_elilo_undo
+		return 3
+	fi
+	for ((i = ${#RE_DESTS[@]} - 1; i >= 0; i--)); do
+		if ! mv -fT -- "${RE_DESTS[i]}.slack-update" "${RE_DESTS[i]}"; then
+			root_elilo_renamed
+			root_elilo_undo
+			sync -f "${CY_BOOT}/efi"
+			return 3
+		fi
+	done
+	trap 'RE_SIGNAL=1' INT TERM HUP
+	if ! sync -f "${CY_BOOT}/efi"; then
+		elilo_quote "${CY_BOOT}/efi"
+		RE_WHY="the files were replaced, but sync -f ${EL_QUOTED} failed: run sync before the machine is restarted"
+		return 3
+	fi
+}
+
+# root_elilo_write SOURCE TEMP - copy SOURCE to the new file TEMP, which is added
+# to RE_TEMPS, down to the disk, and compare them. cp never writes through what has that name: it removes
+# it and makes a new file. The mode is not asked for, as vfat has none.
+root_elilo_write() {
+	[ "${RE_SIGNAL}" -eq 0 ] || return 1
+	[ ! -e "$2" ] && [ ! -L "$2" ] || return 1
+	RE_TEMPS+=("$2")
+	cp -T --remove-destination -- "$1" "$2" && [ "${RE_SIGNAL}" -eq 0 ] &&
+		sync -- "$2" && [ "${RE_SIGNAL}" -eq 0 ] &&
+		[ -f "$2" ] && [ ! -L "$2" ] && cmp -s -- "$1" "$2"
+}
+
+# root_elilo_undo - remove the copies that were not renamed (RE_TEMPS), also when
+# a signal comes, and add to RE_WHY what could not be removed. After a signal that
+# is the reason, whatever failed because of it.
+root_elilo_undo() {
+	local temp
+	trap '' INT TERM HUP
+	[ "${RE_SIGNAL}" -eq 0 ] || RE_WHY="no file was replaced: stopped by a signal"
+	for temp in "${RE_TEMPS[@]}"; do
+		rm -f -- "${temp}" && continue
+		elilo_quote "${temp}"
+		RE_WHY+=" (${EL_QUOTED} could not be removed)"
+	done
+}
+
+# root_elilo_renamed - set RE_WHY after a failed rename: which of RE_DESTS are the
+# new files, and which are the old ones.
+root_elilo_renamed() {
+	local i new="" old=""
+	for ((i = ${#RE_DESTS[@]} - 1; i >= 0; i--)); do
+		elilo_quote "${RE_DESTS[i]}"
+		if elilo_same "${RE_SOURCES[i]}" "${RE_DESTS[i]}"; then
+			new+="${new:+ and }${EL_QUOTED}"
+		else
+			old+="${old:+ and }${EL_QUOTED}"
+		fi
+	done
+	if [ -z "${new}" ]; then
+		RE_WHY="no file was replaced: mv failed"
+	else
+		RE_WHY="mv failed: ${new} is the new one and ${old} is still the old one"
+	fi
 }
 
 # root_elilo_check BEFORE_FILE [all] - what root_kernel_check is for GRUB, for
@@ -690,7 +939,10 @@ root_elilo_check() {
 		root_elilo_print ok "${RE_REASON}"
 		return 0
 	elif [ "${RE_FIXABLE}" -eq 0 ]; then
-		root_elilo_print failed "${RE_POINTS[@]}"
+		# After what is said first, the files still have to be copied.
+		RE_WHY=""
+		[ "${RE_DIFFER}" -eq 0 ] || root_elilo_possible || true
+		root_elilo_print failed "${RE_POINTS[@]}" ${RE_WHY:+"${RE_WHY}"}
 		return 0
 	fi
 
@@ -728,15 +980,35 @@ root_elilo_check_none() {
 	fi
 	elilo_image
 	if [ "${EI_STATE}" != complete ]; then
-		root_elilo_print unchecked \
-			"what the default entry of ${EC_FILE} boots is not the kernel of an installed package with its modules and initrd"
+		RE_POINTS=("what the default entry of ${RE_CONF} boots is not the kernel of an installed package with its modules and initrd")
 	elif ! elilo_booted; then
-		root_elilo_print unchecked \
-			"this system was not booted from the default entry of ${EC_FILE}"
+		RE_POINTS=("this system was not booted from the default entry of ${RE_CONF}")
 	else
 		root_elilo_print ok \
 			"ELILO boots the installed kernel ${EI_VERSION} and does not follow a package"
+		return 0
 	fi
+	root_elilo_slackware
+	root_elilo_print unchecked "${RE_POINTS[@]}"
+}
+
+# root_elilo_slackware - add to RE_POINTS what is not a copy of the installed
+# kernel of Slackware, for who wants the default image to follow it. Nothing is
+# added when that kernel is not whole, or the image is of another system.
+root_elilo_slackware() {
+	local root=${EC_ROOT[EC_DEFAULT]} image=${EC_IMAGE[EC_DEFAULT]}
+	local initrd=${EC_INITRD[EC_DEFAULT]} source count=${#RE_POINTS[@]}
+	[ -z "${root}" ] || elilo_root_ours "${root}" || return 0
+	elilo_target kernel-generic && [ -d "${CY_MODULES}/${ET_VERSION}" ] || return 0
+	source=${CY_BOOT}/initrd-${ET_VERSION}.img
+	[ -f "${ET_KERNEL}" ] && [ -s "${ET_KERNEL}" ] && ! [ "${ET_KERNEL}" -ef "${image}" ] || return 0
+	[ -z "${initrd}" ] ||
+		{ [ -f "${source}" ] && [ -s "${source}" ] && ! [ "${source}" -ef "${initrd}" ]; } ||
+		return 0
+	root_elilo_file "${ET_KERNEL}" "${image}"
+	[ -z "${initrd}" ] || root_elilo_file "${source}" "${initrd}"
+	[ "${#RE_POINTS[@]}" -gt "${count}" ] && ! root_elilo_possible || return 0
+	RE_POINTS+=("${RE_WHY}")
 }
 
 # --- the run (flow of a run, steps 2 to 7) ---
@@ -1475,7 +1747,8 @@ root_step_clean_system() {
 # is a warning.
 root_step_kernel() {
 	local out verdict points="" reason iso start line mode="" what="the new kernel is"
-	local elilo=0
+	local elilo=0 sums=""
+	local -a lines=()
 	[ -f "${RUN_DIR}/kernel-before" ] || return 0
 	cycle_state_write step=kernel || true
 	printf '\n==> kernel and bootloader check\n'
@@ -1498,12 +1771,20 @@ root_step_kernel() {
 	esac
 	verdict=${out%%$'\n'*}
 	[[ ${out} != *$'\n'* ]] || points=${out#*$'\n'}
+	while IFS= read -r line; do
+		[ -z "${line}" ] || lines+=("${line}")
+	done <<<"${points}"
 	case "${verdict}" in
 	none) reason="no kernel package changed" ;;
 	ok | fixed | unchecked)
 		reason="${what} in grub.cfg, with its modules and initrd"
 		[ "${verdict}" = ok ] || reason="update-grub ran; ${reason}"
-		[ "${elilo}" -eq 0 ] || reason=${points}
+		if [ "${elilo}" -eq 1 ]; then
+			reason=""
+			for line in "${lines[@]}"; do
+				reason+="${reason:+; }${line}"
+			done
+		fi
 		# An image that does not follow a package and is good does not have
 		# to boot the new kernel.
 		if [ "${elilo}" -eq 1 ] && [ "${verdict}" = ok ] && ! root_elilo_followed; then
@@ -1514,9 +1795,9 @@ root_step_kernel() {
 		;;
 	declined | failed)
 		reason=""
-		while IFS= read -r line; do
-			[ -n "${line}" ] && reason+="${reason:+; }${line}"
-		done <<<"${points}"
+		for line in "${lines[@]}"; do
+			reason+="${reason:+; }${line}"
+		done
 		if [ "${verdict}" = declined ]; then
 			[ "${elilo}" -eq 1 ] && line="the copy to the EFI partition" || line=update-grub
 			reason="${line} was declined; ${reason}"
@@ -1525,6 +1806,7 @@ root_step_kernel() {
 	*)
 		verdict=failed
 		reason="the kernel check did not finish"
+		lines=("${reason}")
 		;;
 	esac
 	root_journal "${iso}" kernel "kernel and bootloader check" - "${start}" "${verdict}" -
@@ -1534,11 +1816,12 @@ root_step_kernel() {
 	case "${verdict}" in
 	declined | failed)
 		printf 'slack-update: the kernel and bootloader check failed. Do not restart the machine until this is fixed:\n' >&2
-		while IFS= read -r line; do
-			[ -n "${line}" ] && printf 'slack-update:   %s\n' "${line}" >&2
-		done <<<"${points:-${reason}}"
+		for line in "${lines[@]}"; do
+			printf 'slack-update:   %s\n' "${line}" >&2
+		done
 		if [ "${elilo}" -eq 1 ]; then
-			printf 'slack-update: To fix it by hand: reinstall the kernel package when its module directory is missing, make the initrd again with geninitrd when it is missing, and then copy the kernel and the initrd to the files that the default entry of elilo.conf names.\n' >&2
+			printf 'slack-update: To fix it by hand, as root:\n' >&2
+			elilo_advice "${verdict}" "${lines[@]}" >&2
 		elif [ -z "${RS_BOOTLOADER}" ]; then
 			printf 'slack-update: Check by hand that the boot loader starts an installed kernel, with its modules and initrd.\n' >&2
 		else
@@ -1546,10 +1829,18 @@ root_step_kernel() {
 		fi
 		;;
 	unchecked)
-		printf 'slack-update: warning: slack-update does not know the kernel that ELILO boots. Look at what it boots before you restart the machine.\n' >&2
+		printf 'slack-update: warning: slack-update does not know the kernel that ELILO boots. Before you restart the machine, check this, as root:\n' >&2
+		elilo_advice unchecked "${lines[@]}" >&2
 		;;
 	esac
 	cycle_state_write "result_kernel=${verdict}" "reason_kernel=${reason}" || true
+	if [ "${elilo}" -eq 1 ] && [ "${verdict}" = fixed ]; then
+		# What is followed has new files. Without this a later backup of this
+		# kernel would be taken for the package that the image follows.
+		root_elilo_judge
+		[ "${#RE_POINTS[@]}" -gt 0 ] || ! sums=$(elilo_sums) ||
+			cycle_state_write "elilo_sums=${sums}" || true
+	fi
 }
 
 # root_flatpak_end RESULT REASON - record the result of flatpak-system in

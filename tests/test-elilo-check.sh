@@ -460,8 +460,13 @@ begin_none
 upgrade_kernel 7.3.7
 UNKNOWN="unchecked
 what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd"
-check "none is followed, the kernel is not installed any more" no "${UNKNOWN}"
-check "the same, owed" no "${UNKNOWN}" all
+DIFFER_INITRD="${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img"
+DIFFER="${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7
+${DIFFER_INITRD}"
+check "none is followed, the kernel is not installed any more" no "${UNKNOWN}
+${DIFFER}"
+check "the same, owed" no "${UNKNOWN}
+${DIFFER}" all
 copied 7.3.7
 check "none is followed, copied by the user" no "ok
 ELILO boots the installed kernel 7.3.7 and does not follow a package"
@@ -469,7 +474,8 @@ rmdir "${R:?}/lib/modules/7.3.7"
 check "none is followed, no modules" no "${UNKNOWN}"
 mkdir "${R}/lib/modules/7.3.7"
 esp_file EFI/Slackware/initrd.gz 'microcode and initrd 7.3.7'
-check "none is followed, an initrd made by hand" no "${UNKNOWN}"
+check "none is followed, an initrd made by hand" no "${UNKNOWN}
+${DIFFER_INITRD}"
 pkg_remove "${GENERIC_NEW}"
 check "none is followed, no kernel package" no "${UNKNOWN}"
 check "the same, owed" no "${UNKNOWN}" all
@@ -527,7 +533,7 @@ assert_equal "a newline in a directory: nothing is followed" "elilo-efi|" \
 	"$(state_get bootloader)|$(state_get elilo_package)"
 other_kernel
 check "a newline in a directory" no "unchecked
-this system was not booted from the default entry of ${ESP}/EFI/Sla?ok/elilo.conf"
+this system was not booted from the default entry of \$'${ESP}/EFI/Sla\\nok/elilo.conf'"
 
 # --- whole runs ---
 
@@ -601,7 +607,7 @@ assert_equal "run, not copied: the reason" \
 	"${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7; ${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img; the copy cannot be made" \
 	"$(state_get reason_kernel)"
 assert_contains "run, not copied: do not restart" "Do not restart" "${ERR}"
-assert_contains "run, not copied: the hint names geninitrd" "geninitrd" "${ERR}"
+assert_contains "run, not copied: the hint names the copy" "  cp ${R}/boot/vmlinuz-7.3.7 ${IMAGE}" "${ERR}"
 assert_equal "run, not copied: no word of GRUB" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -i grub)"
 for step in sbo flatpak_system csb; do
 	assert_equal "run, not copied: ${step}" "the kernel and bootloader check did not pass" \
@@ -691,7 +697,7 @@ assert_equal "run, unchecked: a warning" "1 completed-with-warnings  unchecked 1
 assert_equal "run, unchecked: the reason of the run" \
 	"${WARNING}; a restart is needed for the new kernel" "$(state_get reason)"
 assert_equal "run, unchecked: the reason" \
-	"what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd" \
+	"what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd; ${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7; ${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img" \
 	"$(state_get reason_kernel)"
 assert_contains "run, unchecked: the step" "kernel: unchecked (" "${OUT}"
 assert_equal "run, unchecked: not a failure" 0 \
@@ -867,7 +873,7 @@ FAKE_COPY_RUN='return 2'
 program upgrade-all run "$(upgrade_script 0)"
 summary_of
 assert_equal "summary, declined: exit 2" 2 "${STATUS}"
-assert_contains "summary, declined: the points" "What is missing:
+assert_contains "summary, declined: the points" "What is wrong:
   - ${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7
   - ${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img" "${SUMMARY}"
 assert_equal "summary, declined: no GRUB, and no initrd is missing" 0 \
@@ -889,8 +895,8 @@ new_upgrade
 program upgrade-all run "$(upgrade_script 0)
 rm '${R}/boot/initrd-7.3.7.img'; rmdir '${R}/lib/modules/7.3.7'"
 summary_of
-assert_contains "summary, no initrd: geninitrd" "  geninitrd     makes the missing initrd" "${SUMMARY}"
-assert_contains "summary, no modules: upgradepkg" "  upgradepkg --reinstall" "${SUMMARY}"
+assert_contains "summary, no initrd: geninitrd" "  geninitrd ${R}/boot/vmlinuz-7.3.7" "${SUMMARY}"
+assert_contains "summary, no modules: upgradepkg" "upgradepkg --reinstall" "${SUMMARY}"
 assert_equal "summary, no initrd: no GRUB" 0 "$(printf '%s\n' "${SUMMARY}" | grep -c -i grub)"
 
 # Root would come to the check of the test mode itself, on this machine.

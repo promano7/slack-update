@@ -1208,3 +1208,166 @@ elilo_readable() {
 		done
 	done < <(elilo_kernels)
 }
+
+# elilo_quote TEXT - set EL_QUOTED to TEXT as one word for the shell, which is
+# TEXT itself when it is plain. A quoted word has no blank of its own, so in a
+# point of the check it shows where the name ends, and never has the "; " that
+# separates the points of a reason.
+elilo_quote() {
+	printf -v EL_QUOTED '%q' "$1"
+	case "${EL_QUOTED}" in
+	"\$'"*) EL_QUOTED=${EL_QUOTED// /"\x20"} ;;
+	esac
+}
+
+# elilo_advice RESULT POINT... - print what the user can do, as root, about the
+# POINTs of the check of ELILO whose result is RESULT (failed, declined or
+# unchecked). The texts are all that the front end has, so the points are told by
+# the words that root_elilo_check writes; the paths of those that are used here
+# are quoted. A copy is named only where it makes a kernel and an initrd that
+# fit: not when the kernel of the package is not there, nor when it is not known.
+elilo_advice() {
+	local result=$1 point word conf="" name package=${RS_ELILO_PACKAGE:-kernel-generic}
+	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
+	local copy=1 version=0 space=0 unknown=0 i
+	local -a sources=() dests=() links=() initrds=() plain=() notes=() new=()
+	shift
+	for point in "$@"; do
+		case "${point}" in
+		# First, as it has text of the file.
+		*" is not understood ("*) conf=${point%% *} must=1 ;;
+		*" changed meanwhile: its default entry names other files")
+			conf=${point%% *} must=1 names=1
+			;;
+		*" changed meanwhile: its default entry does not start this system any more")
+			conf=${point%% *} must=1 system=1
+			;;
+		"ELILO is not recognised any more"*) mount=1 must=1 ;;
+		"what the default entry of "* | "this system was not booted from the default entry of "*)
+			conf=${point#*default entry of }
+			conf=${conf%% *} must=1
+			;;
+		"the package "*" is not installed any more")
+			conf=${point#*default entry of }
+			conf=${conf%% *} must=1 gone=1 copy=0
+			;;
+		"more than one package called "*) several=1 copy=0 ;;
+		"slack-update cannot tell the version of the package "*) reinstall=1 copy=0 ;;
+		*" has a version in its name, so "*" must name the new ones")
+			conf=${point#*" has a version in its name, so "}
+			conf=${conf%% *} version=1
+			;;
+		*": /boot/efi is mounted read-only") writable=1 ;;
+		*" is not a file of the EFI partition")
+			word=${point% is not a file of the EFI partition}
+			plain+=("${word#slack-update does not copy the files: }")
+			;;
+		*": another entry of elilo.conf has one of its files with another one")
+			notes+=("The other entry of elilo.conf that names one of these files gets the new one too: look at it first.")
+			;;
+		*" changed since the beginning of this run")
+			word=${point% changed since the beginning of this run}
+			notes+=("${word##* } is not the file that slack-update saw: keep it under another name first when you need it.")
+			;;
+		*" KiB are needed on /boot/efi and "*) space=1 ;;
+		*" are one file")
+			links+=("${point%% and *}")
+			case "${point%% and *}" in
+			*/initrd-*) initrds+=("${point%% and *}") ;;
+			*) reinstall=1 copy=0 ;;
+			esac
+			;;
+		*" is not a directory (version "*) reinstall=1 ;;
+		*/initrd-*" (version "*)
+			word=${point% (version *}
+			word=${word% does not exist}
+			initrds+=("${word% is empty or not a regular file}")
+			;;
+		*" (version "*) reinstall=1 copy=0 ;;
+		*" is not a copy of "*)
+			dests+=("${point%% is not a copy of *}")
+			sources+=("${point#* is not a copy of }")
+			;;
+		*) unknown=$((unknown + 1)) ;;
+		esac
+	done
+	# Of other points, such as a check that did not finish, nothing is known.
+	[ "${unknown}" -lt "$#" ] || must=1
+
+	# An initrd that has to be made first is in no point about a copy.
+	if [ "${#initrds[@]}" -gt 0 ] && [ -n "${RS_ELILO_FILES##*:-}" ]; then
+		elilo_quote "${initrds[0]}"
+		sources+=("${EL_QUOTED}")
+		elilo_quote "${CY_BOOT}/efi${RS_ELILO_FILES#*:}"
+		dests+=("${EL_QUOTED}")
+	fi
+
+	if [ "${mount}" -eq 1 ]; then
+		printf '  mount /boot/efi\n'
+		printf '    when it is not mounted; "efibootmgr -v" shows the boot entries, where that of ELILO has to be in BootOrder\n'
+	fi
+	if [ "${must}" -eq 1 ]; then
+		[ "${names}" -eq 0 ] ||
+			printf '  The next run of slack-update upgrade looks at the new names. Before the restart:\n'
+		printf '  The default entry of %s must name a kernel that is the same as an installed /boot/vmlinuz-VERSION whose /lib/modules/VERSION is there, and its initrd, when it has one, must be the same as /boot/initrd-VERSION.img.\n' \
+			"${conf:-elilo.conf}"
+		[ "${system}" -eq 0 ] ||
+			printf '  And its root= must be the root file system of this system.\n'
+		printf '  The command "cmp FILE1 FILE2" prints nothing when two files are the same.\n'
+	fi
+	[ "${writable}" -eq 0 ] || printf '  mount -o remount,rw /boot/efi\n'
+	if [ "${space}" -eq 1 ]; then
+		printf '  df -h /boot/efi\n'
+		printf '    shows the free space: make room there first, or the copy ends half way\n'
+	fi
+	if [ "${gone}" -eq 1 ]; then
+		printf '  slackpkg install %s\n' "${package}"
+		printf '    installs the package again\n'
+	fi
+	if [ "${several}" -eq 1 ]; then
+		printf '  ls -d %s/%s-*\n' "${CY_PKG_DB}" "${package}"
+		printf '    shows the packages: remove the one that you do not want, with removepkg and its whole name\n'
+	fi
+	for name in "${links[@]}"; do
+		printf '  %s is a link to the EFI partition, and has to be a file of its own: remove the link first.\n' "${name}"
+	done
+	if [ "${reinstall}" -eq 1 ]; then
+		printf '  slackpkg reinstall %s\n' "${package}"
+		printf '    brings back its kernel and its modules; so does upgradepkg --reinstall with the file of the package\n'
+	fi
+	for name in "${initrds[@]}"; do
+		word=${name##*/initrd-}
+		elilo_quote "${name%/*}/vmlinuz-${word%.img}"
+		printf '  geninitrd %s\n' "${EL_QUOTED}"
+		printf '    makes %s\n' "${name}"
+	done
+	if [ "${copy}" -eq 0 ]; then
+		printf '  Then run slack-update upgrade again: it checks again and offers the copy.\n'
+		return 0
+	fi
+	[ "${#sources[@]}" -gt 0 ] || return 0
+
+	for name in "${plain[@]}"; do
+		printf '  When %s on the EFI partition is a link or a directory, move it away first.\n' "${name}"
+	done
+	for word in "${notes[@]}"; do
+		printf '  %s\n' "${word}"
+	done
+	if [ "${result}" = unchecked ]; then
+		printf '  In case it should follow the kernel of Slackware, copy it there:\n'
+	fi
+	new=()
+	for i in "${!sources[@]}"; do
+		if [ "${version}" -eq 1 ]; then
+			printf '  cp %s %s/\n' "${sources[i]}" "${dests[i]%/*}"
+			new+=("${sources[i]##*/}")
+		else
+			printf '  cp %s %s\n' "${sources[i]}" "${dests[i]}"
+		fi
+	done
+	if [ "${version}" -eq 1 ]; then
+		word=${new[0]}
+		[ "${#new[@]}" -eq 1 ] || word+=" and ${new[1]}"
+		printf '  Then edit %s: its default entry must name the new files, %s.\n' "${conf}" "${word}"
+	fi
+}

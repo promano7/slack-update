@@ -3004,40 +3004,60 @@ upgrade_result_line() {
 }
 
 # upgrade_summary_kernel - after a failed or declined kernel check: do not
-# restart, what is missing, and how to fix it by hand.
+# restart, what is missing, and how to fix it by hand. With ELILO, what is wrong
+# and the commands (elilo_advice), also after unchecked, which is no failure.
 upgrade_summary_kernel() {
-	local rest point initrd=0
+	local rest point initrd=0 elilo=0
+	local -a points=()
 	case "${RS_RESULT_KERNEL}" in
-	failed | declined) ;;
+	failed | declined | unchecked) ;;
 	*) return 0 ;;
 	esac
-	printf '\nDo not restart the machine: the kernel and bootloader check failed, so it may not boot.\n'
-	printf 'What is missing:\n'
+	[ "${RS_BOOTLOADER}" != elilo-efi ] || elilo=1
 	rest=${RS_REASON_KERNEL#update-grub was declined; }
 	rest=${rest#the copy to the EFI partition was declined; }
 	while :; do
 		point=${rest%%; *}
-		printf '  - %s\n' "${point}"
-		case "${RS_BOOTLOADER}:${point}" in
-		# The names of files of the EFI partition are in other points.
-		elilo-efi:*/initrd-*" (version "*) initrd=1 ;;
-		elilo-efi:*) ;;
-		*initrd*) initrd=1 ;;
-		esac
+		points+=("${point}")
 		[ "${point}" != "${rest}" ] || break
 		rest=${rest#*; }
 	done
-	printf 'To fix it by hand, as root:\n'
-	[ "${RS_BOOTLOADER}" = elilo-efi ] ||
+
+	if [ "${RS_RESULT_KERNEL}" = unchecked ]; then
+		printf '\nslack-update does not know the kernel that ELILO boots:\n'
+		for point in "${points[@]}"; do
+			# What differs from the kernel of Slackware is nothing wrong.
+			case "${point}" in
+			*" is not understood ("*) ;;
+			*" is not a copy of "* | "slack-update does not copy the files: "*) continue ;;
+			esac
+			printf '  - %s\n' "${point}"
+		done
+		printf 'Before you restart the machine, check this, as root:\n'
+		elilo_advice unchecked "${points[@]}"
+		return 0
+	fi
+
+	printf '\nDo not restart the machine: the kernel and bootloader check failed, so it may not boot.\n'
+	if [ "${elilo}" -eq 1 ]; then
+		printf 'What is wrong:\n'
+		printf '  - %s\n' "${points[@]}"
+		printf 'To fix it by hand, as root:\n'
+		elilo_advice "${RS_RESULT_KERNEL}" "${points[@]}"
+	else
+		printf 'What is missing:\n'
+		for point in "${points[@]}"; do
+			printf '  - %s\n' "${point}"
+			[[ ${point} != *initrd* ]] || initrd=1
+		done
+		printf 'To fix it by hand, as root:\n'
 		printf '  update-grub   writes grub.cfg again for the installed kernels\n'
-	[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
-	case "${RS_REASON_KERNEL}" in
-	*"is not a directory"*)
-		printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
-		;;
-	esac
-	if [ "${RS_BOOTLOADER}" = elilo-efi ]; then
-		printf '  cp            copies the kernel and the initrd to the files that the default entry of elilo.conf names\n'
+		[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
+		case "${RS_REASON_KERNEL}" in
+		*"is not a directory"*)
+			printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
+			;;
+		esac
 	fi
 	printf 'Check the points above again after the fix, before you restart.\n'
 }
