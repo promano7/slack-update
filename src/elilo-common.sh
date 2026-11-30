@@ -393,17 +393,18 @@ elilo_find() {
 #   EC_LABEL    the label of each image
 #   EC_IMAGE    the kernel of each image
 #   EC_INITRD   the initrd of each image, empty when it has none
-#   EC_ROOT     the root= that each image gives, empty when none
+#   EC_ROOT     the root= that each image gives, empty when none, and with a
+#               literal: ELILO gives the kernel that text alone
 #   EC_DEFAULT  the index of the image that is booted
-# Files are real paths; one that does not exist is as it is written. Return 1
-# when the file is not understood, with EC_LINE, the number of a line or
+# Files are real paths; one that is not a regular file is as it is written.
+# Return 1 when the file is not understood, with EC_LINE, the number of a line or
 # nothing, and EC_WHY, a short reason; nothing else but EC_FILE is set then.
 # Less is accepted than ELILO accepts: what was measured and what is simple.
 # What the file holds is data: it is compared as fixed text only.
 elilo_conf_read() {
 	local line number=0 key value section=global default="" default_line=""
 	local global_append="" global_initrd="" last i folded
-	local -a appends=() initrd_lines=() image_lines=()
+	local -a appends=() literals=() initrd_lines=() image_lines=()
 	local -A seen=() labels=()
 	EC_FILE="" EC_LINE="" EC_WHY="" EC_DEFAULT=""
 	EC_LABEL=() EC_IMAGE=() EC_INITRD=() EC_ROOT=()
@@ -426,7 +427,7 @@ elilo_conf_read() {
 			elilo_conf_path "${value}"
 			EC_LABEL+=("") EC_INITRD+=("") EC_ROOT+=("")
 			EC_IMAGE+=("${EL_TEXT}")
-			appends+=("") initrd_lines+=("") image_lines+=("${number}")
+			appends+=("") literals+=("") initrd_lines+=("") image_lines+=("${number}")
 			continue
 		fi
 		if [ -n "${seen[${key}]+x}" ]; then
@@ -459,6 +460,7 @@ elilo_conf_read() {
 			initrd_lines[last]=${number}
 			;;
 		"image append") appends[last]=${value} ;;
+		"image literal") literals[last]=1 ;;
 		"image root") EC_ROOT[last]=${value} ;;
 		esac
 	done <<<"${EL_TEXT}"
@@ -492,7 +494,11 @@ elilo_conf_read() {
 
 	for i in "${!EC_IMAGE[@]}"; do
 		EC_INITRD[i]=${EC_INITRD[i]:-${global_initrd}}
-		! elilo_conf_append_root "${appends[i]}" || EC_ROOT[i]=${EL_TEXT}
+		if [ -n "${literals[i]}" ]; then
+			EC_ROOT[i]=""
+		elif elilo_conf_append_root "${appends[i]}"; then
+			EC_ROOT[i]=${EL_TEXT}
+		fi
 	done
 }
 
@@ -513,9 +519,9 @@ elilo_conf_cut() {
 # elilo_conf_load - find and read the configuration: set EC_FILE, and EL_TEXT
 # to its content with nothing but printable ASCII, tabs, newlines, and \003 for
 # a carriage return and \004 for anything else. Return 1 with EC_LINE and EC_WHY
-# when it cannot be read, is too long or has a NUL.
+# when it cannot be read, is too long or has a NUL or a byte ff.
 elilo_conf_load() {
-	local dir text before
+	local dir text before why
 	if [ -z "${EL_DIR}" ]; then
 		elilo_conf_bad "" "the ELILO directory is not known"
 		return 1
@@ -535,11 +541,13 @@ elilo_conf_load() {
 		elilo_conf_bad "" "it is not a regular file"
 		return 1
 	fi
-	# bash drops a NUL without a word, and treats \001 and \177 as its own.
+	# bash drops a NUL without a word, and treats \001 and \177 as its own. ELILO
+	# takes the byte ff for the end of the file, also in a comment.
 	if ! text=$(
 		set -o pipefail
 		head -c 65537 -- "${EC_FILE}" 2>/dev/null |
-			LC_ALL=C tr '\000\015\001-\010\013\014\016-\037\177-\377' '\002\003\004' &&
+			LC_ALL=C tr '\000\015\377\001-\010\013\014\016-\037\177-\376' \
+				'\002\003\005\004' &&
 			printf x
 	); then
 		elilo_conf_bad "" "it cannot be read"
@@ -550,10 +558,13 @@ elilo_conf_load() {
 		elilo_conf_bad "" "it is longer than 64 kB"
 		return 1
 	fi
-	before=${text%%$'\002'*}
+	before=${text%%[$'\002\005']*}
 	if [ "${before}" != "${text}" ]; then
+		why="a NUL character"
+		[ "${text:${#before}:1}" = $'\002' ] ||
+			why="the byte ff, which ELILO takes for the end of the file"
 		before=${before//[!$'\n']/}
-		elilo_conf_bad "$((${#before} + 1))" "a NUL character"
+		elilo_conf_bad "$((${#before} + 1))" "${why}"
 		return 1
 	fi
 	EL_TEXT=${text}
@@ -622,22 +633,22 @@ elilo_conf_line() {
 }
 
 # elilo_conf_kind SECTION OPTION - set EL_KIND to what the value of OPTION is in
-# SECTION (global or image): flag (it has none), number, chooser, name (of a
-# file), label, root or text. It is empty, and 1 is returned, for an option that
-# is not one of SECTION.
+# SECTION (global or image): flag (it has none), number, level, chooser, name
+# (of a file), root, text or words. It is empty, and 1 is returned, for an option
+# that is not one of SECTION.
 elilo_conf_kind() {
 	EL_KIND=""
 	case "$1 $2" in
 	"global prompt" | "global debug" | "global noedd30" | "global checkalt" | \
 		"global read-only" | "image read-only" | "image text-mode") EL_KIND=flag ;;
-	"global timeout" | "global delay" | "global verbose") EL_KIND=number ;;
+	"global timeout" | "global delay") EL_KIND=number ;;
+	"global verbose") EL_KIND=level ;;
 	"global chooser") EL_KIND=chooser ;;
 	"global image" | "image image" | "global initrd" | "image initrd" | \
 		"global message" | "global f"[123456789] | "global f1"[012]) EL_KIND=name ;;
-	"global default" | "image label") EL_KIND=label ;;
+	"global default" | "image label" | "image description") EL_KIND=text ;;
 	"global root" | "image root") EL_KIND=root ;;
-	"global append" | "image append" | "image literal" | \
-		"image description") EL_KIND=text ;;
+	"global append" | "image append" | "image literal") EL_KIND=words ;;
 	esac
 	[ -n "${EL_KIND}" ]
 }
@@ -645,13 +656,18 @@ elilo_conf_kind() {
 # elilo_conf_value KIND VALUE - set EL_VALUE to VALUE, of the option EL_KEY,
 # without its quotes. Return 1 with EC_WHY when it is not a KIND.
 elilo_conf_value() {
-	local value=$2
+	local value=$2 max
 	case "${value}" in
 	\"*)
 		value=${value#\"}
 		EL_VALUE=${value%%\"*}
 		if [ "${EL_VALUE}\"" != "${value}" ]; then
 			EC_WHY="text after the double quotes"
+			return 1
+		fi
+		# ELILO has an error for it.
+		if [ "${EL_VALUE}" != "${EL_VALUE//$'\t'/}" ]; then
+			EC_WHY="a tab in double quotes"
 			return 1
 		fi
 		;;
@@ -676,30 +692,46 @@ elilo_conf_value() {
 		return 1
 		;;
 	esac
+	# The room that ELILO has, with the end of the text.
+	case "$1" in
+	name | root) max=255 ;;
+	words) max=2047 ;;
+	*) max=511 ;;
+	esac
+	if [ "${#EL_VALUE}" -gt "${max}" ]; then
+		EC_WHY="the value of '${EL_KEY}' is longer than ${max} characters"
+		return 1
+	fi
 	EC_WHY=""
 	case "$1 ${EL_VALUE}" in
-	"text "*) ;;
-	*$'\t'*) EC_WHY="a tab in the value of '${EL_KEY}'" ;;
 	"number "*[!0123456789]*) EC_WHY="'${EL_KEY}' takes a number" ;;
+	"level "[012345]) ;;
+	"level "*) EC_WHY="'${EL_KEY}' takes a digit from 0 to 5" ;;
 	"chooser simple" | "chooser textmenu") ;;
 	"chooser "*) EC_WHY="an unknown chooser" ;;
 	"root "*" "*) EC_WHY="a blank in the value of 'root'" ;;
 	"name "*:* | "name "*..* | "name "*\;*)
 		EC_WHY="a file name with a : or ; or .. in it"
 		;;
+	"name "*)
+		case "/${EL_VALUE#/}/" in
+		*//* | */./*) EC_WHY="a file name with a / at its end, or an empty or . part" ;;
+		esac
+		;;
 	esac
 	[ -z "${EC_WHY}" ]
 }
 
 # elilo_conf_path NAME - set EL_TEXT to the real path of the file NAME of the
-# configuration, or to the path as it is written when there is none.
+# configuration, or to the path as it is written when that is not a regular file.
 elilo_conf_path() {
 	local name=$1
 	case "${name}" in
 	/*) ;;
 	*) name=${EL_DIR#"${CY_BOOT}/efi"}/${name} ;;
 	esac
-	EL_TEXT=$(elilo_esp_path "${name}") || EL_TEXT=${CY_BOOT}/efi${name}
+	EL_TEXT=$(elilo_esp_path "${name}") && [ -f "${EL_TEXT}" ] ||
+		EL_TEXT=${CY_BOOT}/efi${name}
 }
 
 # elilo_conf_append_root APPEND - set EL_TEXT to the value of the last root= of
