@@ -179,6 +179,8 @@ understood, is `failed`.
 | complete, of any installed version | `ok`, and the reason names the version and says that ELILO does not follow a package. No restart is asked for because of the new kernel |
 | anything else, or `elilo.conf` not understood | `unchecked`, a new result: the run ends `completed-with-warnings` and not failed, the check is not owed, and the summary says that slack-update does not know the kernel that ELILO boots, what to look at before the restart, and the commands in case it should follow the kernel of Slackware |
 
+**[author]** A warning and not a failure, on 2026-11-30. It is the one exception to the
+rule that a result the tool does not recognise is a failure.
 `unchecked` is the result of a machine whose owner makes the boot files by hand: an initrd
 with the microcode in front, a kernel without a package, names that they change in
 `elilo.conf`, a second system. The tool never took charge of it, so it must not end each
