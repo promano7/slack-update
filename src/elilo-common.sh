@@ -786,6 +786,9 @@ elilo_kernels() {
 			esac
 		done <"${record}"
 		[ "${kernels}" -eq 1 ] && [ "${versions}" -eq 1 ] || continue
+		case "${version}" in
+		. | ..) continue ;;
+		esac
 		# They could not be told from the next field or line.
 		case "${record##*/}${version}${kernel}" in
 		*[$'\t\n']*) continue ;;
@@ -800,9 +803,10 @@ elilo_kernels() {
 # set variables are called directly, not in a command substitution.
 
 # elilo_same FILE FILE - succeed when both are regular files with one content,
-# and not one file: a link in /boot to the EFI partition shows no copy.
+# not empty, and not one file: a link in /boot to the EFI partition shows no
+# copy.
 elilo_same() {
-	[ -f "$1" ] && [ -f "$2" ] && ! [ "$1" -ef "$2" ] && cmp -s -- "$1" "$2"
+	[ -f "$1" ] && [ -f "$2" ] && [ -s "$1" ] && ! [ "$1" -ef "$2" ] && cmp -s -- "$1" "$2"
 }
 
 # elilo_image - find out which installed kernel the default image is, and set
@@ -810,8 +814,9 @@ elilo_same() {
 #               modules are there, and its initrd is the one of that version or
 #               it names none; else other
 #   EI_VERSION  the version of that record, only with complete
-#   EI_RECORDS  the records whose kernel has its content, also with other, and
-#               of any version
+#   EI_RECORDS  the records whose kernel has its content, also with other; with
+#               complete some can be of another version, so a caller that
+#               chooses one takes those of EI_VERSION only
 # Two versions that are both complete cannot be told apart: that is other.
 elilo_image() {
 	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
@@ -848,16 +853,24 @@ elilo_device() {
 
 # elilo_root_device - set EL_DEVICE to the real path of the device mounted on /.
 # The last line of the mount table that names it counts. Return 1 when there is
-# none, as with an overlay.
+# none, as with an overlay, or when that line is of a part of the file system
+# (its root is not /, as with a subvolume).
 elilo_root_device() {
-	local source=""
+	local source="" re='^[0123456789]+:[0123456789]+$'
 	local -a fields
 	EL_DEVICE=""
 	[ -r "${CY_MOUNTINFO}" ] || return 1
 	while read -r -a fields; do
 		[ "${#fields[@]}" -ge 5 ] && [ "${fields[4]}" = / ] || continue
+		source=""
+		[ "${fields[3]}" = / ] || continue
 		elilo_mount_source "${fields[@]}"
 		source=${EL_TEXT}
+		# The kernel says so when no initrd mounted it: the number tells.
+		if [ "${source}" = /dev/root ]; then
+			source=""
+			[[ ! ${fields[2]} =~ ${re} ]] || source=/dev/block/${fields[2]}
+		fi
 	done <"${CY_MOUNTINFO}"
 	elilo_device "${source}"
 }

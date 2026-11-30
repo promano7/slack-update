@@ -157,7 +157,8 @@ the default image follows:
 
 - The image has a `root=` (see "Reading `elilo.conf`"; it is `/dev/...`, `UUID=`,
   `PARTUUID=` or `LABEL=`) that is the root file system of the running system. Without
-  it, or with that of another system, it follows none.
+  it, or with that of another system, it follows none. A root on a subvolume is not told
+  from another system on the same device, so it follows none.
 - It is complete: it follows the package of that record. When several records have that
   kernel (`make-kernel-backup` makes such a one), the stock one; when that does not leave
   one, none. **[author]** When that package is not yet the one in `run-state`, it also has

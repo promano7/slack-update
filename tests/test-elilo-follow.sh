@@ -32,8 +32,6 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=src/elilo-common.sh
 . "${tests_dir}/../src/elilo-common.sh"
 
-# fresh - a new fixture, with the cycle configuration read from it and the
-
 # fresh - a new fixture, with the cycle configuration read from it.
 fresh() {
 	elilo_fixture_new
@@ -120,6 +118,9 @@ left_out "a directory with the name of a kernel" boot/vmlinuz-a/ lib/modules/7.3
 left_out "a file in such a directory" boot/vmlinuz-a/b lib/modules/7.3.4/
 left_out "a kernel in another directory" usr/boot/vmlinuz-a lib/modules/7.3.4/
 left_out "a name with a tab" "boot/vmlinuz-a${TAB}b" lib/modules/7.3.4/
+left_out "the version ." boot/vmlinuz-a lib/modules/./
+left_out "the version . and another" boot/vmlinuz-a lib/modules/./ lib/modules/7.3.4/
+left_out "the version .." boot/vmlinuz-a lib/modules/../
 left_out "a version with a tab" boot/vmlinuz-a "lib/modules/7.3${TAB}4/"
 fresh
 printf '%s\n' 'PACKAGE NAME:  x' boot/vmlinuz-7.3.4 lib/modules/7.3.4/ 'FILE LIST:' usr/ \
@@ -206,6 +207,15 @@ fresh
 rm "${ESP:?}/EFI/Slackware/vmlinuz"
 mkfifo "${ESP}/EFI/Slackware/vmlinuz"
 image "the kernel is not a regular file" "other  "
+fresh
+: >"${ESP}/EFI/Slackware/vmlinuz"
+: >"${R}/boot/vmlinuz-7.3.4"
+image "both kernels are empty" "other  "
+fresh
+: >"${ESP}/EFI/Slackware/initrd.gz"
+: >"${R}/boot/initrd-7.3.4.img"
+image "both initrds are empty" "other  ${GENERIC}"
+
 # A file that is the one of the EFI partition itself says nothing about it.
 fresh
 ln -sf efi/EFI/Slackware/vmlinuz "${R}/boot/vmlinuz-7.3.4"
@@ -300,8 +310,46 @@ mounts '30 2 0:5 / / rw - zfs /dev/ rw'
 ours "a source that is a directory" no /dev/
 mounts '30 2 0:5 / / rw - zfs none rw'
 ours "no device for /" no none
-mounts '30 2 0:5 / / rw - ext4 /dev/root rw'
-ours "/dev/root in the mount table" no /dev/sda2
+
+# Without an initrd / can be of /dev/root, which names no device.
+rootdev='- ext4 /dev/root rw'
+mounts "30 2 8:2 / / rw ${rootdev}"
+ours "/dev/root in the mount table, no link of its number" no /dev/sda2
+mkdir "${R}/dev/block"
+ln -s ../sda2 "${R}/dev/block/8:2"
+ln -s ../sdb1 "${R}/dev/block/8:17"
+ln -s ../sda2 "${R}/dev/block/8:2x"
+ln -s ../sda2 "${R}/dev/block/8"
+ln -s ../gone "${R}/dev/block/8:99"
+ours "/dev/root in the mount table" yes /dev/sda2
+ours "/dev/root in the mount table, UUID" yes "UUID=${FS_UUID_ROOT}"
+ours "/dev/root in the mount table, another device" no /dev/sdb1
+ours "/dev/root in both" no /dev/root
+for number in 8:2x 8 : 8: :2 8:2:2 '8:*' ../sda2 8:99; do
+	mounts "30 2 ${number} / / rw ${rootdev}"
+	ours "/dev/root in the mount table, the number ${number}" no /dev/sda2
+done
+mounts "30 2 8:17 / / rw ${rootdev}" "31 30 8:2 / / rw ${rootdev}"
+ours "two lines for /dev/root, the last" yes /dev/sda2
+ours "two lines for /dev/root, the first" no /dev/sdb1
+mounts '30 2 8:2 / / rw - ext4 /dev/sda2 rw' "31 30 8:17 / / rw ${rootdev}"
+ours "a device and then /dev/root" no /dev/sda2
+mounts "30 2 8:2 / / rw ${rootdev}" '31 30 8:17 / / rw - ext4 /dev/sdb1 rw'
+ours "/dev/root and then a device" no /dev/sda2
+mounts "30 2 8:2 / / rw ${rootdev}" '31 30 0:5 / / rw - overlay overlay rw'
+ours "/dev/root and then an overlay" no /dev/sda2
+mounts '30 2 8:17 / / rw - ext4 /dev/sda2 rw'
+ours "the number only counts for /dev/root" yes /dev/sda2
+
+# A part of a file system, such as a subvolume.
+mounts '30 2 8:2 /@ / rw - btrfs /dev/sda2 rw'
+ours "a subvolume" no /dev/sda2
+mounts '30 2 8:2 / / rw - btrfs /dev/sda2 rw' '31 30 8:2 /@ / rw - btrfs /dev/sda2 rw'
+ours "a subvolume over the whole" no /dev/sda2
+mounts '30 2 8:2 /@ / rw - btrfs /dev/sda2 rw' '31 30 8:2 / / rw - btrfs /dev/sda2 rw'
+ours "the whole over a subvolume" yes /dev/sda2
+mounts "30 2 8:2 /@ / rw ${rootdev}"
+ours "a subvolume of /dev/root" no /dev/sda2
 mounts '30 2 8:2 / / rw - ext4 /dev/\163da2 rw'
 ours "an escape in the mount table" yes /dev/sda2
 mounts '30 2 8:2 / / rw shared:1 master:2 - ext4 /dev/sda2 rw'
@@ -473,8 +521,13 @@ fresh
 rm "${CONF:?}"
 run_root --elilo-image
 assert_equal "command: no ELILO" "EL_STATE=absent" "${OUT}"
-OUT=$(env -u SLACK_UPDATE_TEST_MODE "${SLACK_UPDATE_ROOT_PHASE_BUILT}" --elilo-image 2>&1)
-assert_equal "command: refused outside of test mode" 3 "$?"
-assert_contains "command: the refusal" "needs root" "${OUT}"
+# Root would come to the check of the test mode itself, on this machine.
+if [ "${EUID}" -ne 0 ]; then
+	OUT=$(env -u SLACK_UPDATE_TEST_MODE "${SLACK_UPDATE_ROOT_PHASE_BUILT}" --elilo-image 2>&1)
+	assert_equal "command: needs root outside of test mode" 3 "$?"
+	assert_contains "command: the text of that" "needs root" "${OUT}"
+else
+	printf '# skipped: root is not refused for not being root\n'
+fi
 
 finish
