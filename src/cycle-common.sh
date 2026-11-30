@@ -354,9 +354,9 @@ ${name}"*) ;;
 }
 
 # cycle_gate [BOOTLOADER] - compare the machine with the support table (release
-# current, bootloader grub-efi, variant plain). Print one line per mismatch,
-# naming the value found. Return 0 when the row matches. BOOTLOADER is what
-# cycle_bootloader printed, for a caller that has to know what was accepted.
+# current, bootloader grub-efi or elilo-efi, variant plain). Print one line per
+# mismatch, naming the value found. Return 0 when the row matches. BOOTLOADER is
+# what cycle_bootloader printed, for a caller that has to know what was accepted.
 cycle_gate() {
 	local ok=0 installed mirror_release bootloader variant count=0 url="" line
 
@@ -387,10 +387,13 @@ cycle_gate() {
 
 	bootloader=${1:-}
 	[ -n "${bootloader}" ] || bootloader=$(cycle_bootloader)
-	if [ "${bootloader}" != grub-efi ]; then
-		printf 'bootloader is %s; only grub-efi is supported\n' "${bootloader}"
+	case "${bootloader}" in
+	grub-efi | elilo-efi) ;;
+	*)
+		printf 'bootloader is %s; only grub-efi and elilo-efi are supported\n' "${bootloader}"
 		ok=1
-	fi
+		;;
+	esac
 
 	variant=$(cycle_variant)
 	if [ "${variant}" != plain ]; then

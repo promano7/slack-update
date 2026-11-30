@@ -62,6 +62,9 @@ Flatpak, and rebuild the csb packages when the run was started from a text
 console (tty): the full-screen text login that Ctrl+Alt+F2 opens, not a terminal
 window of the desktop.
 slackpkg, sbopkg and Flatpak keep their own dialogs.
+With ELILO, when its default entry does not boot the new kernel, it asks before it
+copies the kernel and the initrd to the EFI partition; after a no, do not restart
+the machine before the copy is made.
 A breakage check runs before and after, and a summary ends the run.
 .TP
 .B attach
@@ -242,9 +245,11 @@ at login.
 .B upgrade
 was tested on one machine, with Slackware64 \-current, GRUB on EFI and plain
 slackpkg.
+ELILO on EFI is accepted too; so far it has been tested with fakes only.
 It refuses, before it asks for a password, when the installed release or the
-mirror is not \-current, when GRUB on EFI is not found or lilo or elilo is, and
-while slackpkg+ or another plug-in of slackpkg is installed.
+mirror is not \-current, when the boot loader is neither GRUB nor ELILO on EFI or
+more than one may be in use, and while slackpkg+ or another plug-in of slackpkg is
+installed.
 It does not check the architecture or other boot managers.
 .PP
 No other command needs root.

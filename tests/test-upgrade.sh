@@ -28,6 +28,8 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "${tests_dir}/lib.sh"
 # shellcheck source=tests/cycle-fixture.sh
 . "${tests_dir}/cycle-fixture.sh"
+# shellcheck source=tests/elilo-fixture.sh
+. "${tests_dir}/elilo-fixture.sh"
 
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
@@ -747,5 +749,100 @@ assert_equal "replaced during the run: the run ends normally, exit 0" "0 complet
 assert_contains "replaced during the run: the summary is complete" "Journal: " "$(summary)"
 assert_equal "replaced during the run: no new byte was run" no \
 	"$([ -e "${FIXTURE}/garbage-ran" ] && echo yes || echo no)"
+
+# --- ELILO ---
+
+# new_elilo - new_upgrade on a machine that boots ELILO, where upgrade-all brings
+# the kernel 7.3.7, as upgradepkg and geninitrd do.
+new_elilo() {
+	new_upgrade
+	ESP_DIR="${R}/boot/efi/EFI/Slackware"
+	printf 'kernel 7.3.4\n' >"${R}/boot/vmlinuz-7.3.4"
+	printf 'initrd 7.3.4\n' >"${R}/boot/initrd-7.3.4.img"
+	elilo_fixture_machine
+	esp_file EFI/Slackware/vmlinuz 'kernel 7.3.4'
+	esp_file EFI/Slackware/initrd.gz 'initrd 7.3.4'
+	program upgrade-all run "cd '${R}' || exit 1
+rm -r lib/modules/7.3.4 boot/vmlinuz-7.3.4 boot/initrd-7.3.4.img
+rm '${PKGS}/kernel-generic-7.3.4-x86_64-1'
+mkdir lib/modules/7.3.7
+echo kernel 7.3.7 >boot/vmlinuz-7.3.7
+echo initrd 7.3.7 >boot/initrd-7.3.7.img
+printf 'FILE LIST:\\nboot/vmlinuz-7.3.7\\nlib/modules/7.3.7/\\n' >'${PKGS}/kernel-generic-7.3.7-x86_64-1'
+"
+}
+
+# elilo_result - the exit code, the result of the run and that of the check.
+elilo_result() {
+	printf '%s %s %s\n' "${STATUS}" "$(state_get state)" "$(state_get result_kernel)"
+}
+
+# on_esp - the kernel and the initrd of the EFI partition.
+on_esp() {
+	cat "${ESP_DIR}/vmlinuz" "${ESP_DIR}/initrd.gz" | tr '\n' ' '
+}
+
+new_elilo
+elilo_conf_before=$(cat "${ESP_DIR}/elilo.conf")
+run_with $'y\ny\n\n' upgrade
+assert_equal "ELILO, a kernel change and a yes" "1 completed-with-warnings fixed" "$(elilo_result)"
+assert_equal "ELILO, yes: the files of the new kernel" "kernel 7.3.7 initrd 7.3.7 " "$(on_esp)"
+assert_equal "ELILO, yes: nothing else is in the directory" "elilo.conf elilo.efi initrd.gz vmlinuz" \
+	"$(cd "${ESP_DIR}" && printf '%s ' * | sed 's/ $//')"
+assert_equal "ELILO, yes: elilo.conf is as it was" "${elilo_conf_before}" "$(cat "${ESP_DIR}/elilo.conf")"
+assert_equal "ELILO, yes: run-state" \
+	"elilo-efi kernel-generic /EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz" \
+	"$(state_get bootloader) $(state_get elilo_package) $(state_get elilo_files)"
+assert_equal "ELILO, yes: the question is asked once" 1 \
+	"$(count "Copy these files to the EFI partition now? [y/N]" "${ERR}")"
+assert_contains "ELILO, yes: the result in the summary" \
+	"The run completed with warnings: a restart is needed for the new kernel." "$(summary)"
+assert_contains "ELILO, yes: the line of the kernel" \
+	"kernel        fixed (files copied to the EFI partition; ELILO boots the installed kernel 7.3.7, with its modules and initrd)" \
+	"$(summary)"
+assert_contains "ELILO, yes: a restart" "restart the machine to use the new kernel" "$(summary)"
+assert_equal "ELILO, yes: update-grub is not run" "" "$(logged "${FAKE_UPDATE_GRUB_LOG}")"
+# The run after the restart. The fake slackpkg begins anew.
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+program upgrade-all run ""
+export FAKE_UNAME_R=7.3.7
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "ELILO, the run after the restart" "0 completed none" "$(elilo_result)"
+assert_equal "ELILO, the run after the restart: nothing is asked" 0 "$(count "Copy these files" "${ERR}")"
+assert_equal "ELILO, the run after the restart: what is followed" kernel-generic "$(state_get elilo_package)"
+
+new_elilo
+run_with $'y\nn\n\n' upgrade
+assert_equal "ELILO, a kernel change and a no" "2 failed declined" "$(elilo_result)"
+assert_equal "ELILO, no: nothing is copied" "kernel 7.3.4 initrd 7.3.4 " "$(on_esp)"
+assert_contains "ELILO, no: do not restart" "Do not restart the machine" "$(summary)"
+assert_contains "ELILO, no: the command" "  cp ${R}/boot/vmlinuz-7.3.7 ${ESP_DIR}/vmlinuz" "$(summary)"
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+program upgrade-all run ""
+run_with $'y\ny\ny\n\n' upgrade
+assert_equal "ELILO, the run after a no: copied with a yes" "1 completed-with-warnings fixed" "$(elilo_result)"
+assert_equal "ELILO, the run after a no: the files" "kernel 7.3.7 initrd 7.3.7 " "$(on_esp)"
+
+# No kernel change, and an image that follows none.
+new_elilo
+program upgrade-all run ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "ELILO, no kernel change" "0 completed none" "$(elilo_result)"
+new_elilo
+sed -i 's/^\( *append="\).*$/\1ro"/' "${ESP_DIR}/elilo.conf"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "ELILO, a kernel change and an image that follows none" \
+	"1 completed-with-warnings unchecked" "$(elilo_result)"
+assert_equal "ELILO, none followed: nothing is copied" "kernel 7.3.4 initrd 7.3.4 " "$(on_esp)"
+
+# What is refused, before the password.
+new_elilo
+efi_order 0003 0004 0000
+gate_refused "ELILO, GRUB before it" \
+	"bootloader is several; only grub-efi and elilo-efi are supported"
+new_elilo
+efi_var BootNext 0300
+gate_refused "ELILO, another entry next" \
+	"bootloader is unknown; only grub-efi and elilo-efi are supported"
 
 finish

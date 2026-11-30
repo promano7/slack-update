@@ -32,13 +32,11 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
-# The programs under test: the gate accepts ELILO, the copy is a fake one that is
-# counted in FAKE_COPY_LOG and runs FAKE_COPY_RUN, and FAKE_PREPARE_RUN is run
-# between the gate and what the beginning of a run finds.
+# The root phase under test: the copy is a fake one that is counted in
+# FAKE_COPY_LOG and runs FAKE_COPY_RUN, and FAKE_PREPARE_RUN is run between the gate
+# and what the beginning of a run finds.
 programs=$(mktemp -d)
-gate='s/^\tif \[ "${bootloader}" != grub-efi \]; then$/\tif [ "${bootloader}" != grub-efi ] \&\& [ "${bootloader}" != elilo-efi ]; then/'
-sed -e "${gate}" "${SLACK_UPDATE}" >"${programs}/slack-update"
-sed -e "${gate}" -e '/^main "\$@"; exit \$?$/i\
+sed -e '/^main "\$@"; exit \$?$/i\
 root_elilo_copy() {\
 	printf "copy\\n" >>"${FAKE_COPY_LOG}"\
 	printf "Copy these files?\\n"\
@@ -53,7 +51,6 @@ root_run_files() {\
 chmod 755 "${programs}"/*
 REAL_ROOT_PHASE=${SLACK_UPDATE_ROOT_PHASE_BUILT}
 SLACK_UPDATE_ROOT_PHASE_BUILT=${programs}/slack-update-root
-SLACK_UPDATE=${programs}/slack-update
 # In place of the trap of the fixture, with what that one does.
 trap 'run_lock_release; fixture_cleanup; rm -rf -- "${programs}"' EXIT
 

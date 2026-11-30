@@ -27,6 +27,8 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "${tests_dir}/lib.sh"
 # shellcheck source=tests/update-fixture.sh
 . "${tests_dir}/update-fixture.sh"
+# shellcheck source=tests/elilo-fixture.sh
+. "${tests_dir}/elilo-fixture.sh"
 
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 
@@ -566,6 +568,18 @@ printf 'https://mirrors.slackware.com/slackware/slackware64-15.0/\n' \
 still_pending "a mirror of another release"
 rm -f "${SLACK_UPDATE_ROOT}/etc/os-release"
 still_pending "an unknown release"
+
+# ELILO that the machine boots is a supported boot loader, so the packages count;
+# after a boot from another entry they do too. With a GRUB that comes before it the
+# mismatch lasts.
+R=${SLACK_UPDATE_ROOT}
+elilo_fixture_machine
+still_pending "ELILO"
+efi_var BootCurrent 0000
+still_pending "ELILO, another entry was booted"
+efi_var BootCurrent 0400
+efi_order 0003 0004 0000
+not_pending "ELILO, GRUB before it"
 
 # Under timeout, wget sees a terminal whose foreground group is not its own
 # and writes a wget-log in the current directory (fact 116). So slackpkg gets

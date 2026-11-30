@@ -20,6 +20,13 @@
 # upgradepkg, tmux and pgrep of the fixture are filled into the defaults of
 # the copy (cr_build_copy).
 #
+# The last two runs check ELILO (D37 to D39), in the same separate root with
+# fake EFI variables, a fake mount table and fake devices: a kernel change with a
+# no to the copy, and the next run with a yes. The kernel and the initrd are small
+# text files, and the EFI partition is a directory of the separate root. Every path
+# of the scenario is below it: cr_check_copy for the test copy, cr_inside and the
+# fixture of tests/ for what this script writes.
+#
 # Besides the whole cycles it checks that the normal build refuses to run
 # as root (the front end) and refuses test mode as root (the root phase), and
 # that the test copy, started directly, refuses each case of the gate.
@@ -54,6 +61,8 @@ CR_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "${CR_REPO}/tests/lib.sh"
 # shellcheck source=tests/csb-fixture.sh
 . "${CR_REPO}/tests/csb-fixture.sh"
+# shellcheck source=tests/elilo-fixture.sh
+. "${CR_REPO}/tests/elilo-fixture.sh"
 
 # The values make fills in; the Makefile passes them.
 CR_VERSION=${CHECK_ROOT_VERSION:-}
@@ -93,11 +102,15 @@ CR_FAKE_TMUX=""
 CR_FAKE_UPGRADEPKG=""
 CR_RUN_ARGS=()
 CR_CODE=""
+# The directory of ELILO on the EFI partition of the separate root.
+CR_ESP=""
 declare -A CR_SEEN=()
 
 # The fixture: the kernel versions of the fake kernel package.
 CR_KVER_OLD=0.0.1-check-root
 CR_KVER_NEW=0.0.2-check-root
+# That of the ELILO runs.
+CR_KVER_NEXT=0.0.3-check-root
 
 # cr_refuse MESSAGE - refuse to start.
 cr_refuse() {
@@ -426,8 +439,9 @@ cr_mirror_indexes() {
 				-printf '%M %n %u %g %s %TY-%Tm-%Td %TH:%TM %p\n' | sort -k8
 		} >FILELIST.TXT || exit 1
 		find . -type f ! -name 'CHECKSUMS*' -print0 | sort -z | xargs -0 md5sum >CHECKSUMS.md5 || exit 1
-		printf -- '-----BEGIN PGP SIGNATURE-----\nfixture, not a real signature\n-----END PGP SIGNATURE-----\n' \
-			>CHECKSUMS.md5.asc
+		# slackpkg tells a new state of the mirror by this file.
+		printf -- '-----BEGIN PGP SIGNATURE-----\nfixture, not a real signature: %s\n-----END PGP SIGNATURE-----\n' \
+			"$(md5sum <CHECKSUMS.md5)" >CHECKSUMS.md5.asc
 	)
 }
 
@@ -605,8 +619,8 @@ cr_copy_words() {
 }
 
 # cr_check_copy - the test copy must resolve every system path into the
-# separate root (the slackpkg lock in /var/lock is shared by design) and use
-# the fake update-grub. Nothing runs unless it does.
+# separate root (the slackpkg lock in /var/lock is shared by design), those of
+# ELILO included, and use the fake update-grub. Nothing runs unless it does.
 cr_check_copy() {
 	local config name value
 	cr_copy_words
@@ -997,6 +1011,122 @@ cr_csb_build() {
 	cr_no_slackpkg_lock "${n}"
 }
 
+# --- the ELILO runs ---
+
+# cr_inside PATH - succeed when PATH, with its links followed, is below the
+# separate root.
+cr_inside() {
+	local root path
+	root=$(readlink -e -- "${CR_SEP:?}") && path=$(readlink -m -- "$1") &&
+		[ "${root}" = "$(readlink -e -- "${CR_DIR:?}")/root" ] || return 1
+	case "${path}" in
+	"${root}"/?*) return 0 ;;
+	esac
+	return 1
+}
+
+# cr_elilo_fixture - make the separate root boot ELILO, with the installed kernel
+# on its EFI partition, and put the next kernel at the mirror. Nothing is written
+# unless every path of it is below the separate root, for the test copy too.
+cr_elilo_fixture() {
+	# Read by the functions of elilo-fixture.sh.
+	local R=${CR_SEP:?} EFIVARS="" path
+	cr_check_copy || return 1
+	for path in boot/efi/EFI/Slackware sys/firmware/efi/efivars proc/self dev/disk/by-partuuid; do
+		cr_inside "${R}/${path}" || return 1
+	done
+	elilo_fixture_machine || return 1
+	CR_ESP=${R}/boot/efi/EFI/Slackware
+	cp "${R}/boot/vmlinuz-${CR_KVER_NEW}" "${CR_ESP}/vmlinuz" &&
+		cp "${R}/boot/initrd-${CR_KVER_NEW}.img" "${CR_ESP}/initrd.gz" &&
+		cp "${CR_ESP}/elilo.conf" "${CR_DIR}/elilo.conf.saved" || return 1
+	rm -f "${CR_GRUB_MARK}"
+
+	cr_kernel_pkg 3.0 "${CR_KVER_NEXT}" &&
+		rm -f "${CR_MIRROR}/slackware64/a/su-test-kernel-2.0-noarch-1.txz" &&
+		cp "${CR_DIR}/pkgs/su-test-kernel-3.0-noarch-1.txz" "${CR_MIRROR}/slackware64/a/" &&
+		mv "${CR_MIRROR}/ChangeLog.txt" "${CR_DIR}/ChangeLog.old" || return 1
+	{
+		printf 'Mon Nov 30 12:00:00 UTC 2026\n'
+		printf 'a/su-test-kernel-3.0-noarch-1.txz:  Upgraded.\n'
+		printf '+--------------------------+\n'
+		cat "${CR_DIR}/ChangeLog.old"
+	} >"${CR_MIRROR}/ChangeLog.txt" || return 1
+	cr_mirror_indexes
+}
+
+# cr_esp_is NAME VERSION - the EFI partition of the separate root has the kernel
+# and the initrd of VERSION, as the package has them, and else what it had.
+cr_esp_is() {
+	assert_equal "$1: the kernel on the EFI partition" "kernel $2" "$(cat "${CR_ESP}/vmlinuz" 2>/dev/null)"
+	assert_equal "$1: the initrd on the EFI partition" "initrd $2" "$(cat "${CR_ESP}/initrd.gz" 2>/dev/null)"
+	assert_equal "$1: the names in the directory of ELILO" "elilo.conf elilo.efi initrd.gz vmlinuz " \
+		"$(find "${CR_ESP}" -mindepth 1 -printf '%f\n' 2>/dev/null | sort | tr '\n' ' ')"
+	assert_equal "$1: elilo.conf is as it was" "" \
+		"$(diff "${CR_DIR}/elilo.conf.saved" "${CR_ESP}/elilo.conf" 2>&1)"
+	assert_equal "$1: update-grub was not run" no \
+		"$([ -e "${CR_GRUB_MARK}" ] && echo yes || echo no)"
+}
+
+# cr_elilo_no - a run that upgrades the kernel: the copy to the EFI partition is
+# offered, and a no leaves it as it was and fails the run. It is started as from a
+# graphical session, so that the step csb is skipped, and without clean-system.
+cr_elilo_no() {
+	local n=run-5
+	CR_RUN_ARGS=(--no-clean-system --graphical)
+	if ! cr_start_run "${n}"; then
+		fail "${n}: the run starts in tmux" "tmux new-session failed"
+		return 0
+	fi
+	cr_answer "${n}" "${n}: the new ChangeLog entries are shown in less" "(END)" q &&
+		cr_answer "${n}" "${n}: the root phase asks to continue after the ChangeLog" \
+			"Continue with the upgrade? [y/n]" y &&
+		cr_answer "${n}" "${n}: upgrade-all asks" \
+			"Do you wish to upgrade selected packages (Y/n)?" y &&
+		cr_answer "${n}" "${n}: the kernel check offers the copy; no" \
+			"Copy these files to the EFI partition now? [y/N]" n ||
+		cr_stop_runs
+	cr_finish_run "${n}"
+	assert_equal "${n}: exit 2 (failed)" 2 "${CR_CODE}"
+	assert_equal "${n}: run-state" "failed kernel" "$(cr_state state) $(cr_state step)"
+	assert_equal "${n}: the kernel check" declined "$(cr_state result_kernel)"
+	assert_equal "${n}: upgrade-all" done "$(cr_state result_upgrade_all)"
+	assert_equal "${n}: the boot loader and the package that it follows" \
+		"elilo-efi su-test-kernel" "$(cr_state bootloader) $(cr_state elilo_package)"
+	assert_contains "${n}: the question names the files of the separate root" \
+		"${CR_SEP}/boot/vmlinuz-${CR_KVER_NEXT}" "$(cat -- "${CR_DIR}/out/pane-${n}")"
+	assert_contains "${n}: the command to do it by hand" \
+		"cp ${CR_SEP}/boot/vmlinuz-${CR_KVER_NEXT} ${CR_ESP}/vmlinuz" \
+		"$(cat -- "${CR_DIR}/out/pane-${n}")"
+	cr_esp_is "${n}" "${CR_KVER_NEW}"
+	cr_no_slackpkg_lock "${n}"
+}
+
+# cr_elilo_yes - the next run, with no kernel change: it offers the copy again,
+# and a yes copies the kernel and the initrd.
+cr_elilo_yes() {
+	local n=run-6
+	if ! cr_start_run "${n}"; then
+		fail "${n}: the run starts in tmux" "tmux new-session failed"
+		return 0
+	fi
+	cr_answer "${n}" "${n}: slackpkg update finds no change and asks; no" \
+		"Do you really want to download all other files (y/N)?" n &&
+		cr_answer "${n}" "${n}: the root phase asks to continue" \
+			"Continue with the upgrade? [y/n]" y &&
+		cr_answer "${n}" "${n}: the kernel check offers the copy again; yes" \
+			"Copy these files to the EFI partition now? [y/N]" y ||
+		cr_stop_runs
+	cr_finish_run "${n}"
+	assert_equal "${n}: exit 1 (completed with warnings)" 1 "${CR_CODE}"
+	assert_equal "${n}: run-state" completed-with-warnings "$(cr_state state)"
+	assert_equal "${n}: upgrade-all" nothing "$(cr_state result_upgrade_all)"
+	assert_equal "${n}: the kernel check" fixed "$(cr_state result_kernel)"
+	assert_equal "${n}: a restart is needed" 1 "$(cr_state restart_needed)"
+	cr_esp_is "${n}" "${CR_KVER_NEXT}"
+	cr_no_slackpkg_lock "${n}"
+}
+
 # cr_check_installed_refusal - the normal build, run as root with test mode
 # and an override asked for in the environment, refuses with exit 3.
 # --print-config is used so that nothing would happen even if it did not.
@@ -1069,6 +1199,11 @@ cr_check_gate() {
 	cr_gate_refused "a lilo configuration" "bootloader is several"
 	rm -f "${etc}/lilo.conf"
 
+	: >"${CR_SEP}/boot/efi/EFI/GRUB/elilo.conf"
+	cr_gate_refused "an ELILO configuration without EFI variables" \
+		"bootloader is several; only grub-efi and elilo-efi are supported"
+	rm -f "${CR_SEP}/boot/efi/EFI/GRUB/elilo.conf"
+
 	[ -d "${fd}" ] || { mkdir -p "${fd}" && made_fd=1; }
 	: >"${fd}/slackpkgplus.sh"
 	cr_gate_refused "a slackpkg+ file" "slackpkg variant is slackpkg+"
@@ -1127,6 +1262,12 @@ main() {
 				cr_csb_build
 			else
 				fail "the csb fixture is built" "see fixture.log in the log"
+			fi
+			if cr_elilo_fixture; then
+				cr_elilo_no
+				cr_elilo_yes
+			else
+				fail "the ELILO fixture is built" "see fixture.log in the log"
 			fi
 		else
 			fail "run-2: the second run" "not started, because run-1 did not end as expected"

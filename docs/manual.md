@@ -26,6 +26,7 @@ says what the program is and how to install it.
   - [Skipping a step, and stopping](#skipping-a-step-and-stopping)
   - [The `clean-system` guard](#the-clean-system-guard)
   - [Kernel and boot loader](#kernel-and-boot-loader)
+  - [ELILO](#elilo)
   - [If the terminal closes](#if-the-terminal-closes)
   - [Exit status](#exit-status-1)
   - [The summary](#the-summary)
@@ -44,9 +45,11 @@ says what the program is and how to install it.
 
 ## Test record
 
-`upgrade` runs commands as root, so it runs only on the tested configuration:
-Slackware -current with GRUB on EFI and plain slackpkg. What has been tested so
-far: `make check`, with fakes for slackpkg, su, sudo, tmux and update-grub, and
+`upgrade` runs commands as root, so it runs only on Slackware -current with GRUB
+or ELILO on EFI and plain slackpkg. Every real run so far was with GRUB. ELILO is
+tested in `make check`, with a fake EFI partition in a directory, fake EFI
+variables and a fake mount table, and has two runs in `make check-root`; no real
+run with it is recorded here yet. What has been tested so far: `make check`, with fakes for slackpkg, su, sudo, tmux and update-grub, and
 `make check-root`, which runs a test copy of the root phase as root with the real
 slackpkg and `script` on dummy packages in a separate root (first passed on
 2026-11-14). The front end, `slack-update upgrade` with the real tmux, su and
@@ -399,11 +402,13 @@ It refuses to run as root.
 | `--no-clean-system` | Do not run `slackpkg clean-system`. |
 
 This is the first command of slack-update that runs as root, so it runs only
-on a configuration that has been tested: Slackware -current, GRUB on EFI, and
-plain slackpkg (no `slackpkg+` and no other plug-in in
+on the configurations that it knows: Slackware -current, GRUB or ELILO on EFI,
+and plain slackpkg (no `slackpkg+` and no other plug-in in
 `/usr/libexec/slackpkg/functions.d`). On anything else it refuses before it
-asks for a password, and says which value it found. Slackware 16.0, lilo and
-elilo are not supported yet. See "slackpkg+" for a system that has it.
+asks for a password, and says which value it found. Slackware 16.0 is not
+supported yet, and LILO is not supported. "ELILO" below says how that boot loader
+is recognised; "Test record" says what was tested. See "slackpkg+" for a system
+that has it.
 
 The tool is written so that nothing it does not recognise counts as success: a
 step is "done" only when the result can be seen, not because slackpkg exited
@@ -432,8 +437,8 @@ The steps of the root phase, in order:
    continue. Until a run finishes `upgrade-all`, `check` and the tray keep
    saying that updates are available. On a system where no run could finish it
    any more (slackpkg+ or another plug-in was installed, the release is not
-   -current, or lilo or elilo was set up next to GRUB), the packages are not
-   counted, and `status` says so.
+   -current, or more than one boot loader may be the one used), the packages are
+   not counted, and `status` says so.
 2. `install-new`: `slackpkg install-new`.
 3. `upgrade-all`: `slackpkg upgrade-all`. When slackpkg upgrades itself (exit
    code 50), the pre-flight checks run again and `upgrade-all` runs once more.
@@ -478,13 +483,16 @@ keep a terminal while its output is recorded.
 | `git clone`, `git fetch`, `git reset --hard`, `git clean -dfx`, `git ls-remote` | Step `csb`: bring root's own copy of csb, `/var/lib/slack-update/csb`, to the head of its branch, and read that head. They run as root with `LC_ALL=C`, and a transfer slower than 1000 bytes a second for 60 seconds is given up. |
 | `sh ./NAME.SlackBuild` | Step `csb`, once for each package in the build set, in its directory of that copy. The SlackBuild downloads its source itself, as root (see "Cinnamon SlackBuilds (csb)"). |
 | `upgradepkg --install-new --reinstall FILE` | Step `csb`, once for each package built, with the one package its SlackBuild wrote. |
-| `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). |
+| `update-grub` | Only when you answer yes to "Run update-grub now?" (see "Kernel and boot loader"). Never with ELILO. |
+| `rm`, `cp`, `sync`, `cmp` and `mv` on the EFI partition | Only with ELILO, and only when you answer yes to "Copy these files to the EFI partition now?" (see "ELILO"). `rm` is only for the tool's own `NAME.slack-update`. |
 
 The root phase also reads `df`, `uname -r` and `find` to check the free space,
 the running kernel and the `.new` files, and asks Flatpak which refs are pending
 and which are installed. In the step `csb` it also runs `tmux list-clients` on
-the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read. `flatpak update --user` does not run as root: it runs
-in the third part, as you.
+the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read.
+When the EFI partition has an ELILO configuration it also reads the EFI variables
+with `od`; with ELILO it reads the kernels with `cmp` and `sha256sum`, too.
+`flatpak update --user` does not run as root: it runs in the third part, as you.
 
 What the root phase writes itself: `/var/lib/slack-update/run.lock` and
 `run-state`, and the run directory under `/var/log/slack-update`. In the run
@@ -492,10 +500,11 @@ directory it copies three files (`blacklist`, `mirrors` and `slackpkg.conf` of
 `/etc/slackpkg`) and writes `packages-before`, `kernel-before`,
 `ChangeLog-first-line`, the journal and the logs. After the run it removes the
 oldest `run-*` directories of `/var/log/slack-update` beyond the last 50, and
-nothing else there. It never writes in a user's home. slackpkg and pkgtools
-write what they always write: the package database, `/var/lib/slackpkg`,
-`/etc` (the `.new` files), the packages and, in `update`, root's GnuPG
-keyring (see below).
+nothing else there. With ELILO, and after your yes, it replaces the kernel and the
+initrd of the default entry on the EFI partition. It never writes in a user's home.
+slackpkg and pkgtools write what they always write: the package database,
+`/var/lib/slackpkg`, `/etc` (the `.new` files), the packages and, in `update`,
+root's GnuPG keyring (see below).
 
 `slackpkg update` also imports the Slackware key into root's keyring whenever
 the keyring lacks it, whatever `CHECKGPG` says. It then contacts
@@ -519,6 +528,7 @@ missing.
 | `Build and install these packages? [y/n]` | root phase | In `csb`, after the table of the packages, when at least one can be built and every terminal attached to the run is a text console (tty) | With `n`, the step is "declined" and the csb updates stay pending. There is no default: anything but `y` or `n` asks again. |
 | `Proceed with these changes to the system installation? [Y/n]` (and `... to the user installation? [Y/n]`) | Flatpak | In `flatpak-system` and `flatpak-user`, when updates are pending | No (or end of input) leaves the updates pending; the step is "declined". **Enter means yes.** |
 | `Run update-grub now? [y/N]` | root phase | The check of the kernel failed on something `update-grub` can fix | The kernel check is "declined" and the run fails at step `kernel`. |
+| `Copy these files to the EFI partition now? [y/N]` | root phase | With ELILO: its default entry does not boot the installed kernel, and the copy can be made (see "ELILO") | Nothing is written on the EFI partition. The kernel check is "declined" and the run fails at step `kernel`; the next run asks again. |
 | `Press Enter to close.` | session | At the very end, so that the summary stays on the screen | |
 
 A warning you confirmed in the first part is passed to the root phase and not
@@ -822,7 +832,7 @@ of them again.
 | --- | --- |
 | The command is run as root | block |
 | The root phase, or a directory above it, is not owned by root or can be written by group or others (tested before the password only) | block |
-| The configuration is not the tested one (release, boot loader, slackpkg variant) | block |
+| The configuration is not a supported one (release, boot loader, slackpkg variant) | block |
 | Another run is in progress (the run lock) | block |
 | A slackpkg lock exists in `/var/lock`, whether its process runs or not | block |
 | No mirror is selected, or more than one | block |
@@ -837,6 +847,7 @@ of them again.
 | The previous run did not finish | warn |
 | `CHECKGPG=off` | warn |
 | A graphical session; no AC power; `.new` files left from before | info |
+| With ELILO: `elilo.conf` is not understood; what ELILO boots is not the kernel of an installed package with its modules and initrd; after a kernel change the copy to the EFI partition is yours, and why (see "ELILO") | info |
 
 The mirror is the one line of `/etc/slackpkg/mirrors` that slackpkg itself
 uses, read by slackpkg's own rule: blanks at both ends are removed, a line with
@@ -913,7 +924,8 @@ run, in a package that ships a file `/boot/vmlinuz*`. After one the tool checks
 that `/boot/grub/grub.cfg` is newer than the new kernel package and has a
 `linux` line for its version, that `/lib/modules/<version>` exists, and that
 `/boot/initrd-<version>.img` exists. The kernel package normally runs
-`update-grub` itself, and then nothing more is done.
+`update-grub` itself, and then nothing more is done. This is the check with GRUB;
+"ELILO" below has the other one.
 
 - When only `grub.cfg` is wrong (too old, or no `linux` line for the version),
   the tool offers `update-grub`, asks `Run update-grub now?`, and checks again.
@@ -934,6 +946,220 @@ check): the next run checks every installed kernel in the same way, even when
 no kernel package changes in it, offers `update-grub` in the same way, and
 fails at step `kernel` in the same way. A restart is then counted only when a
 kernel changed in that run or the running kernel is not an installed one.
+
+### ELILO
+
+With ELILO the kernel and the initrd that the firmware can read are copies on the EFI
+partition (`/boot/efi`). `eliloconfig` made them once, and nothing of Slackware copies a
+newer kernel there. After a kernel upgrade the copies would still be the old kernel, whose
+modules are gone. This section says what slack-update does about it.
+
+**When ELILO is accepted.** Files on the disk do not tell which boot loader is used, so
+the tool reads the EFI variables (no root is needed; `efibootmgr -v` shows the same). It
+accepts ELILO when all of this holds:
+
+- the entry that the machine was booted from starts an `elilo*.efi` (not
+  `elilo-ia32.efi`) in a directory below `EFI/` other than `EFI/BOOT`, and has no
+  optional data (arguments for ELILO);
+- that directory has an `elilo.conf` or an `elilo-x86_64.conf`;
+- the file is on a GPT partition, the one that is mounted as vfat on `/boot/efi`;
+- the entry is in `BootOrder`, no active entry before it there starts another
+  `elilo*.efi` or a `grub*.efi`, and the next boot is not set to another entry
+  (`BootNext`);
+- there is no `/etc/lilo.conf`.
+
+A GRUB left on the disk does not matter. Otherwise `upgrade` refuses, and nothing is
+changed:
+
+| Refusal | What it means | What to do |
+| --- | --- | --- |
+| `bootloader is several` | More than one boot loader may be the one used: GRUB was booted and an `elilo.conf` is on the EFI partition, a GRUB or another ELILO comes first in `BootOrder`, or there is an `/etc/lilo.conf`. | Decide which one boots the machine. Put its entry first with `efibootmgr -o`, or, when you do not use ELILO any more, move its `elilo.conf` away from the EFI partition. Remove or rename an `/etc/lilo.conf` that is not used. |
+| `bootloader is unknown` | None was recognised: `/boot/efi` is not mounted, your user cannot read it, the machine was booted from another entry (a rescue disk, for example) or with `BootNext`, ELILO lies in `EFI/BOOT` or is started by another boot manager, or an entry could not be read. | Mount `/boot/efi`, or restart the machine in its usual way, and try again. The other cases are not supported. |
+
+**What the tool looks at.** `elilo.conf` can have several entries (`image=`). Only the
+**default entry** counts: the one that `default=` names, else the first. Its kernel and
+its initrd are compared byte by byte with the installed kernels of `/boot`.
+
+At the start of a run, before anything is changed, the tool decides whether the default
+entry **follows** a kernel package, normally `kernel-generic`. The first time, it does when
+
+- its kernel is the same as the `/boot/vmlinuz...` of an installed package, whose modules
+  are in `/lib/modules`, and its initrd is the same as `/boot/initrd-VERSION.img` (or it
+  names no initrd);
+- its `root=` is the root file system of the running system;
+- and the running system was booted from it: `BOOT_IMAGE=` in `/proc/cmdline` is its
+  kernel. This shows that the tool reads `elilo.conf` as ELILO does. After you change
+  the names in `elilo.conf`, following starts again only after a restart.
+
+The name of the package and the SHA-256 of both files are kept in `run-state`. From then
+on the entry follows that package as long as the files are the ones that the tool saw. A
+file that you replaced with your own is not followed, and not touched.
+
+**After a kernel change** the kernel check looks at what ELILO boots instead of
+`grub.cfg`, and ends with one of these results:
+
+| Result | Meaning |
+| --- | --- |
+| `none` | No kernel package changed. |
+| `ok` | The default entry boots an installed kernel, and its modules and initrd are there. The reason names the version. With "and does not follow a package", no copy is offered while that is so. |
+| `fixed` | The new kernel and initrd were copied to the EFI partition after your yes, and the check was good afterwards. Restart when you can. |
+| `declined` | You answered no. Nothing was copied. **Do not restart** before the copy is made. |
+| `failed` | The copy could not be offered, or failed, or the check was not good after it. **Do not restart** before it is fixed. |
+| `unchecked` | The tool does not know the kernel that ELILO boots, because the entry follows no package or `elilo.conf` was not understood. This is a warning and not a failure: your own files may be just right. Before you restart, look at what the summary names. |
+
+With `declined` and `failed` the run fails at step `kernel`, and the summary and the last
+lines of the root phase give the commands with the real paths. The next run checks again,
+also without a kernel change, and offers the copy again when it can be made. `unchecked` is
+not checked again until a kernel changes. A kernel that you upgrade outside of a run, with
+slackpkg by hand for example, is not checked: copy it yourself before you restart (the
+commands are at the end of "What is not followed").
+
+**The question.** When the copy can be made, the root phase asks:
+
+```
+The default entry of /boot/efi/EFI/Slackware/elilo.conf does not boot the installed kernel 7.3.7.
+  /boot/vmlinuz-7.3.7     -> /boot/efi/EFI/Slackware/vmlinuz
+  /boot/initrd-7.3.7.img  -> /boot/efi/EFI/Slackware/initrd.gz
+Copy these files to the EFI partition now? [y/N]
+```
+
+Nothing is written on the EFI partition without a yes. Only the files that differ are
+listed. After a yes:
+
+1. A `NAME.slack-update` that an earlier copy left is removed, such as
+   `vmlinuz.slack-update`. The tool removes nothing else there.
+2. The free space is checked: the size of the new files plus 1 MiB. The old files stay
+   until the end.
+3. Each file, the initrd first, is copied to `NAME.slack-update` in the same directory
+   and compared with its source. When anything fails here, the tool removes the copies, and
+   the files that ELILO boots are as they were.
+4. Both copies are renamed over the old files, the initrd first, and the check runs again.
+
+The tool never changes `elilo.conf`, `elilo.efi`, the EFI variables or the boot entries,
+and never runs `eliloconfig`. The earlier kernel is not kept on the EFI partition (see
+"A kernel to fall back on").
+
+The copy is **not** offered, and the result is `failed`, when
+
+- the new kernel, its modules or its initrd are not in place in `/boot` and
+  `/lib/modules` (the summary names `geninitrd` for a missing initrd);
+- one of the files on the EFI partition is not the one that the tool saw at the start of
+  the run, or is not a regular file;
+- `/boot/efi` is mounted read-only, or is not mounted any more;
+- one of the names has a version in it (`vmlinuz-7.3.6`): then `elilo.conf` has to be
+  edited too, and the summary says what to copy and what to write;
+- another entry of `elilo.conf` names one of the files together with a different one;
+- `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
+- the package that it follows is not installed any more, or is installed twice;
+- `elilo.conf` changed during the run, so that its default entry names other files or
+  another root, or it is not understood.
+
+**When a copy failed.** Do not restart the machine. The last point of the reason says what
+happened:
+
+- "no file was replaced" or "nothing was copied": the copy changed nothing that ELILO
+  boots. Run `slack-update upgrade` again, or copy by hand with the commands of the
+  summary. A `NAME.slack-update` that could not be removed is removed by the next copy;
+  you can also remove it.
+- "mv failed: ... is the new one and ... is still the old one": the new initrd and the old
+  kernel do not fit. Run `slack-update upgrade` again: it lists the file that is left and
+  offers it. Or copy it by hand with the command of the summary.
+- "the files were replaced, but sync -f ... failed": run `sync` before you restart.
+- After a power failure between the two renames it is the same, and no summary says so.
+  The time between them is very short. The files are compared as the system reads them,
+  which can be from memory and not from the disk.
+
+When the machine does not start any more, boot the Slackware installation medium, mount
+the root partition on `/mnt` and the EFI partition on `/mnt/boot/efi`, and copy the kernel
+and the initrd of the same version, with the names that `elilo.conf` has:
+
+```sh
+cp /mnt/boot/vmlinuz-7.3.7 /mnt/boot/efi/EFI/Slackware/vmlinuz
+cp /mnt/boot/initrd-7.3.7.img /mnt/boot/efi/EFI/Slackware/initrd.gz
+umount /mnt/boot/efi
+```
+
+**When there is no room.** The reason says how many KiB are needed and how many are free.
+`df -h /boot/efi` shows the space, and `ls -lR /boot/efi/EFI` what takes it. What can go is
+a kernel or an initrd in your ELILO directory that no entry of your `elilo.conf` names, such
+as an old copy of your own. Leave `elilo.efi`, `elilo.conf` and every file that `elilo.conf`
+names, and the directories of other systems. Then run `slack-update upgrade` again.
+
+**A kernel to fall back on.** An upgrade removes the old kernel and its modules, so a copy
+on the EFI partition alone is not enough. `make-kernel-backup` of Slackware, run as root
+**before** an upgrade, registers a package `kernel-backup-VERSION` that keeps the kernel and its
+modules. It puts nothing on the EFI partition. To boot it, copy it there under names of its
+own, and add an entry at the end of `elilo.conf` by hand:
+
+```sh
+make-kernel-backup
+cp /boot/vmlinuz-7.3.6 /boot/efi/EFI/Slackware/vmlinuz.old
+cp /boot/initrd-7.3.6.img /boot/efi/EFI/Slackware/initrd.old
+```
+
+```
+image=vmlinuz.old
+        label=old
+        initrd=initrd.old
+        read-only
+        append="root=/dev/sda2 ro"
+```
+
+Take `root=` from the entry that works. `eliloconfig` writes `delay=1` and `timeout=1`, in
+tenths of a second, so there is no time to choose another entry: raise them, and try the
+new entry once while the other one still works. The tool looks at the default entry only,
+so it neither updates nor checks this one, and the backup does not change which package the
+default entry follows. `removepkg` removes the backup.
+
+**What is not followed.** Then no copy is offered, and after a kernel change the copy is
+yours. The pre-flight says so in a `Note:` when it can tell. Such a run ends `unchecked`,
+or `ok` when the default entry is an installed kernel that ELILO booted:
+
+| Case | What to do by hand |
+| --- | --- |
+| You come with an old kernel on the EFI partition, or a kernel or an initrd of your own (with the microcode in front, for example) | When the entry should follow the kernel of Slackware, copy its kernel and initrd (the commands are below, and in the summary of an `unchecked` run when they are known) and restart. The next run follows it. Else keep them, and see that the modules of your kernel are there. |
+| The machine was not booted from the default entry, or its names changed in `elilo.conf` since | Restart from the default entry, and run `slack-update upgrade` again. |
+| The entry gives no `root=`, also when it has a `literal` | Put `root=/dev/...` (or `UUID=`, `PARTUUID=`, `LABEL=`) in its `append`. |
+| Its `root=` is not the root of the running system | It is the entry of another system: update that system there. Or correct it. |
+| The root file system is a btrfs subvolume or a bind mount (a part of a file system), or an overlay | The tool cannot tell it from another system on the same device: copy both files yourself after each kernel change. |
+| Several packages have the same kernel and not exactly one is stock | Remove the ones that you do not need, with `removepkg`. |
+
+The commands of a copy by hand are these, as root and before the restart, with the
+version that is installed and the names of your `elilo.conf`. `cmp` prints nothing when two
+files are the same:
+
+```sh
+cp /boot/vmlinuz-7.3.7 /boot/efi/EFI/Slackware/vmlinuz
+cp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
+sync
+cmp /boot/vmlinuz-7.3.7 /boot/efi/EFI/Slackware/vmlinuz
+cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
+```
+
+**An `elilo.conf` that is not understood.** The tool accepts less than ELILO does. The file
+is `elilo.conf` in the directory of the `elilo.efi` that was booted. For anything that
+was not seen working it says `FILE line N is not understood`, with the reason, and follows
+nothing. Your `elilo.conf` can still be right. What the tool does not accept:
+
+- an `elilo-x86_64.conf` with no `elilo.conf` next to it;
+- any option other than `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
+  `read-only`, `append`, `initrd`, `chooser` (`simple` or `textmenu`), `message`, `f1` to
+  `f12`, `debug`, `noedd30` and `checkalt` above the first `image`, and `label`, `root`,
+  `read-only`, `append`, `literal`, `initrd`, `description` and `text-mode` below an
+  `image`; an option twice in one entry; an option with a value that it does not take, or
+  without one that it needs;
+- no `image`, an `image` without a `label`, two labels that differ only in upper and lower
+  case, or a `default` that is not exactly a label;
+- an `append` above the images when the default entry has none of its own;
+- an `initrd` above the images and another one in the default entry;
+- a backslash, `%` or `&` in a value (write the names with `/`); a value with a blank, `=`
+  or a quote that is not in double quotes; a `#` or a tab in double quotes;
+- a file name with `:`, `;`, `..`, or an empty or `.` part;
+- a value that is too long for ELILO, a file of more than 64 kB, line ends of Windows, a
+  character that is not ASCII outside of comments, a NUL or a byte `ff` anywhere.
+
+To be followed, change the line that it names, for example as `eliloconfig` writes it
+(test it with a restart), or leave it and copy by hand after each kernel change.
 
 ### If the terminal closes
 
@@ -972,8 +1198,8 @@ A run is **completed with warnings** when `clean-system` was skipped by its
 guard, the SBo or csb step ended `incomplete`, `failed` or `cancelled`, a Flatpak step
 failed or was cancelled, `.new` files are left in `/etc`, a restart is needed
 for a new kernel, blacklist lines were lost, the journal could not be written,
-or the breakage check after the upgrade found a new problem or did not finish.
-It **failed** when a step failed or the kernel check failed. It was
+the kernel check with ELILO ended `unchecked`, or the breakage check after the
+upgrade found a new problem or did not finish. It **failed** when a step failed or the kernel check failed. It was
 **cancelled** when you cancelled at a slackpkg step, pressed `Ctrl+C` before the
 SBo and Flatpak steps, or declined to continue after the ChangeLog.
 
@@ -1017,10 +1243,13 @@ in both cases. With at least one `_csb` package installed, a line `csb` follows
 | `not run` | An earlier step failed or was cancelled, or the root phase stopped before it. |
 
 For `kernel` the results are `none` (no kernel package changed), `ok`, `fixed`
-(`update-grub` ran), `declined` and `failed`.
+(`update-grub` ran, or with ELILO the files were copied), `declined`, `failed`, and
+with ELILO `unchecked` (see "ELILO").
 
 After the steps come, when they apply: the points of a failed kernel check and
-the commands to fix it, with "Do not restart the machine"; after a Cancel in
+the commands to fix it, with "Do not restart the machine"; for an `unchecked` one,
+"slack-update does not know the kernel that ELILO boots", what to look at before
+you restart and, when they are known, the commands of a copy; after a Cancel in
 slackpkg's dialog, the hint to skip a step instead of cancelling; the blacklist
 lines lost during the run; the number
 of `.new` files left in `/etc`; "A restart is needed to use the new kernel";
@@ -1123,6 +1352,10 @@ other keys appear when they have a value:
 | `blacklist_lost` | The number of blacklist lines lost during the run. |
 | `upgrade_pending` | 1 from the moment a run brings new ChangeLog entries until a run ends `upgrade-all` as done or with nothing to do. It is kept from one run to the next. |
 | `modules_kernels`, `modules_packages` | The kernels of the record, and its `_SBo` kernel-module packages, space separated. While a restart is pending the kernels are the installed ones newer than the running one (the other ones, when none is newer) and the packages have no module for at least one of them; after the restart the kernels are those recorded before, the running one among them, and the packages have no module for the running one; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
+| `bootloader` | The boot loader of the run, `grub-efi` or `elilo-efi`. A file without it is of a run of 0.1.0, with GRUB. |
+| `elilo_package` | With ELILO: the name of the package that the default entry of `elilo.conf` follows. It and the two keys below have no value when it follows none; they are kept from one run to the next until a run writes them again. |
+| `elilo_sums` | The SHA-256 of its kernel and of its initrd on the EFI partition, with `:` between them, and `-` for no initrd. Written at the start of a run, and again after a copy. |
+| `elilo_files` | Their names from the root of the EFI partition, in the same form, such as `/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz`. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |
 
 A state `in-progress` while no run holds the lock means that the run stopped at
@@ -1191,6 +1424,11 @@ When the directory of a run already exists, the next one is named
   The `flatpak` program may itself be broken by the slackpkg upgrade of the
   same run; the step then fails with a warning, and the breakage check names
   the cause.
+- ELILO: only on EFI, with the EFI partition mounted as vfat on `/boot/efi`, and only
+  the default entry of `elilo.conf`. `elilo.conf`, the EFI variables, the boot entries
+  and `elilo.efi` are never written, and `eliloconfig` is never run. The first copy, a
+  kernel or an initrd of your own, a root on a btrfs subvolume and every `elilo.conf`
+  that is not understood stay with you (see "ELILO"). LILO is not supported.
 - `.new` files are not resolved, and the blacklist is not edited. These stay
   with slackpkg's prompts and with you.
 - The tool replaces nothing that slackpkg decides: a package that slackpkg

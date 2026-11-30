@@ -40,8 +40,10 @@ used when they are there.
 Everything was tested on **one machine**, the author's: **Slackware64 -current, GRUB
 on EFI, and plain slackpkg**. `upgrade` runs commands as root, so before it asks for
 a password it checks that the installed release and the mirror are -current, that
-GRUB on EFI is there and lilo and elilo are not, and that slackpkg has no plug-in.
-Otherwise it refuses, and says which value it found; Slackware 16.0 is refused. It
+the boot loader is GRUB on EFI or ELILO on EFI and no other one may be in use, and
+that slackpkg has no plug-in. Otherwise it refuses, and says which value it found;
+Slackware 16.0 is refused, and LILO too. **ELILO on EFI** is accepted, but so far it
+has been tested with fakes only (see [ELILO](docs/manual.md#elilo)). `upgrade`
 does not check the architecture, nor whether another boot manager, such as
 systemd-boot or rEFInd, starts the machine: do not use `upgrade` where one of them
 differs.
@@ -68,6 +70,9 @@ elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses
   in the tool's own question or in that of slackpkg, sbopkg or Flatpak. `upgrade`
   refuses when slackpkg is set to answer its own prompts
   ([pre-flight checks](docs/manual.md#pre-flight-checks)).
+- With ELILO, a file on the EFI partition is written only after your yes to a question
+  that names it. `elilo.conf` and the boot entries are never changed
+  ([ELILO](docs/manual.md#elilo)).
 - slackpkg's exit code alone is never taken as success: a step is done only when its
   result can be seen, and an update check that got no recognised answer from slackpkg
   has failed, and does not say "no new updates" ([upgrade](docs/manual.md#upgrade),
@@ -83,8 +88,8 @@ elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses
 ## What it does not guarantee
 
 - That the system works, or boots, after an upgrade. The tool checks the kernel,
-  its modules, its initrd and `grub.cfg`, and says what it found
-  ([kernel and boot loader](docs/manual.md#kernel-and-boot-loader)).
+  its modules, its initrd and `grub.cfg`, or the files that ELILO boots, and says what
+  it found ([kernel and boot loader](docs/manual.md#kernel-and-boot-loader)).
 - That an upgrade can be undone. There is no rollback: make a backup or a snapshot
   first.
 - That every breakage is found. `broken` ends with the list of what it does not
@@ -192,7 +197,10 @@ These stay, and can be removed by hand:
 
 - **`installed release is 16.0; only current is supported`**, or the same of the
   mirror, the bootloader or the slackpkg variant. `upgrade` runs only on the
-  [tested configurations](#tested-configurations).
+  configurations that it knows ([tested configurations](#tested-configurations)).
+- **`bootloader is several`** or **`bootloader is unknown`.** More than one boot loader may
+  be the one used, or none was recognised; often `/boot/efi` is not mounted. With ELILO,
+  see [ELILO](docs/manual.md#elilo).
 - **`slackpkg+ is installed, and upgrade does not run on a system that has it`.**
   Turning slackpkg+ off in its configuration does not change this; removing the
   package does. See [slackpkg+](docs/manual.md#slackpkg).
@@ -218,6 +226,9 @@ These stay, and can be removed by hand:
 - **`Do not restart the machine`.** The check of the kernel or of the boot loader
   failed. Follow the commands of the summary before you restart; see
   [kernel and boot loader](docs/manual.md#kernel-and-boot-loader).
+- **`slack-update does not know the kernel that ELILO boots`.** A warning: the files on the
+  EFI partition are your own, or `elilo.conf` was not understood. Look at what the summary
+  names before you restart; see [ELILO](docs/manual.md#elilo).
 - **No tray icon.** The panel must show StatusNotifier items; on Cinnamon, the XApp
   status applet must be on it. `~/.local/state/slack-update/tray.log` says
   `no tray host on the session bus` when none was found. See

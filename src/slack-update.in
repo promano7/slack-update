@@ -1682,10 +1682,11 @@ update_upgrade_refused() {
 # update_pending_ignored - succeed when a pending upgrade is not counted: no run
 # of upgrade could clear it, as the gate of the cycle finds a mismatch that
 # lasts: a known release other than current, more than one boot loader that may
-# be the one used, or a slackpkg variant that is not plain. A boot loader that
-# is not found (an EFI partition that is not mounted), an unknown release and
-# the mirrors can be passing: they do not hide the packages. In a subshell, as
-# update_upgrade_pending.
+# be the one used, or a slackpkg variant that is not plain. GRUB and ELILO are
+# both boot loaders that upgrade accepts. A boot loader that is not recognised
+# (an EFI partition that is not mounted, or ELILO after a boot from another
+# entry), an unknown release and the mirrors can be passing: they do not hide the
+# packages. In a subshell, as update_upgrade_pending.
 update_pending_ignored() {
 	(
 		cycle_config

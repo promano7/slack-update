@@ -1,5 +1,5 @@
 # Fixture helpers for the tests of ELILO. Sourced after lib.sh and
-# cycle-fixture.sh.
+# cycle-fixture.sh; check-root.sh, which has a root of its own, after lib.sh.
 #
 # Copyright (C) 2026 Pablo Romano Gómez
 #
@@ -31,7 +31,20 @@ EFIVARS=""
 # those of /boot.
 elilo_fixture_new() {
 	cycle_fixture_new
-	EFIVARS="${R}/sys/firmware/efi/efivars"
+	printf 'kernel 7.3.4\n' >"${R}/boot/vmlinuz-7.3.4"
+	printf 'initrd 7.3.4\n' >"${R}/boot/initrd-7.3.4.img"
+	elilo_fixture_machine
+	esp_file EFI/Slackware/vmlinuz 'kernel 7.3.4'
+	esp_file EFI/Slackware/initrd.gz 'initrd 7.3.4'
+}
+
+# elilo_fixture_machine - make the fake root R boot ELILO: the EFI variables, the
+# mount table, the devices, the command line of the kernel, elilo.efi and
+# elilo.conf. The kernel and the initrd are those of the caller. Like every
+# function below that writes, it stops when R is empty: this file is also used as
+# root (check-root.sh), where an empty R would be the real system.
+elilo_fixture_machine() {
+	EFIVARS="${R:?}/sys/firmware/efi/efivars"
 	mkdir -p "${EFIVARS}" "${R}/proc/self" "${R}/dev/disk/by-partuuid" \
 		"${R}/dev/disk/by-uuid" "${R}/dev/disk/by-label"
 	: >"${R}/dev/sda1"
@@ -43,12 +56,8 @@ elilo_fixture_new() {
 	ln -s ../../sda2 "${R}/dev/disk/by-label/slackware"
 	printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz  root=/dev/sda2 vga=normal ro ro' \
 		>"${R}/proc/cmdline"
-	printf 'kernel 7.3.4\n' >"${R}/boot/vmlinuz-7.3.4"
-	printf 'initrd 7.3.4\n' >"${R}/boot/initrd-7.3.4.img"
 	esp_mount rw,relatime
 	esp_file EFI/Slackware/elilo.efi 'elilo'
-	esp_file EFI/Slackware/vmlinuz 'kernel 7.3.4'
-	esp_file EFI/Slackware/initrd.gz 'initrd 7.3.4'
 	elilo_conf_stock
 	efi_entry 0000 1 "" ""
 	efi_entry 0003 1 "${EFI_GUID}" '\EFI\GRUB\grubx64.efi'
@@ -73,8 +82,8 @@ image=vmlinuz
 # esp_file PATH CONTENT - write a file of the EFI partition, with a newline
 # after CONTENT.
 esp_file() {
-	mkdir -p "$(dirname "${R}/boot/efi/$1")"
-	printf '%s\n' "$2" >"${R}/boot/efi/$1"
+	mkdir -p "$(dirname "${R:?}/boot/efi/$1")"
+	printf '%s\n' "$2" >"${R:?}/boot/efi/$1"
 }
 
 # esp_mount OPTIONS [TYPE [SOURCE [SUPER]]] - the mount table, with the EFI
@@ -85,7 +94,7 @@ esp_mount() {
 		printf '30 2 8:2 / / rw,relatime - ext4 /dev/sda2 rw\n'
 		printf '49 30 8:1 / /boot/efi %s - %s %s %s\n' \
 			"$1" "${2:-vfat}" "${3:-/dev/sda1}" "${4:-rw,fmask=0022}"
-	} >"${R}/proc/self/mountinfo"
+	} >"${R:?}/proc/self/mountinfo"
 }
 
 # efi_var NAME HEX - write an EFI variable: its four bytes of attributes, then
@@ -95,7 +104,7 @@ efi_var() {
 	for ((i = 0; i < ${#hex}; i += 2)); do
 		bytes+="\\x${hex:i:2}"
 	done
-	printf '%b' "${bytes}" >"${EFIVARS}/$1-${EFI_VENDOR}"
+	printf '%b' "${bytes}" >"${EFIVARS:?}/$1-${EFI_VENDOR}"
 }
 
 # efi_le VALUE BYTES - VALUE in hexadecimal, little-endian, in BYTES bytes.

@@ -155,14 +155,47 @@ fresh
 rm "${R}/boot/efi/EFI/GRUB/grubx64.efi"
 assert_equal "no grubx64.efi" unknown "$(cycle_bootloader)"
 
-# ELILO is recognised, and refused.
+# ELILO on EFI is accepted too.
 elilo_fixture_new
 cycle_config
 assert_equal "fixture of ELILO" elilo-efi "$(cycle_bootloader)"
 gate
-assert_equal "ELILO is refused" 1 "${STATUS}"
-assert_equal "refusal names elilo-efi" \
-	"bootloader is elilo-efi; only grub-efi is supported" "${OUT}"
+assert_equal "ELILO passes the gate" 0 "${STATUS}"
+assert_equal "ELILO: the gate prints nothing" "" "${OUT}"
+
+# refused_is NAME LOADER - the gate refuses the fixture, and names LOADER.
+refused_is() {
+	gate
+	assert_equal "$1: refused" 1 "${STATUS}"
+	assert_equal "$1: the refusal" \
+		"bootloader is $2; only grub-efi and elilo-efi are supported" "${OUT}"
+}
+: >"${R}/etc/lilo.conf"
+refused_is "ELILO, lilo.conf next to it" several
+rm "${R}/etc/lilo.conf"
+efi_order 0003 0004 0000
+refused_is "ELILO, GRUB before it" several
+efi_order 0004 0003 0000
+efi_var BootNext 0300
+refused_is "ELILO, another entry next" unknown
+rm "${EFIVARS}"/BootNext-*
+esp_mount rw,relatime ext4
+refused_is "ELILO, /boot/efi is not vfat" unknown
+esp_mount rw,relatime
+gate
+assert_equal "ELILO passes the gate again" "0 " "${STATUS} ${OUT}"
+fresh
+: >"${R}/etc/lilo.conf"
+refused_is "GRUB, lilo.conf next to it" several
+fresh
+rm "${R}/boot/grub/grub.cfg"
+refused_is "no boot loader" unknown
+
+# The caller can give the boot loader that was found before.
+fresh
+assert_equal "the boot loader is given: accepted" "" "$(cycle_gate elilo-efi)"
+assert_equal "the boot loader is given: refused" \
+	"bootloader is several; only grub-efi and elilo-efi are supported" "$(cycle_gate several)"
 
 # Variant.
 fresh

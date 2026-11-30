@@ -5,6 +5,13 @@ numbered.
 
 ## Unreleased
 
+- `upgrade` also runs on Slackware -current with ELILO on EFI. After a kernel change it
+  checks what the default entry of `elilo.conf` boots, and offers to copy the new kernel
+  and initrd to the EFI partition when it has seen the files there being copies of an
+  installed kernel. Nothing is written there without a yes, and `elilo.conf` and the boot
+  entries are never changed. Where it does not know what ELILO boots, the run ends with a
+  warning, and the summary says what to look at before the restart. The manual has a
+  section about it. With GRUB a run is as before. It was tested with fakes so far.
 - With slackpkg+, a check that cannot read the stored checksum file because of a disk
   error now says so and does not call slackpkg. Before, it took the file as one without
   the lines of slackpkg+.

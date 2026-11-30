@@ -32,17 +32,6 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 : "${SLACK_UPDATE_ROOT_PHASE_BUILT:?SLACK_UPDATE_ROOT_PHASE_BUILT must be the built slack-update-root}"
 
-# The programs under test: the gate accepts ELILO. Nothing else is changed.
-programs=$(mktemp -d)
-gate='s/^\tif \[ "${bootloader}" != grub-efi \]; then$/\tif [ "${bootloader}" != grub-efi ] \&\& [ "${bootloader}" != elilo-efi ]; then/'
-sed -e "${gate}" "${SLACK_UPDATE}" >"${programs}/slack-update"
-sed -e "${gate}" "${SLACK_UPDATE_ROOT_PHASE_BUILT}" >"${programs}/slack-update-root"
-chmod 755 "${programs}"/*
-SLACK_UPDATE_ROOT_PHASE_BUILT=${programs}/slack-update-root
-SLACK_UPDATE=${programs}/slack-update
-# In place of the trap of the fixture, with what that one does.
-trap 'run_lock_release; fixture_cleanup; rm -rf -- "${programs}"' EXIT
-
 GENERIC=kernel-generic-7.3.4-x86_64-1
 TEST_PATH=${PATH}
 

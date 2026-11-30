@@ -164,6 +164,7 @@ make clean
 | `src/slack-update.in` | The command. `make` fills in the version and the libexec directory and writes `build/slack-update`. |
 | `src/slack-update-root.in` | The root phase of `upgrade`, run as root. `make` writes `build/slack-update-root`. |
 | `src/cycle-common.sh` | Code shared by the two programs: the gate, the pre-flight checks, the run lock and the run state. It is not run on its own; `make` inserts it into both. |
+| `src/elilo-common.sh` | Code shared by the two programs about ELILO on EFI: the EFI variables, `elilo.conf`, what its default entry boots and follows, and the advice. `make` inserts it into both. |
 | `src/slack-update-terminal.in` | The wrapper that the terminal runs for the tray. `make tray` writes `build/slack-update-terminal`. |
 | `src/tray/` | The C source of the tray. |
 | `man/` | The man pages. `make` fills in the version and the directories. |
@@ -174,6 +175,7 @@ make clean
 | `tests/net-guard/` | Wrappers of `git` and `rsync` that `tests/lib.sh` puts first on `PATH`: a call that names a remote is refused and fails the test file, so that no test reaches the network. |
 | `tests/test-*.sh` | Test files, one per area. |
 | `tests/cycle-fixture.sh`, `tests/fake-*.sh` | A fake machine for the cycle tests, and fakes of the programs the cycle runs (`slackpkg`, `su`, `sudo`, `tmux`, `script`, `update-grub`, `df`, `uname`). |
+| `tests/elilo-fixture.sh` | A fake machine that boots ELILO: EFI variables, a mount table, devices and an EFI partition, all below the fake root. |
 | `tests/check-root.sh` | The cycle test with the real slackpkg in a separate root, run as root by `make check-root`. |
 | `prototype/` | Throwaway scripts used to collect evidence. They are not installed and have no tests; `make lint` checks their syntax. |
 | `docs/` | Project documents: `manual.md` is the manual of the program. |
@@ -197,8 +199,12 @@ builds such a mirror and runs the cycle there with the real slackpkg:
 `installpkg`, which slackpkg runs to install the packages, needs root. It also
 checks that the normal build refuses to run as root, and that the root phase,
 started directly in the separate root, refuses each case of the gate: an
-unknown release, a mirror of another release, a lilo configuration and a
-`slackpkg+` file. The test copy of the root phase is built with the separate
+unknown release, a mirror of another release, a lilo configuration, an ELILO
+configuration without EFI variables and a `slackpkg+` file. Its last two runs are
+with ELILO: a kernel upgrade with a no to the copy to the EFI partition, and the
+next run with a yes. The EFI variables, the mount table, the devices and the EFI
+partition are files of the separate root, and the test stops when one of these
+paths of the test copy is not below it. The test copy of the root phase is built with the separate
 root and the fake `update-grub` fixed in it (the real one always writes
 `/boot/grub/grub.cfg`), and is never installed. The cycle is driven in a
 private tmux server, so slackpkg's dialogs and the tool's questions get their
