@@ -1,0 +1,311 @@
+# Milestone 11: ELILO
+
+* **Author:** promano7
+* **Date:** 2026-11-30
+* **Status:** draft, waiting for the author's approval.
+
+This is the design of Milestone 11. It settles D36 to D39 when it is approved. What was
+decided by the author is marked **[author]**; the rest is a proposal of this document.
+What was read and not run is in facts 192 to 198. Nothing here was measured on a machine
+that boots with ELILO, so the design has a measurement before its code ("The order of
+the work").
+
+## Why
+
+**[author]** slack-update should suit as many Slackware users as it can, so that it can
+become a reference in the community. The more purist ones prefer ELILO to GRUB, and today
+`slack-update upgrade` refuses on their machines.
+
+Two things follow. Their `elilo.conf` is often written by hand, so it has to be read and
+not assumed to be the one of `eliloconfig`. And a tool that rewrote their boot
+configuration would be removed the same day.
+
+## Goals
+
+- `upgrade` runs on -current with ELILO on EFI, and a machine whose next boot would start
+  a kernel that is no longer installed is told so before the restart.
+- **[author]** The tool checks, and offers to copy the new kernel and initrd where
+  `elilo.conf` already expects them. Who answers no gets the check alone.
+- It replaces only a file that it has seen being a copy of an installed kernel or initrd
+  of this system. Anything else on the EFI partition belongs to the user, and gets
+  commands to read, never an offer.
+- Nothing changes on a machine with GRUB and no ELILO configuration.
+
+## Non-goals
+
+- **[author]** LILO.
+- Slackware 16.0: tested on its own, in Milestone 10.
+- Writing `elilo.conf`, an EFI variable, a boot entry or `elilo.efi`; running
+  `eliloconfig`; removing a file that the tool did not make.
+- Keeping the previous kernel bootable. With GRUB it is not kept either. The manual says
+  how `make-kernel-backup` does it (fact 195).
+- An EFI partition that is not mounted on `/boot/efi`, one on an MBR disk, network boot,
+  `elilo-ia32.efi`, an `elilo.efi` with another name or in `EFI/BOOT`, and an ELILO
+  started by another boot manager. They are `unknown`, as today.
+- GRUB in use with an ELILO configuration left on the disk. It stays `several`, as today:
+  another system's GRUB could not be told from this one's, and `grub.cfg` exists also
+  where nobody boots it (fact 194).
+- The first copy. A user who arrives with an old kernel on the EFI partition gets the
+  commands; from then on the tool follows it.
+- `EliloAlt` (the kernel that ELILO boots once): it does not change the boot after it.
+
+## What would make it a failure
+
+- A kernel left half copied on the EFI partition.
+- "Nothing to do" or "ok" where the next boot has no modules.
+- A hand-made initrd, a kernel of one's own or a file of another system replaced.
+- A healthy machine whose every run ends in "do not restart".
+
+## Approaches
+
+| | What it does | Trade-off |
+| --- | --- | --- |
+| A | Check only, and print the commands | Writes nothing, but every new kernel ends in "do not restart" |
+| B | Check, and offer the copy | Writes to the EFI partition as root, which needs careful tests |
+| C | Check, and offer `eliloconfig` | The stock tool, but it writes `elilo.conf` anew, hides its copy errors and asks about boot entries (fact 192) |
+
+**[author]** B, on 2026-11-30.
+
+## Which boot loader is used (D36)
+
+`cycle_bootloader` prints one more value, `elilo-efi`. With no ELILO configuration on the
+EFI partition it answers exactly as today, and reads no EFI variable. `/etc/lilo.conf`
+makes it `several` next to GRUB or ELILO, as today next to GRUB.
+
+An **ELILO directory** is a directory of `/boot/efi/EFI/` with an `elilo.conf` or an
+`elilo-x86_64.conf`, or `/boot/efi/EFI/` itself. Names on the EFI partition are compared
+without regard to case.
+
+With an ELILO directory, the EFI variables decide, because files do not tell which loader
+is used (fact 31). `BootCurrent` names the entry that was booted. It is **ours** when its
+device path is a GPT partition followed by one file path, the partition is the one
+mounted on `/boot/efi`, the file exists there, its name is `elilo*.efi` but not
+`elilo-ia32.efi`, its directory is an ELILO directory below `EFI/` other than `BOOT`, and
+the entry has no optional data (ELILO takes it as its command line, which can name
+another configuration).
+
+| Found | Answer |
+| --- | --- |
+| `BootCurrent` is ours, and nothing of the next two rows holds. A GRUB may be left on the disk | `elilo-efi` |
+| `BootNext` is there and names another entry, or `BootCurrent` is not in `BootOrder`: passing | `unknown` |
+| An active entry before it in `BootOrder` has a file called `elilo*.efi` or `grub*.efi`, on any partition and with any data, and is not the same file | `several` |
+| `BootCurrent` is an entry with a file called `grub*.efi` | `several` |
+| No EFI variables at all, and GRUB's files are there | `several`, as today |
+| Anything else, such as a one-time boot of another system or a variable that cannot be parsed | `unknown` |
+
+Entries before it without such a file are passed over: they are CD, USB and network
+entries that usually have nothing to boot, and other systems. `several` is a mismatch
+that lasts (`update_pending_ignored`) and `unknown` one that can pass, so the packages
+found by a check are not hidden after a rescue boot.
+
+The variables are read with `od`, not with `efibootmgr`, whose output changes between
+versions. They can be read without root (fact 196). The partition is matched through
+`/dev/disk/by-partuuid/` and the source of `/boot/efi` in `/proc/self/mountinfo`, whose
+type must be `vfat`. All these paths take the prefix `CY_ROOT`, so the tests provide
+them. A `/boot/efi` that a user cannot read gives `unknown` in the front end, as it does
+for GRUB today.
+
+The refusal names the values found and says `only grub-efi and elilo-efi are supported`.
+The ELILO directory that is used is that of the booted entry.
+
+## Reading `elilo.conf`
+
+The file is `elilo-x86_64.conf` of that directory, else `elilo.conf` (fact 193). It is
+parsed and never sourced, in the root phase and in the pre-flight. The accepted grammar is
+smaller than ELILO's, and a file outside of it is **not understood**:
+
+- blank lines, comments from `#` to the end of the line, `key` alone, `key=value` with
+  optional blanks around `=`, and a value in double quotes with no backslash inside;
+- the global options `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
+  `read-only`, `append`, `initrd`, `chooser`, `message`, `f1` to `f12`, `debug`,
+  `noedd30` and `checkalt`, before the first `image`;
+- `image`, and after it `label`, `root`, `read-only`, `append`, `literal`, `initrd`,
+  `description` and `text-mode`;
+- at least one image, no repeated option in one section, no repeated label, and a
+  `default` that is the label of an image;
+- file names of printable ASCII with no `:`, `..`, `;` or control character. `\` and `/`
+  separate directories. A name that starts with one is from the root of the EFI partition,
+  any other from the ELILO directory.
+
+The **default image** is the one whose label is `default`, else the first. Its initrd is
+its own, else the global one, else none. That a global `initrd` works so, and that a label
+is compared with regard to case, is measured on the clone; until then a file with a global
+`initrd` is not understood.
+
+## What ELILO follows
+
+The **version of an image** is that of the installed kernel record whose kernel file (the
+one `boot/vmlinuz*` of its file list) has the same content as the image (`cmp`). The image
+is **complete** when, besides, that version has its modules directory, and its initrd is
+the same as `/boot/initrd-VERSION.img` or it names no initrd.
+
+At the start of a run, before anything is changed, the root phase decides which package
+the default image follows:
+
+- The image has a `root=` (its `root`, or in its `append`, which is `/dev/...`, `UUID=`,
+  `PARTUUID=` or `LABEL=`) that is the root file system of the running system. Without
+  it, or with that of another system, it follows none.
+- It is complete: it follows the package of that record. When several records have that
+  kernel (`make-kernel-backup` makes such a one), the stock one; when that does not leave
+  one, none. The name of the package and the SHA-256 of the two files go to `run-state`.
+- It is not complete, and the SHA-256 of its files are those in `run-state`: it still
+  follows that package. This is a run after one that did not copy.
+- Else it follows none.
+
+`run-state` keeps the two values from run to run until they are replaced.
+
+## The check after a kernel change (D37)
+
+It runs where the GRUB check runs, when a kernel record changed or the check is owed.
+`grub.cfg` is not looked at.
+
+**When the image follows a package**, the target is the installed record of that package.
+Its modules directory and, for an image with an initrd, `/boot/initrd-VERSION.img` are
+checked as today. An image without an initrd is taken as it is: the kernel it replaces is
+the earlier one of the same package, which booted so.
+
+| The default image | Result |
+| --- | --- |
+| complete, of the target's version | `ok`: `ELILO boots the installed kernel 7.3.7, with its modules and initrd` |
+| anything else | the copy is offered when it can be made: `fixed`, `declined` or `failed`. Otherwise `failed`, with "Do not restart the machine" and the commands |
+
+A target that is no longer installed, or `elilo.conf` changed meanwhile so that it is not
+understood, is `failed`.
+
+**When it follows none**, nothing is offered:
+
+| The default image | Result |
+| --- | --- |
+| complete, of any installed version | `ok`, and the reason names the version and says that ELILO does not follow a package. No restart is asked for because of the new kernel |
+| anything else, or `elilo.conf` not understood | `unchecked`, a new result: the run ends `completed-with-warnings` and not failed, the check is not owed, and the summary says that slack-update does not know the kernel that ELILO boots, what to look at before the restart, and the commands in case it should follow the kernel of Slackware |
+
+`unchecked` is the result of a machine whose owner makes the boot files by hand: an initrd
+with the microcode in front, a kernel without a package, names that they change in
+`elilo.conf`, a second system. The tool never took charge of it, so it must not end each
+run in "do not restart"; it must not say `ok` either.
+
+**Owed**, as today, after a run that did not finish, failed or was declined there.
+
+**Pre-flight**, after the gate, only with `elilo-efi`, as information without a question:
+
+| Finding | Code |
+| --- | --- |
+| `elilo.conf` is not understood, with the line | `elilo-conf` |
+| The default image follows none: after a kernel change the copy is yours | `elilo-manual` |
+| It follows none and is not complete for any installed kernel: what it boots is not installed by a package | `elilo-unknown` |
+| It follows a package, and the copy could not be made (its conditions, below) | `elilo-manual` |
+
+A front end that cannot read `run-state` or the files says nothing; the root phase does.
+
+## The copy (D38 and D39)
+
+It is offered when all of these hold:
+
+- the image follows a package, and the target's kernel, modules and (when the image has
+  one) initrd are in place;
+- the two files on the EFI partition still have the SHA-256 in `run-state`, so a file that
+  the user replaced meanwhile is not touched;
+- they are regular files on the partition of `/boot/efi`, which is mounted `rw`;
+- neither name contains a version (digits, a dot, digits): a name with a version means
+  that the user also edits `elilo.conf`;
+- every other image that names one of the two files names the same pair.
+
+```
+The default entry of /boot/efi/EFI/Slackware/elilo.conf does not boot the installed kernel 7.3.7.
+  /boot/vmlinuz-7.3.7     -> /boot/efi/EFI/Slackware/vmlinuz
+  /boot/initrd-7.3.7.img  -> /boot/efi/EFI/Slackware/initrd.gz
+Copy these files to the EFI partition now? [y/N]
+```
+
+Only the files that differ are listed and copied. One copied and one not, after a failure
+between the renames, is recognised because each file may have either the SHA-256 in
+`run-state` or the content of the target.
+
+After a yes:
+
+1. Remove a `NAME.slack-update` left by an earlier run, the only files the tool ever
+   removes there. Check the free space: the sizes of the new files plus 1 MiB, as the old
+   ones stay until the end. Not enough is `failed`, with both numbers.
+2. Copy each file to `NAME.slack-update` in its directory, `sync` it, and compare it with
+   its source (`cmp`). On any failure remove the copies; the old files are untouched:
+   `failed`.
+3. Rename the copies over the old files, the initrd first, with the signals of the run
+   ignored meanwhile, and `sync` the file system.
+4. Run the check again: `fixed` or `failed`.
+
+What is left open: a power failure between the two renames can leave a new initrd with an
+old kernel. The window is milliseconds and `cmp` reads the page cache, not the disk; both
+are accepted and said in the manual.
+
+## Messages and state
+
+- `run-state` gets `bootloader` (`grub-efi` or `elilo-efi`), `elilo_package` and
+  `elilo_sums`, written by the root phase. A file without `bootloader` is of a GRUB run.
+  Readers of format 1 ignore unknown keys, and the tray is checked for the new result.
+- `declined` starts with `the copy to the EFI partition was declined; `, and the owed check
+  of the next run says it in the same words.
+- The summary and the last lines of the root phase give, with ELILO, the `cp` commands
+  with the real paths instead of `update-grub`; with a version in the names they give the
+  files to copy and say that `elilo.conf` must name them. With `elilo.conf` not understood
+  they give its name and what must be true.
+
+## Tests
+
+`make check`, with a fake EFI partition, variables, mount table and `by-partuuid`:
+
+- `cycle_bootloader`: every row and every condition of "ours", case of names, a variable
+  that is cut short, inactive entries; and the present tests of GRUB unchanged.
+- The parser: the file that `eliloconfig` writes, hand-made ones with several images, the
+  examples of the package, and each thing outside the grammar.
+- What it follows: each rule, a root of another system, each way to write `root=`, a
+  kernel backup, two records, a file replaced by the user, and a second run after a no.
+- The check: every row of both tables, no initrd, owed, a package no longer installed.
+- The copy: each condition; free space; a `cp`, a `cmp` and a second rename that fail; the
+  old files the same byte for byte after each failure; no file left; a no; a leftover of
+  an earlier run.
+- The texts of the summary and of `run-state`.
+
+`sudo make check-root` gets one scenario in the separate root: a kernel change with a no,
+and then the owed check of the next run with a yes.
+
+## The order of the work
+
+1. **The clone** (the author): a full VirtualBox clone with the machine off and a new
+   network address, at the present kernel. A snapshot of it.
+2. **The measurement**, before any code: run `eliloconfig` on the clone, restart, and
+   record the variables, `/proc/cmdline`, the files and their modes; then each uncertain
+   point of the parser. If ELILO 3.16 does not
+   boot the current kernel there, the milestone stops here.
+3. GRUB is removed from the EFI partition and from the boot entries of the clone, not its
+   package, after ELILO was seen to boot.
+4. The design is corrected with what was measured. Then the code, on a branch
+   `milestone-11` that is not pushed to `main`, with the gate and the support matrix in
+   its last commit.
+5. `sudo make check-root` and the real runs on the clone, with the branch.
+6. The branch is merged without changes.
+
+Real runs: with no kernel change; with a kernel change and a yes, and a restart into it;
+the same kernel change from a snapshot with a no, then a second run with a yes; the same
+with a hand-made `elilo.conf` with two images and versions in the names, and with an
+initrd made by hand (`unchecked`); one before GRUB is removed, with ELILO booted.
+The kernel change is the next kernel of -current after step 1, so the clone is not
+upgraded before.
+
+## Exit criteria
+
+The tests above pass; `sudo make check-root` passes; the real runs end as the tables say,
+with the new kernel running after the restart (`uname -r`) and its modules loaded; the
+GRUB runs of the test machine are unchanged; README, manual, man page, changelog, the
+support matrix and the gate have the row.
+
+## Documents
+
+README: the boot loader of the supported configurations, and that the EFI partition is
+written only after a yes. Manual: a section "ELILO" for a reader who has only ever run
+`eliloconfig` (what the check compares, what is copied, what to do by hand, how to free
+space, `make-kernel-backup`), and the refusals. Man page: the gate and the question.
+
+## Left to the builder
+
+The names of functions and of the new `CY_` variables, how the pre-flight and the check
+share the reading, the exact sentences other than those above, and the file of the tests.

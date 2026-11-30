@@ -725,7 +725,9 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
 
 - [x] Read `eliloconfig`, the documentation of `elilo` 3.16 and the stock kernel and
       initrd scripts, and record the facts (2026-11-30, facts 192 to 198)
-- [ ] Settle D36 to D39, and write the design under `docs/design/`
+- [ ] Settle D36 to D39, and write the design
+      ([docs/design/milestone-11-elilo.md](docs/design/milestone-11-elilo.md), a draft of
+      2026-11-30 that waits for the author; the author chose to check and offer the copy)
 - [ ] Author: make a full VirtualBox clone with the machine off. The tests of this
       milestone run there and not on the test machine, and not together with those of
       Slackware 16.0
