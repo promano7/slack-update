@@ -366,6 +366,90 @@ printf 'format=1\nstate=completed\n' >"${R}/var/lib/slack-update/run-state"
 pf root
 expect_none "a completed run is not interrupted" run-interrupted
 
+# --- kernel-owed ---
+
+# owed_state LINE... - run-state of format 1 with the lines.
+owed_state() {
+	printf '%s\n' format=1 "$@" >"${R}/var/lib/slack-update/run-state"
+}
+
+# owed_pf NAME WHY - the finding in both modes, with WHY; none for an empty WHY.
+# It never is a question, and nothing is blocked by it.
+owed_pf() {
+	local mode
+	for mode in user root; do
+		pf "${mode}"
+		if [ -z "$2" ]; then
+			expect_none "kernel-owed, ${mode}: $1" kernel-owed
+		else
+			expect "kernel-owed, ${mode}: $1" info kernel-owed
+			assert_equal "kernel-owed, ${mode}, the message: $1" \
+				"do not restart the machine before this run has checked the kernel and the boot loader again: $2. If you are asked about a pending reboot, answer yes to go on" \
+				"$(finding kernel-owed)"
+			assert_equal "kernel-owed, ${mode}, once: $1" 1 "$(grep -c 'kernel-owed' <<<"${OUT}")"
+			assert_equal "kernel-owed, ${mode}, no block: $1" 0 "${STATUS}"
+		fi
+		assert_equal "kernel-owed, ${mode}, no error: $1" "" "${ERR}"
+	done
+}
+OWED_FAILED="the kernel and bootloader check of the previous run failed"
+OWED_GRUB="update-grub was declined in the previous run"
+OWED_ELILO="the copy to the EFI partition was declined in the previous run"
+OWED_STOPPED="the previous run did not finish"
+cycle_fixture_new
+owed_pf "no run-state" ""
+for result in "" ok fixed none unchecked; do
+	owed_state state=completed ${result:+"result_kernel=${result}"} reason_kernel=why
+	owed_pf "a kernel check '${result}'" ""
+done
+owed_state state=failed step=update reason=x
+owed_pf "a run that failed before, and owes nothing" ""
+owed_state state=failed step=kernel bootloader=grub-efi result_kernel=failed \
+	'reason_kernel=/boot/initrd-7.4.0.img does not exist (version 7.4.0)'
+owed_pf "failed" "${OWED_FAILED} (/boot/initrd-7.4.0.img does not exist (version 7.4.0))"
+owed_state state=failed step=kernel result_kernel=failed
+owed_pf "failed, no reason" "${OWED_FAILED}"
+owed_state state=failed step=kernel bootloader=grub-efi result_kernel=declined \
+	'reason_kernel=update-grub was declined; /boot/grub/grub.cfg has no linux line for 7.4.0'
+owed_pf "declined" "${OWED_GRUB} (/boot/grub/grub.cfg has no linux line for 7.4.0)"
+owed_state state=failed step=kernel bootloader=elilo-efi result_kernel=declined \
+	'reason_kernel=the copy to the EFI partition was declined; a is not a copy of b'
+owed_pf "declined, ELILO" "${OWED_ELILO} (a is not a copy of b)"
+# The run that owed it stopped before its check.
+owed_state state=cancelled step=update result_kernel=failed \
+	"reason_kernel=${OWED_GRUB}; the kernel has not been checked again yet"
+owed_pf "owed since the run before" "${OWED_GRUB}; the kernel has not been checked again yet"
+owed_state state=in-progress step=upgrade_all
+owed_pf "in progress" "${OWED_STOPPED}"
+owed_state state=in-progress step=sbo result_kernel=ok 'reason_kernel=the new kernel is in grub.cfg'
+owed_pf "in progress after a good check" "${OWED_STOPPED}"
+owed_state state=in-progress step=sbo result_kernel=declined 'reason_kernel=update-grub was declined; x'
+owed_pf "in progress after a no" "${OWED_STOPPED} (update-grub was declined; x)"
+owed_state state=in-progress step=update result_kernel=failed \
+	"reason_kernel=${OWED_FAILED}; the kernel has not been checked again yet"
+owed_pf "in progress, owed since the run before" \
+	"${OWED_STOPPED} (${OWED_FAILED}; the kernel has not been checked again yet)"
+hold_lock
+pf user
+expect_none "kernel-owed: a run in progress has not stopped" kernel-owed
+release_lock
+# A reason that is long, or has a control character, is left out.
+owed_state state=failed step=kernel result_kernel=failed "reason_kernel=$(printf '%0200d' 0)"
+owed_pf "a long reason" "${OWED_FAILED}"
+owed_state state=failed step=kernel result_kernel=failed "reason_kernel=$(printf 'a\tb')"
+owed_pf "a reason with a tab" "${OWED_FAILED}"
+owed_state state=failed step=kernel result_kernel=failed "reason_kernel=$(printf 'a\033[2Jb')"
+owed_pf "a reason with an escape" "${OWED_FAILED}"
+owed_state state=failed state=failed result_kernel=failed
+owed_pf "a damaged run-state" ""
+# Before the question about the pending reboot.
+owed_state state=failed step=kernel result_kernel=failed
+for mode in user root; do
+	FAKE_UNAME_R=6.18.45 pf "${mode}"
+	assert_equal "kernel-owed, ${mode}: before the pending reboot" "kernel-owed reboot-pending " \
+		"$(printf '%s\n' "${OUT}" | cut -f2 | grep -E '^(kernel-owed|reboot-pending)$' | tr '\n' ' ')"
+done
+
 # --- checkgpg-off ---
 cycle_fixture_new
 sed -i 's/^CHECKGPG=on$/CHECKGPG=off/' "${R}/etc/slackpkg/slackpkg.conf"
@@ -537,6 +621,15 @@ for mode in user root; do
 done
 sed -i 's/^state=.*/state=failed/; $aresult_kernel=declined' "${R}/var/lib/slack-update/run-state"
 elilo_pf "upgraded outside of a run, and a no" elilo-old "${OLD}"
+expect_none "ELILO, upgraded outside of a run, and a no: elilo-old says it" kernel-owed
+printf 'surprise\n' >>"${CONF}"
+for mode in user root; do
+	pf "${mode}"
+	assert_equal "ELILO, a no, and elilo.conf is not understood, ${mode}: both" \
+		"info elilo-conf info kernel-owed " \
+		"$(printf '%s\n' "${OUT}" | cut -f1,2 | grep -e elilo -e kernel-owed | tr '\t\n' '  ')"
+done
+elilo_conf_stock
 esp_mount ro
 pf root
 assert_equal "ELILO, upgraded outside of a run, and no copy: both" \
@@ -549,6 +642,25 @@ elilo_pf "upgraded outside of a run, a backup without modules" elilo-old "${OLD}
 elilo_hand
 esp_file EFI/Slackware/vmlinuz 'kernel 7.3.7'
 elilo_pf "upgraded outside of a run, the kernel was copied" ""
+# The files are right and the check is still owed: after a Ctrl+C in the check
+# after the renames (what 0.1.0 and the run of 2026-12-01 wrote), and after a no
+# and a copy by hand.
+esp_file EFI/Slackware/initrd.gz 'initrd 7.3.7'
+for owed in "failed|the kernel check did not finish|the kernel and bootloader check of the previous run failed (the kernel check did not finish)" \
+	"declined|the copy to the EFI partition was declined; a is not a copy of b|the copy to the EFI partition was declined in the previous run (a is not a copy of b)"; do
+	elilo_state kernel-generic "$(printf '%064d' 0):$(printf '%064d' 0)"
+	sed -i "s/^state=.*/state=failed/; \$abootloader=elilo-efi\nresult_kernel=${owed%%|*}\nreason_kernel=$(cut -d '|' -f 2 <<<"${owed}")" \
+		"${R}/var/lib/slack-update/run-state"
+	for mode in user root; do
+		pf "${mode}"
+		assert_equal "ELILO, ${owed%%|*}, the files copied since, ${mode}: kernel-owed first" \
+			"kernel-owed reboot-pending " \
+			"$(printf '%s\n' "${OUT}" | cut -f2 | grep -E '^(elilo.*|kernel-owed|reboot-pending)$' | tr '\n' ' ')"
+		assert_equal "ELILO, ${owed%%|*}, the files copied since, ${mode}: the message" \
+			"do not restart the machine before this run has checked the kernel and the boot loader again: ${owed##*|}. If you are asked about a pending reboot, answer yes to go on" \
+			"$(finding kernel-owed)"
+	done
+done
 elilo_new
 printf 'made again\n' >"${R}/boot/initrd-7.3.4.img"
 elilo_state kernel-generic \

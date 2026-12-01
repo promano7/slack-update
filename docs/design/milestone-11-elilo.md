@@ -250,6 +250,16 @@ old kernel. Its findings without a question are printed before the first questio
 
 A front end that cannot read `run-state` or the files says nothing; the root phase does.
 
+**[author]** On 2026-12-01, from the real runs: a run said "do not restart", and the next one
+only asked "a reboot is pending. Continue anyway?". While the kernel check is owed for a run
+that did not finish, `failed` or `declined`, the pre-flight says so in one `info`,
+`kernel-owed`, with GRUB too, before the first question: do not restart before this run has
+checked the kernel and the boot loader again, and answer yes to a pending reboot. The rule is
+that of the check, in one function (`cycle_kernel_owed`). The recorded reason is given when it
+has at most 160 characters and no control character. Not with `elilo-old`, which says more; with
+`elilo-conf` it is said. `unchecked` owes nothing. The front end says nothing while another run
+holds the lock.
+
 ## The copy (D38 and D39)
 
 It is offered when all of these hold:

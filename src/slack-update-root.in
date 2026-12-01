@@ -1353,23 +1353,13 @@ root_changed_count() {
 	printf '%s\n' "${#changed[@]}"
 }
 
-# root_kernel_owed - set RUN_KERNEL_OWED from the run-state read last: the
-# kernel check is owed when the previous run did not finish (it may have
-# installed a kernel and never checked it) or when its kernel check failed
-# or was declined. A run that owes it checks every kernel record (D14), or what
-# ELILO boots.
+# root_kernel_owed - set RUN_KERNEL_OWED from the run-state read last
+# (cycle_kernel_owed, as the pre-flight). A run that owes the kernel check checks
+# every kernel record (D14), or what ELILO boots.
 root_kernel_owed() {
-	RUN_KERNEL_OWED=""
 	RUN_KERNEL_BEFORE=${RS_RESULT_KERNEL}
-	if [ "${RS_STATE}" = in-progress ]; then
-		RUN_KERNEL_OWED="the previous run did not finish"
-	elif [ "${RS_RESULT_KERNEL}" = failed ]; then
-		RUN_KERNEL_OWED="the kernel and bootloader check of the previous run failed"
-	elif [ "${RS_RESULT_KERNEL}" = declined ] && [ "${RS_BOOTLOADER}" = elilo-efi ]; then
-		RUN_KERNEL_OWED="the copy to the EFI partition was declined in the previous run"
-	elif [ "${RS_RESULT_KERNEL}" = declined ]; then
-		RUN_KERNEL_OWED="update-grub was declined in the previous run"
-	fi
+	cycle_kernel_owed
+	RUN_KERNEL_OWED=${CY_KERNEL_OWED}
 }
 
 # root_run_begin - write run-state "in progress" at step prepare, with the

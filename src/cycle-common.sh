@@ -655,6 +655,23 @@ cycle_run_interrupted() {
 	[ "${RS_STATE}" = in-progress ] && ! cycle_lock_held
 }
 
+# cycle_kernel_owed - set CY_KERNEL_OWED from the run-state read last: why the kernel
+# check is owed, empty when it is not. It is owed when the previous run did not
+# finish (it may have installed a kernel and never checked it) or when its kernel
+# check failed or was declined.
+cycle_kernel_owed() {
+	CY_KERNEL_OWED=""
+	if [ "${RS_STATE}" = in-progress ]; then
+		CY_KERNEL_OWED="the previous run did not finish"
+	elif [ "${RS_RESULT_KERNEL}" = failed ]; then
+		CY_KERNEL_OWED="the kernel and bootloader check of the previous run failed"
+	elif [ "${RS_RESULT_KERNEL}" = declined ] && [ "${RS_BOOTLOADER}" = elilo-efi ]; then
+		CY_KERNEL_OWED="the copy to the EFI partition was declined in the previous run"
+	elif [ "${RS_RESULT_KERNEL}" = declined ]; then
+		CY_KERNEL_OWED="update-grub was declined in the previous run"
+	fi
+}
+
 # cycle_conf_get KEY - print the value of KEY in slackpkg.conf, which slackpkg
 # sources as shell; this reads it line by line and understands only the plain
 # forms [export ]KEY=VALUE, KEY='VALUE' and KEY="VALUE", each followed at most
@@ -891,8 +908,9 @@ cycle_pf_power() {
 # cycle_pf_elilo MODE - info about the kernel that ELILO boots, only when ELILO is
 # the boot loader that is used: what slack-update will not do after a kernel
 # change, and that a restart now would boot an old kernel. It is info, so it is
-# printed before every question, that of the pending reboot among them. In the mode user nothing is said about files that the user cannot read;
-# the root phase says it.
+# printed before every question, that of the pending reboot among them, and
+# CY_PF_OLD is 1 then. In the mode user nothing is said about files that the user
+# cannot read; the root phase says it.
 cycle_pf_elilo() {
 	local mode=$1 why
 	elilo_find
@@ -909,8 +927,11 @@ cycle_pf_elilo() {
 	elilo_follow
 	why=${EF_WHY}
 	if [ -n "${EF_PACKAGE}" ]; then
-		! elilo_outdated || cycle_pf_emit info elilo-old \
-			"do not restart the machine yet: ELILO does not boot the installed kernel of the package ${EF_PACKAGE}, and the modules of the kernel that it boots may be gone, so the machine may not start; this run checks it, and offers to copy the installed kernel to the EFI partition when that can be done. If you are asked about a pending reboot, answer yes to go on"
+		if elilo_outdated; then
+			CY_PF_OLD=1
+			cycle_pf_emit info elilo-old \
+				"do not restart the machine yet: ELILO does not boot the installed kernel of the package ${EF_PACKAGE}, and the modules of the kernel that it boots may be gone, so the machine may not start; this run checks it, and offers to copy the installed kernel to the EFI partition when that can be done. If you are asked about a pending reboot, answer yes to go on"
+		fi
 		elilo_copy_possible && return 0
 		why=${EF_WHY}
 	elif [ "${EI_STATE}" != complete ]; then
@@ -920,6 +941,39 @@ cycle_pf_elilo() {
 	fi
 	cycle_pf_emit info elilo-manual \
 		"slack-update does not copy the kernel that ELILO boots (${why}); after a kernel change the copy is yours"
+}
+
+# cycle_pf_owed MODE - info when the kernel check is owed (cycle_kernel_owed), with
+# the recorded reason when it is short: a restart now may not be a good one, and the
+# question about a pending reboot comes before this run looks. In the mode user
+# nothing is said while a run holds the lock, as run-state is that of the run.
+cycle_pf_owed() {
+	local why reason=""
+	cycle_kernel_owed
+	[ -n "${CY_KERNEL_OWED}" ] || return 0
+	[ "$1" = root ] || ! cycle_lock_held || return 0
+	why=${CY_KERNEL_OWED}
+	case "${RS_RESULT_KERNEL}" in
+	failed | declined) reason=${RS_REASON_KERNEL} ;;
+	esac
+	if [ "${RS_STATE}" != in-progress ]; then
+		case "${reason}" in
+		*"; the kernel has not been checked again yet")
+			# It was owed before that run, which stopped before its check.
+			why=${reason} reason=""
+			;;
+		esac
+		reason=${reason#update-grub was declined; }
+		reason=${reason#the copy to the EFI partition was declined; }
+	fi
+	if [[ ${why} == *[[:cntrl:]]* ]]; then
+		why=${CY_KERNEL_OWED}
+	fi
+	if [ -n "${reason}" ] && [ "${#reason}" -le 160 ] && [[ ${reason} != *[[:cntrl:]]* ]]; then
+		why+=" (${reason})"
+	fi
+	cycle_pf_emit info kernel-owed \
+		"do not restart the machine before this run has checked the kernel and the boot loader again: ${why}. If you are asked about a pending reboot, answer yes to go on"
 }
 
 # cycle_preflight MODE [BOOTLOADER] - print one finding per line, "LEVEL<TAB>CODE<TAB>
@@ -933,6 +987,7 @@ cycle_preflight() {
 	local mode=$1 line count=0 url="" installed="" mirror_release="" value
 	local news
 	CY_PF_BLOCKED=0
+	CY_PF_OLD=0
 	cycle_state_read
 
 	if [ "${mode}" = user ] && [ "$(cycle_euid)" = 0 ]; then
@@ -943,6 +998,8 @@ cycle_preflight() {
 		cycle_pf_emit block gate "${line}"
 	done < <(cycle_gate "${2:-}")
 	cycle_pf_elilo "${mode}"
+	# elilo-old says it, and more.
+	[ "${CY_PF_OLD}" -eq 1 ] || cycle_pf_owed "${mode}"
 	if [ "${mode}" = user ] && cycle_lock_held; then
 		cycle_pf_emit block run-lock "another run of slack-update is in progress"
 	fi

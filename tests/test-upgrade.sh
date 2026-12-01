@@ -874,6 +874,35 @@ assert_contains "GRUB, a pending reboot" "a reboot is pending" "${ERR}"
 assert_equal "GRUB, a pending reboot: no word of ELILO" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -e ELILO -e 'Note: do not')"
 export FAKE_UNAME_R=7.3.4
 
+# The same when the kernel check is owed: a note before the question, in both
+# phases, until the check was good.
+NOTE="Note: do not restart the machine before this run has checked the kernel and the boot loader again: update-grub was declined in the previous run"
+new_upgrade
+program upgrade-all run "$(kernel_script 7.4.0 1)
+touch -d '2025-01-01 00:00:00' '${R}/boot/grub/grub.cfg'"
+run_with $'y\nn\n\n' upgrade
+assert_equal "GRUB, owed: the run before, a no" "2 failed declined" "$(elilo_result)"
+assert_equal "GRUB, owed: no note in it" 0 "$(count "Note: do not" "${OUT}")"
+program upgrade-all run ""
+export FAKE_UNAME_R=7.3.1
+rm -f "${FAKE_SU_LOG}"
+printf 'n\n' >"${FIXTURE}/answers"
+OUT=$("${SLACK_UPDATE}" upgrade <"${FIXTURE}/answers" 2>&1)
+assert_equal "GRUB, owed: a no to the pending reboot" "3 " "$? $(logged "${FAKE_SU_LOG}")"
+assert_equal "GRUB, owed: the note and then the question" "note reboot question" \
+	"$(sed -n -e "s/^${NOTE}.*/note/p" -e 's/.*a reboot is pending$/reboot/p' -e 's/^Continue anyway?.*/question/p' <<<"${OUT}" | paste -sd ' ')"
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+export FAKE_UPDATE_GRUB_RUN="echo linux /vmlinuz-7.3.4 >>'${R}/boot/grub/grub.cfg'"
+run_with $'y\ny\ny\n\n' upgrade
+assert_equal "GRUB, owed: the run checks it" fixed "$(state_get result_kernel)"
+assert_equal "GRUB, owed: the note in both phases" 2 "$(count "${NOTE}" "${OUT}")"
+assert_equal "GRUB, owed: one question, about the reboot" 1 "$(count "Continue anyway?" "${OUT}")"
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+run_with $'y\ny\n\n' upgrade
+assert_equal "GRUB, owed: no note after a good check" 0 "$(count "Note: do not" "${OUT}")"
+unset FAKE_UPDATE_GRUB_RUN
+export FAKE_UNAME_R=7.3.4
+
 # What is refused, before the password.
 new_elilo
 efi_order 0003 0004 0000

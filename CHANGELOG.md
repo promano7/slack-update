@@ -13,6 +13,9 @@ numbered.
   entries are never changed. Where it does not know what ELILO boots, the run ends with a
   warning, and the summary says what to look at before the restart. The manual has a
   section about it. With GRUB a run is as before. It was tested with fakes so far.
+- A run before which the kernel check is owed (it failed or was declined, or the run did
+  not finish) says first not to restart the machine before it has checked the kernel and
+  the boot loader again.
 - The kernel check reads the package database faster: 0.1 seconds instead of 7.5 with
   1977 packages.
 - With slackpkg+, a check that cannot read the stored checksum file because of a disk

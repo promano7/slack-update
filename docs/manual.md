@@ -853,6 +853,7 @@ of them again.
 | The previous run did not finish | warn |
 | `CHECKGPG=off` | warn |
 | A graphical session; no AC power; `.new` files left from before | info |
+| The kernel check is owed, with GRUB and with ELILO: do not restart the machine before this run has checked the kernel and the boot loader again, and why (see "Kernel and boot loader"). Not when ELILO boots an old kernel, which the next row says | info |
 | With ELILO: `elilo.conf` is not understood; do not restart the machine yet, as ELILO does not boot the installed kernel of the package that its default entry follows; what ELILO boots is not the kernel of an installed package with its modules and initrd; after a kernel change the copy to the EFI partition is yours, and why (see "ELILO") | info |
 
 The mirror is the one line of `/etc/slackpkg/mirrors` that slackpkg itself
@@ -952,6 +953,13 @@ check): the next run checks every installed kernel in the same way, even when
 no kernel package changes in it, offers `update-grub` in the same way, and
 fails at step `kernel` in the same way. A restart is then counted only when a
 kernel changed in that run or the running kernel is not an installed one.
+
+Before that run asks anything, a `Note:` says so, in both parts: "do not restart the
+machine before this run has checked the kernel and the boot loader again", with why, and
+the recorded reason when it is short. When a warning then asks whether to go on although a
+reboot is pending, answer yes: the restart is what has to wait. The note comes also when
+you have put the files right by hand since: the run sees it, and the note is gone in the
+next one.
 
 ### ELILO
 
