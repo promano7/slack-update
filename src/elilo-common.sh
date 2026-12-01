@@ -1274,6 +1274,14 @@ advice_command() {
 	fi
 }
 
+# advice_asks TEXT - print a command that asks questions: what is pasted after it would
+# be the answers.
+advice_asks() {
+	[ "${ADVICE_FILE}" -eq 0 ] ||
+		advice_text "The next command asks questions. Run it ALONE, and paste what is below it only after it has ended."
+	advice_command "$1"
+}
+
 # advice_text TEXT - print a line of text.
 advice_text() {
 	if [ "${ADVICE_FILE}" -eq 1 ]; then
@@ -1392,7 +1400,7 @@ elilo_advice() {
 			;;
 		*" changed since the beginning of this run")
 			word=${point% changed since the beginning of this run}
-			notes+=("${word#slack-update does not copy the files: } is not the file that slack-update saw: keep it under another name first when you need it.")
+			notes+=("${word#slack-update does not copy the files: } is not the file that slack-update saw: the command below replaces it, so keep it under another name first when you need it.")
 			;;
 		*" KiB are needed on /boot/efi and "*) space=1 ;;
 		*" are one file")
@@ -1445,7 +1453,7 @@ elilo_advice() {
 		advice_about 'shows the free space: make room there first, or the copy ends half way'
 	fi
 	if [ "${gone}" -eq 1 ]; then
-		advice_command "slackpkg install ${package}"
+		advice_asks "slackpkg install ${package}"
 		advice_about 'installs the package again; so does installpkg with the file of the package'
 	fi
 	if [ "${several}" -eq 1 ]; then
@@ -1456,7 +1464,7 @@ elilo_advice() {
 		advice_text "${name} is a link to the EFI partition, and has to be a file of its own: remove the link first."
 	done
 	if [ "${reinstall}" -eq 1 ]; then
-		advice_command "slackpkg reinstall ${package}"
+		advice_asks "slackpkg reinstall ${package}"
 		advice_about 'brings back its kernel and its modules; so does upgradepkg --reinstall with the file of the package'
 	fi
 	for name in "${initrds[@]}"; do
@@ -1471,18 +1479,22 @@ elilo_advice() {
 	fi
 	[ "${#sources[@]}" -gt 0 ] || return 0
 
-	for name in "${plain[@]}"; do
-		advice_text "When ${name} on the EFI partition is a link or a directory, move it away first."
-	done
-	for word in "${notes[@]}"; do
-		advice_text "${word}"
-	done
 	if [ "${result}" = unchecked ]; then
 		advice_text 'In case it should follow the kernel of Slackware, copy it there:'
 	fi
 	if [ -n "${add}" ]; then
 		word=${add#no }
 		advice_text "That entry names no initrd, and the kernel of Slackware may need one: without it the machine may not start. In that case copy the initrd too, and add the line initrd=${word##*/} below its image= line in ${conf}."
+	fi
+	# Right before the commands, as these can be all that is read.
+	for name in "${plain[@]}"; do
+		advice_text "When ${name} on the EFI partition is a link or a directory, move it away first. cp would write through the link, or into the directory, and cmp would then show no difference with the file behind a link."
+	done
+	for name in "${notes[@]}"; do
+		advice_text "${name}"
+	done
+	if [ "${result}" = unchecked ] && [ "${version}" -eq 0 ]; then
+		advice_text "These commands replace files that can be your own, such as a kernel or an initrd that you put there yourself: keep them under other names first when you need them."
 	fi
 	new=()
 	for i in "${!sources[@]}"; do

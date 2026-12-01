@@ -711,6 +711,16 @@ FILE="$(dirname "$(state_get journal)")/kernel-by-hand.txt"
 assert_equal "GRUB, declined: the file" "update-grub" "$(grep -v '^# ' "${FILE}")"
 assert_contains "GRUB, declined: the line after the session" "Do not restart the machine yet" "$(after_session)"
 
+# A Ctrl+C that ends a wait for tee, which has ended by then: the summary is good.
+new_upgrade
+sed -e '0,/wait "\${pid}"$/s|^\(\t*\)wait "\${pid}"$|\1sleep 0.3; (exit 130)|' "${SLACK_UPDATE}" >"${FIXTURE}/bin/slack-update"
+assert_equal "a wait that is ended: the program of the test" 1 \
+	"$(grep -c '(exit 130)$' "${FIXTURE}/bin/slack-update")"
+chmod 755 "${FIXTURE}/bin/slack-update"
+SLACK_UPDATE="${FIXTURE}/bin/slack-update" run_with "${ANSWERS_OK}" upgrade
+assert_equal "a wait that is ended: exit 0" 0 "${STATUS}"
+saved_is "a wait that is ended"
+
 # A summary that cannot be saved.
 new_upgrade
 mkdir -p "${USER_STATE}/upgrade-summary.txt/x"

@@ -256,7 +256,9 @@ that did not finish, `failed` or `declined`, the pre-flight says so in one `info
 `kernel-owed`, with GRUB too, before the first question: do not restart before this run has
 checked the kernel and the boot loader again, and answer yes to a pending reboot. The rule is
 that of the check, in one function (`cycle_kernel_owed`). The recorded reason is given when it
-has at most 160 characters and no control character. Not with `elilo-old`, which says more; with
+has at most 160 characters and no control character, always as what that run said, as it can
+be put right since; that of a run that stopped before its check is not given while `in-progress`.
+Not with `elilo-old`, which says more; with
 `elilo-conf` it is said. `unchecked` owes nothing. The front end says nothing while another run
 holds the lock.
 
@@ -303,7 +305,8 @@ the verdict no signal (INT, TERM, HUP) ends the check. Before the renames it mak
 `failed` with "nothing was copied: stopped by a signal" or "no file was replaced: stopped by
 a signal", and the points of a check that no signal can interrupt. From the renames on
 signals are ignored, by the commands of the check too, and the verdict is that of the files.
-The run notes the signal itself and stops for it afterwards. A Ctrl+C at the question stays
+The run notes the signal itself and stops for it afterwards. No signal loses a result
+of `run-state` either: it is written by a subshell that ignores them, for every result. A Ctrl+C at the question stays
 as it was. What can be held back is the renames, `sync -f` and a check, which reads the
 kernel records and compares two files: seconds. Two lines on standard error say what is
 done: "Copying FILES to the EFI partition ..." and "Checking what ELILO boots now ...".
@@ -335,7 +338,8 @@ are accepted and said in the manual.
     nothing when the files are the same. With a version in the names DEST is the new name.
   - The root phase writes the advice, of GRUB too, to `kernel-by-hand.txt` in the directory of
     the run (0644, not executable): commands are lines of their own and all else is a comment,
-    so it can be pasted. The functions that print the advice decide which is which. With GRUB
+    so it can be pasted; before a command that asks questions (slackpkg) a comment says to
+    run it alone, and what a `cp` replaces is said right before it. The functions that print the advice decide which is which. With GRUB
     `geninitrd` comes before `update-grub` there. The root phase and the summary name it. A
     file that cannot be written is said and changes no result.
   - The front end saves the summary as `upgrade-summary.txt` (0600) in the state directory.

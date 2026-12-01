@@ -959,7 +959,7 @@ kernel changed in that run or the running kernel is not an installed one.
 
 Before that run asks anything, a `Note:` says so, in both parts: "do not restart the
 machine before this run has checked the kernel and the boot loader again", with why, and
-the recorded reason when it is short. When a warning then asks whether to go on although a
+what that run said when it is short (which can be put right since). When a warning then asks whether to go on although a
 reboot is pending, answer yes: the restart is what has to wait. The note comes also when
 you have put the files right by hand since: the run sees it, and the note is gone in the
 next one.
@@ -1385,8 +1385,11 @@ file below. A summary that cannot be saved is a warning, and changes nothing els
 `unchecked`, with GRUB or ELILO, what to do by hand is also in `kernel-by-hand.txt` in the
 directory of the run, and the root phase and the summary give its path. Read it, for example
 with `less`, before you use it. Every line that is not a command begins with `#`, so it can be
-copied into a shell of root as it is, or a part of it, from any terminal (one line at a time
-when your `cp` asks before it overwrites, as with an alias `cp -i`):
+copied into a shell of root, as it is or a part of it, from any terminal. A command that asks
+questions (`slackpkg`) has a comment right before it that says so: run it **alone**, and
+paste what is below it only after it has ended, as the rest would be taken for the answers.
+The same holds for `cp` when it asks before it overwrites, as with an alias `cp -i`: paste one
+line at a time. What has to be known before a file is replaced is right above the commands:
 
 ```
 # What to do by hand about the kernel and the boot loader, written by slack-update upgrade.

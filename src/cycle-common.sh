@@ -606,9 +606,12 @@ cycle_state_read() {
 # read last, and write the whole file: to run-state.tmp.PID, then renamed,
 # mode 0644. Root phase only. Return 1 and write nothing for an unknown key,
 # a value with a newline or a carriage return, or a state directory that is
-# not owned by the effective user or can be written by others.
+# not owned by the effective user or can be written by others. In the last case
+# the RS_* values have the arguments all the same, so that a later write has them.
+# No signal may lose a result: the file is written by a subshell that ignores them,
+# also for its commands, and again when one came just before it did.
 cycle_state_write() {
-	local dir=${CY_STATE_DIR} arg key known found key_list tmp
+	local arg key known found try rc=1
 	for arg in "$@"; do
 		key=${arg%%=*}
 		case "${arg}" in
@@ -624,17 +627,30 @@ cycle_state_write() {
 		done
 		[ "${found}" -eq 1 ] || return 1
 	done
-	cycle_root_owned_ok "${dir}" || return 1
 	for arg in "$@"; do
 		key=${arg%%=*}
 		printf -v "RS_${key^^}" '%s' "${arg#*=}"
 	done
+	for try in 1 2 3 4 5; do
+		(
+			trap '' INT TERM HUP
+			cycle_state_file
+		)
+		rc=$?
+		[ "${rc}" -gt 128 ] || break
+	done
+	[ "${rc}" -eq 0 ]
+}
+
+# cycle_state_file - write the RS_* values to run-state, for cycle_state_write.
+cycle_state_file() {
+	local dir=${CY_STATE_DIR} key known tmp
+	cycle_root_owned_ok "${dir}" || return 1
 	tmp=${dir}/run-state.tmp.$$
-	key_list=${CY_RS_KEYS}
 	(
 		umask 022
 		printf 'format=1\n'
-		for key in ${key_list}; do
+		for key in ${CY_RS_KEYS}; do
 			known=RS_${key^^}
 			[ -z "${!known}" ] || printf '%s=%s\n' "${key}" "${!known}"
 		done
@@ -956,21 +972,24 @@ cycle_pf_owed() {
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined) reason=${RS_REASON_KERNEL} ;;
 	esac
-	if [ "${RS_STATE}" != in-progress ]; then
-		case "${reason}" in
-		*"; the kernel has not been checked again yet")
-			# It was owed before that run, which stopped before its check.
-			why=${reason} reason=""
-			;;
-		esac
+	case "${RS_STATE}:${reason}" in
+	in-progress:*"; the kernel has not been checked again yet")
+		# It is that of an earlier run, or of what that one began with.
+		reason=""
+		;;
+	in-progress:*) ;;
+	*"; the kernel has not been checked again yet")
+		why="the previous run stopped before it checked the kernel"
+		reason=${reason%; the kernel has not been checked again yet}
+		;;
+	*)
 		reason=${reason#update-grub was declined; }
 		reason=${reason#the copy to the EFI partition was declined; }
-	fi
-	if [[ ${why} == *[[:cntrl:]]* ]]; then
-		why=${CY_KERNEL_OWED}
-	fi
+		;;
+	esac
+	# It can be put right since, so it is never said as if it were so now.
 	if [ -n "${reason}" ] && [ "${#reason}" -le 160 ] && [[ ${reason} != *[[:cntrl:]]* ]]; then
-		why+=" (${reason})"
+		why+=" (that run said: ${reason})"
 	fi
 	cycle_pf_emit info kernel-owed \
 		"do not restart the machine before this run has checked the kernel and the boot loader again: ${why}. If you are asked about a pending reboot, answer yes to go on"

@@ -396,6 +396,7 @@ OWED_FAILED="the kernel and bootloader check of the previous run failed"
 OWED_GRUB="update-grub was declined in the previous run"
 OWED_ELILO="the copy to the EFI partition was declined in the previous run"
 OWED_STOPPED="the previous run did not finish"
+OWED_EARLY="the previous run stopped before it checked the kernel"
 cycle_fixture_new
 owed_pf "no run-state" ""
 for result in "" ok fixed none unchecked; do
@@ -406,29 +407,37 @@ owed_state state=failed step=update reason=x
 owed_pf "a run that failed before, and owes nothing" ""
 owed_state state=failed step=kernel bootloader=grub-efi result_kernel=failed \
 	'reason_kernel=/boot/initrd-7.4.0.img does not exist (version 7.4.0)'
-owed_pf "failed" "${OWED_FAILED} (/boot/initrd-7.4.0.img does not exist (version 7.4.0))"
+owed_pf "failed" "${OWED_FAILED} (that run said: /boot/initrd-7.4.0.img does not exist (version 7.4.0))"
 owed_state state=failed step=kernel result_kernel=failed
 owed_pf "failed, no reason" "${OWED_FAILED}"
 owed_state state=failed step=kernel bootloader=grub-efi result_kernel=declined \
 	'reason_kernel=update-grub was declined; /boot/grub/grub.cfg has no linux line for 7.4.0'
-owed_pf "declined" "${OWED_GRUB} (/boot/grub/grub.cfg has no linux line for 7.4.0)"
+owed_pf "declined" "${OWED_GRUB} (that run said: /boot/grub/grub.cfg has no linux line for 7.4.0)"
 owed_state state=failed step=kernel bootloader=elilo-efi result_kernel=declined \
 	'reason_kernel=the copy to the EFI partition was declined; a is not a copy of b'
-owed_pf "declined, ELILO" "${OWED_ELILO} (a is not a copy of b)"
+owed_pf "declined, ELILO" "${OWED_ELILO} (that run said: a is not a copy of b)"
 # The run that owed it stopped before its check.
 owed_state state=cancelled step=update result_kernel=failed \
 	"reason_kernel=${OWED_GRUB}; the kernel has not been checked again yet"
-owed_pf "owed since the run before" "${OWED_GRUB}; the kernel has not been checked again yet"
+owed_pf "owed since the run before" "${OWED_EARLY} (that run said: ${OWED_GRUB})"
+owed_state state=failed step=update result_kernel=failed \
+	"reason_kernel=$(printf '%0200d' 0); the kernel has not been checked again yet"
+owed_pf "owed since the run before, a long reason" "${OWED_EARLY}"
+owed_state state=failed step=update result_kernel=failed \
+	"reason_kernel=$(printf 'a\033b'); the kernel has not been checked again yet"
+owed_pf "owed since the run before, a reason with an escape" "${OWED_EARLY}"
 owed_state state=in-progress step=upgrade_all
 owed_pf "in progress" "${OWED_STOPPED}"
 owed_state state=in-progress step=sbo result_kernel=ok 'reason_kernel=the new kernel is in grub.cfg'
 owed_pf "in progress after a good check" "${OWED_STOPPED}"
 owed_state state=in-progress step=sbo result_kernel=declined 'reason_kernel=update-grub was declined; x'
-owed_pf "in progress after a no" "${OWED_STOPPED} (update-grub was declined; x)"
+owed_pf "in progress after a no" "${OWED_STOPPED} (that run said: update-grub was declined; x)"
 owed_state state=in-progress step=update result_kernel=failed \
 	"reason_kernel=${OWED_FAILED}; the kernel has not been checked again yet"
-owed_pf "in progress, owed since the run before" \
-	"${OWED_STOPPED} (${OWED_FAILED}; the kernel has not been checked again yet)"
+owed_pf "in progress, owed since the run before" "${OWED_STOPPED}"
+owed_state state=in-progress step=update result_kernel=failed \
+	"reason_kernel=${OWED_STOPPED}; the kernel has not been checked again yet"
+owed_pf "two runs that stopped" "${OWED_STOPPED}"
 hold_lock
 pf user
 expect_none "kernel-owed: a run in progress has not stopped" kernel-owed
@@ -646,8 +655,8 @@ elilo_pf "upgraded outside of a run, the kernel was copied" ""
 # after the renames (what 0.1.0 and the run of 2026-12-01 wrote), and after a no
 # and a copy by hand.
 esp_file EFI/Slackware/initrd.gz 'initrd 7.3.7'
-for owed in "failed|the kernel check did not finish|the kernel and bootloader check of the previous run failed (the kernel check did not finish)" \
-	"declined|the copy to the EFI partition was declined; a is not a copy of b|the copy to the EFI partition was declined in the previous run (a is not a copy of b)"; do
+for owed in "failed|the kernel check did not finish|the kernel and bootloader check of the previous run failed (that run said: the kernel check did not finish)" \
+	"declined|the copy to the EFI partition was declined; a is not a copy of b|the copy to the EFI partition was declined in the previous run (that run said: a is not a copy of b)"; do
 	elilo_state kernel-generic "$(printf '%064d' 0):$(printf '%064d' 0)"
 	sed -i "s/^state=.*/state=failed/; \$abootloader=elilo-efi\nresult_kernel=${owed%%|*}\nreason_kernel=$(cut -d '|' -f 2 <<<"${owed}")" \
 		"${R}/var/lib/slack-update/run-state"
@@ -658,6 +667,23 @@ for owed in "failed|the kernel check did not finish|the kernel and bootloader ch
 			"$(printf '%s\n' "${OUT}" | cut -f2 | grep -E '^(elilo.*|kernel-owed|reboot-pending)$' | tr '\n' ' ')"
 		assert_equal "ELILO, ${owed%%|*}, the files copied since, ${mode}: the message" \
 			"do not restart the machine before this run has checked the kernel and the boot loader again: ${owed##*|}. If you are asked about a pending reboot, answer yes to go on" \
+			"$(finding kernel-owed)"
+	done
+done
+# A kernel was upgraded outside of a run, the next run was killed at the question or
+# stopped before its check, and the files were copied by hand: what that run found
+# is not said as if it were so now.
+for state in in-progress cancelled; do
+	why="the previous run did not finish"
+	[ "${state}" = in-progress ] ||
+		why="the previous run stopped before it checked the kernel (that run said: what ELILO boots is not the installed kernel of the package kernel-generic)"
+	elilo_state kernel-generic "$(printf '%064d' 0):$(printf '%064d' 0)"
+	sed -i "s/^state=.*/state=${state}/; \$abootloader=elilo-efi\nresult_kernel=failed\nreason_kernel=what ELILO boots is not the installed kernel of the package kernel-generic; the kernel has not been checked again yet" \
+		"${R}/var/lib/slack-update/run-state"
+	for mode in user root; do
+		pf "${mode}"
+		assert_equal "ELILO, ${state}, outdated then and copied since, ${mode}" \
+			"do not restart the machine before this run has checked the kernel and the boot loader again: ${why}. If you are asked about a pending reboot, answer yes to go on" \
 			"$(finding kernel-owed)"
 	done
 done

@@ -142,7 +142,7 @@ else
 fi
 # grep only chooses: without it every file is read.
 mkdir "${FIXTURE}/bin"
-for code in 'exit 127' 'kill -KILL $$' 'printf "%s\\0" "${!#}"; kill -KILL $$' \
+for code in 'exit 127' 'exit 2' 'kill -KILL $$' 'printf "%s\\0" "${!#}"; kill -KILL $$' \
 	'kill -INT $$; kill -TERM $$; kill -HUP $$; exec /usr/bin/grep "$@"'; do
 	printf '#!/bin/bash\necho x >>"%s/grep.calls"\n%s\n' "${FIXTURE}" "${code}" >"${FIXTURE}/bin/grep"
 	chmod 755 "${FIXTURE}/bin/grep"

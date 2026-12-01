@@ -186,6 +186,7 @@ chmod 775 "${R}/var/lib/slack-update"
 run_root --state-test write state=failed
 assert_equal "a group-writable directory is refused" 1 "${STATUS}"
 chmod 755 "${R}/var/lib/slack-update"
+assert_equal "nothing is left in a refused directory" "run-state" "$(ls "${R}/var/lib/slack-update")"
 assert_equal "nothing written into a refused directory" "${before}" \
 	"$(cat "${R}/var/lib/slack-update/run-state")"
 

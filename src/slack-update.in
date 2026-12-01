@@ -3678,7 +3678,7 @@ upgrade_summary() {
 # temporary file and a rename. UPGRADE_SAVED is 1 when it was saved. The terminal gets
 # it as it is printed, whatever happens to the file.
 upgrade_summary_save() {
-	local file=$1/upgrade-summary.txt tmp="$1/upgrade-summary.txt.tmp.$$" out pid rc line
+	local file=$1/upgrade-summary.txt tmp="$1/upgrade-summary.txt.tmp.$$" out pid rc line try
 	UPGRADE_SAVED=0
 	if (
 		umask 077
@@ -3696,11 +3696,12 @@ upgrade_summary_save() {
 		pid=$!
 		upgrade_summary
 		exec >&"${out}" {out}>&-
-		# A Ctrl+C ends a wait, not tee.
-		while :; do
+		wait "${pid}"
+		rc=$?
+		# A Ctrl+C ends a wait, not tee: the next one has its status.
+		for ((try = 0; rc > 128 && try < 100; try++)); do
 			wait "${pid}"
 			rc=$?
-			[ "${rc}" -gt 128 ] && kill -0 "${pid}" 2>/dev/null || break
 		done
 		printf -v line 'This summary is saved in %s' "${file//[[:cntrl:]]/"?"}"
 		if [ "${rc}" -eq 0 ] && { printf '%s\n' "${line}" >>"${tmp}"; } 2>/dev/null &&

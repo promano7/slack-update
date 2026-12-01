@@ -388,8 +388,8 @@ root_kernel_records() {
 	)
 	wait "$!"
 	rc=$?
-	# 2 is a file that cannot be read. With anything above, every file is read.
-	[ "${rc}" -le 2 ] || files=("${CY_PKG_DB}"/*)
+	# 2 is a file that cannot be read, and also an error of grep itself.
+	[ "${rc}" -le 1 ] || files=("${CY_PKG_DB}"/*)
 	for file in "${files[@]}"; do
 		[ -f "${file}" ] || continue
 		in_list=0 kernel=0 ver=""
@@ -557,6 +557,22 @@ root_kernel_restart_needed() {
 	rc=$?
 	[ "${rc}" -eq 2 ] || return 0
 	root_kernel_running_gone
+}
+
+# root_unsignalled COMMAND ARGS... - run COMMAND, a function, in a subshell that ignores
+# signals, also for its commands; this shell notes them. It is run again when a
+# signal came before the subshell ignored it.
+root_unsignalled() {
+	local try rc=1
+	for try in 1 2 3 4 5; do
+		(
+			trap '' INT TERM HUP
+			"$@"
+		)
+		rc=$?
+		[ "${rc}" -gt 128 ] || break
+	done
+	return "${rc}"
 }
 
 # root_kernel_running_gone - succeed when the running kernel is none of the
@@ -1877,7 +1893,7 @@ root_kernel_by_hand_text() {
 # is a warning.
 root_step_kernel() {
 	local out verdict points="" reason iso start line mode="" what="the new kernel is"
-	local elilo=0 sums=""
+	local elilo=0 sums="" try
 	local -a lines=()
 	[ -f "${RUN_DIR}/kernel-before" ] || return 0
 	cycle_state_write step=kernel || true
@@ -1919,9 +1935,7 @@ root_step_kernel() {
 		# to boot the new kernel.
 		if [ "${elilo}" -eq 1 ] && [ "${verdict}" = ok ] && ! root_elilo_followed; then
 			! root_kernel_running_gone || RUN_RESTART=1
-		elif (trap '' INT TERM HUP; root_kernel_restart_needed "${RUN_DIR}/kernel-before"); then
-			# In a subshell, so that a signal, which this shell notes, ends none of
-			# its commands.
+		elif root_unsignalled root_kernel_restart_needed "${RUN_DIR}/kernel-before"; then
 			RUN_RESTART=1
 		fi
 		;;
@@ -1971,11 +1985,15 @@ root_step_kernel() {
 	if [ "${elilo}" -eq 1 ] && [ "${verdict}" = fixed ]; then
 		# What is followed has new files. Without this a later backup of this
 		# kernel would be taken for the package that the image follows.
-		sums=$(
-			trap '' INT TERM HUP
-			root_elilo_judge
-			[ "${#RE_POINTS[@]}" -gt 0 ] || elilo_sums
-		)
+		for try in 1 2 3 4 5; do
+			sums=$(
+				trap '' INT TERM HUP
+				root_elilo_judge
+				[ "${#RE_POINTS[@]}" -gt 0 ] || elilo_sums
+			)
+			# A signal that came before the trap was set.
+			[ "$?" -gt 128 ] || break
+		done
 		[ -z "${sums}" ] || cycle_state_write "elilo_sums=${sums}" || true
 	fi
 }

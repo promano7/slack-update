@@ -1135,6 +1135,48 @@ unfake
 assert_equal "SIGINT in the sums after fixed" "fixed $(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" \
 	"$(state_get result_kernel) $(state_get elilo_sums)"
 
+# in_write NAME COMMAND CONDITION ANSWER SIGNAL EXPECTED - a signal in a write of
+# run-state, in COMMAND (stat, chmod or mv) of a copy of the root phase that takes
+# stat from PATH, when CONDITION holds: what was printed is in run-state in the end.
+in_write() {
+	local name="SIG$5 in $2, $1"
+	sed 's|/usr/bin/stat|stat|g' "${SLACK_UPDATE_ROOT_PHASE_BUILT}" >"${FIXTURE}/root-phase"
+	chmod 755 "${FIXTURE}/root-phase"
+	fake_when "$2" "$3" "$5"
+	# Only for a file of the state directory.
+	sed -i "s|^if \[|case \"\$*\" in */var/lib/slack-update*) ;; *) exec $(PATH=${TEST_PATH} command -v "$2") \"\$@\" ;; esac\nif [|" \
+		"${FIXTURE}/bin/$2"
+	SLACK_UPDATE_ROOT_PHASE_BUILT="${FIXTURE}/root-phase" run_background
+	(printf '%s\n' "$4" >&5)
+	run_end
+	assert_equal "${name}: it came" sent "$(sent)"
+	unfake
+	assert_equal "${name}: run-state" "$6" "$(state_get state) $(state_get result_kernel)"
+	assert_contains "${name}: it is what was printed" \
+		"kernel: $(state_get result_kernel) ($(state_get reason_kernel))" "$(cat "${FIXTURE}/out")"
+	assert_equal "${name}: nothing is left" "run-state run.lock" \
+		"$(cd "${R}/var/lib/slack-update" && printf '%s\n' run* | LC_ALL=C sort | paste -sd ' ')"
+}
+# The journal has its line just after the verdict, before run-state has it.
+LOG_KERNEL="/usr/bin/grep -q -s kernel.and.bootloader.check"
+for signal in INT TERM HUP; do
+	for name in stat chmod mv; do
+		new_run
+		in_write "a no" "${name}" "${LOG_KERNEL} ${R}/var/log/slack-update/run-*/journal" n "${signal}" "failed declined"
+		next_run
+		run_with $'y\ny\n' --accepted=reboot-pending,run-interrupted
+		assert_equal "SIG${signal} in ${name}, a no: the next run" "1 completed-with-warnings  fixed 1" "$(result)"
+		new_run
+		in_write "a yes" "${name}" "${LOG_KERNEL} ${R}/var/log/slack-update/run-*/journal" y "${signal}" "completed-with-warnings fixed"
+		assert_equal "SIG${signal} in ${name}, a yes: the sums" "$(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" "$(state_get elilo_sums)"
+	done
+	new_run
+	in_write "the sums" mv "/usr/bin/grep -q ^result_kernel=fixed ${STATE}" y "${signal}" "completed-with-warnings fixed"
+	assert_equal "SIG${signal}, the sums: they are written" "$(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" "$(state_get elilo_sums)"
+	new_run
+	in_write "the last write" chmod "/usr/bin/grep -q -s ^ended= ${R}/var/lib/slack-update/run-state.tmp.*" y "${signal}" "completed-with-warnings fixed"
+done
+
 # While what was copied is removed after a failure.
 new_run
 fake cp 2 '*.slack-update' 'exit 1'
@@ -1356,8 +1398,10 @@ unfollowed
 sed -i '/initrd/d' "${CONF}"
 summary_of
 advice "unchecked, no initrd" "${CP_KERNEL}"
+REPLACE="  These commands replace files that can be your own, such as a kernel or an initrd that you put there yourself: keep them under other names first when you need them."
 NO_INITRD="That entry names no initrd, and the kernel of Slackware may need one: without it the machine may not start. In that case copy the initrd too, and add the line initrd=initrd-7.3.7.img below its image= line in"
 advice "unchecked, no initrd: what it may need" "${CASE}" "  ${NO_INITRD} ${CONF}.
+${REPLACE}
 ${CP_KERNEL}
   cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/"
 assert_equal "unchecked, no initrd: the list" 0 \
@@ -1520,6 +1564,42 @@ for name in "My Slackware" "it's \$(touch x); y" '# x' "a!b"; do
 	assert_equal "the file, directory '${name}': the files" "kernel 7.3.7 initrd 7.3.7" \
 		"$(cat "${IMAGE}") $(cat "${INITRD}")"
 done
+
+# before FILE COMMAND - the line of FILE before the first COMMAND.
+before() {
+	grep -B 1 -m 1 -e "^$2" "$1" | head -n 1
+}
+ASKS="# The next command asks questions. Run it ALONE, and paste what is below it only after it has ended."
+new_run "rmdir \"\${R}/lib/modules/7.3.7\""
+summary_of
+file_ok "the file, no modules" "slackpkg cp cp sync cmp cmp"
+assert_equal "the file, no modules: the line before slackpkg" "${ASKS}" "$(before "${FILE}" 'slackpkg reinstall kernel-generic')"
+assert_equal "the file, no modules: the line is not on the screen" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c 'Run it ALONE')"
+new_run "pkg_remove kernel-generic-7.3.7-x86_64-1"
+summary_of
+file_ok "the file, not installed any more" "slackpkg"
+assert_equal "the file, not installed any more: the line before slackpkg" "${ASKS}" "$(before "${FILE}" 'slackpkg install kernel-generic')"
+
+# What has to be known before a cp is right before it.
+new_run 'printf "mine\n" >"${R}/boot/efi/EFI/Slackware/vmlinuz"'
+summary_of
+file_ok "the file, a file of the user" "cp cp sync cmp cmp"
+assert_equal "the file, a file of the user: the line before cp" \
+	"# ${IMAGE} is not the file that slack-update saw: the command below replaces it, so keep it under another name first when you need it." \
+	"$(before "${FILE}" 'cp ')"
+unfollowed
+summary_of
+assert_equal "the file, unchecked: the line before cp" \
+	"# These commands replace files that can be your own, such as a kernel or an initrd that you put there yourself: keep them under other names first when you need them." \
+	"$(before "$(by_hand)" 'cp ')"
+new_run
+ln -sf ../Other/vmlinuz "${IMAGE}"
+cp "${R}/boot/vmlinuz-7.3.4" "${ESP}/EFI/Other/vmlinuz"
+summary_of
+file_ok "the file, a link" "cp cp sync cmp cmp"
+assert_equal "the file, a link: the line before cp" \
+	"# When vmlinuz on the EFI partition is a link or a directory, move it away first. cp would write through the link, or into the directory, and cmp would then show no difference with the file behind a link." \
+	"$(before "${FILE}" 'cp ')"
 
 new_run
 esp_mount ro,relatime

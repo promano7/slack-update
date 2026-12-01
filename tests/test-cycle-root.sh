@@ -516,6 +516,41 @@ assert_equal "update-grub declined: failed at kernel" "failed kernel declined" \
 	"$(state_get state) $(state_get step) $(state_get result_kernel)"
 assert_contains "update-grub declined: the point is the reason" "is not newer than" "$(state_get reason_kernel)"
 
+# A signal in the write of run-state after the printed verdict does not lose it:
+# with GRUB nothing else would be owed to the next run.
+for signal in INT TERM HUP; do
+	new_run
+	program upgrade-all run "$(kernel_script 7.4.0 0)"
+	sed 's|/usr/bin/stat|stat|g' "${SLACK_UPDATE_ROOT_PHASE_BUILT}" >"${FIXTURE}/root-phase"
+	chmod 755 "${FIXTURE}/root-phase"
+	mkdir "${FIXTURE}/bin"
+	cat >"${FIXTURE}/bin/stat" <<END
+#!/bin/bash
+if [ ! -e '${FIXTURE}/sent' ] && grep -q -s kernel.and.bootloader.check '${LOGS}'/run-*/journal; then
+	: >'${FIXTURE}/sent'
+	kill -${signal} 0
+	sleep 0.3
+fi
+exec /usr/bin/stat "\$@"
+END
+	chmod 755 "${FIXTURE}/bin/stat"
+	printf 'y\n' >"${FIXTURE}/answers"
+	set -m
+	PATH="${FIXTURE}/bin:${PATH}" "${FIXTURE}/root-phase" run <"${FIXTURE}/answers" \
+		>"${FIXTURE}/out" 2>"${FIXTURE}/err" &
+	BG=$!
+	set +m
+	wait "${BG}"
+	assert_equal "SIG${signal} after the verdict: it came" yes "$([ -e "${FIXTURE}/sent" ] && echo yes || echo no)"
+	assert_equal "SIG${signal} after the verdict: it is recorded" "failed kernel failed" \
+		"$(state_get state) $(state_get step) $(state_get result_kernel)"
+	assert_contains "SIG${signal} after the verdict: the reason is" "initrd-7.4.0.img does not exist" "$(state_get reason_kernel)"
+	next_run
+	run_with $'y\ny\n' --accepted=reboot-pending,run-interrupted
+	assert_contains "SIG${signal} after the verdict: the next run owes it" \
+		"checked again: the kernel and bootloader check of the previous run failed" "${OUT}"
+done
+
 # --- a kernel check that failed, was declined or never ran is done again ---
 # The fake upgrade-all replaces kernel 7.3.4 by 7.4.0, as upgradepkg does;
 # the machine still runs 7.3.4, so the next runs accept reboot-pending.
