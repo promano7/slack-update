@@ -139,11 +139,10 @@ understood:
 The **default image** is the one whose label is `default`, else the first. Its initrd is
 its own, else the global one (fact 201), else none. When it has its own and there is a
 global one of another name, what ELILO uses was not measured, and the file is not
-understood. Its `append` replaces the global one
-(fact 205). When it has none and there is a global `append`, what ELILO does was not
-measured, and the file is not understood. Its `root=` is the last one of the command line
-that ELILO makes: that of its `append`, else its option `root` (fact 205); an image with
-`literal` has none (fact 209).
+understood. Its `append` replaces the global one (fact 205). When it has none and there
+is a global `append`, what ELILO does was not measured, and the file is not understood.
+Its `root=` is the last one of the command line that ELILO makes: that of its `append`,
+else its option `root` (fact 205); an image with `literal` has none (fact 209).
 
 ## What ELILO follows
 
@@ -179,7 +178,8 @@ holds the same and was never booted is not taken. With other names it is as if `
 had nothing.
 
 `run-state` keeps the values from run to run until they are replaced; they are empty when
-it follows none, also when `elilo.conf` is not understood.
+it follows none, also when `elilo.conf` is not understood, unless the check is owed for
+`failed` or `declined` (below).
 
 **The image that ELILO booted** is in `/proc/cmdline`, whose `BOOT_IMAGE` is `dev`, digits,
 `:` and the name from the root of the EFI partition (facts 200 and 204). It is the default
@@ -220,7 +220,20 @@ with the microcode in front, a kernel without a package, names that they change 
 `elilo.conf`, a second system. The tool never took charge of it, so it must not end each
 run in "do not restart"; it must not say `ok` either.
 
-**Owed**, as today, after a run that did not finish, failed or was declined there.
+**Owed**, as today, after a run that did not finish, failed or was declined there. When it
+is owed for `failed` or `declined`, and `run-state` names a package, an `elilo.conf` that is
+not understood at the start of the run leaves the values of `run-state` and is `failed`.
+Else the warning would be lost: the run would end `unchecked` and the next one, with the
+file put right, would look at nothing.
+
+It is also owed when, at the start of a run, the kernel of an image that follows a package
+is neither that of the one installed record of the package nor complete for another
+installed record. The user upgraded the kernel outside of a run, and no run would see a
+change of it: with "nothing to do" the next boot would have no modules, the failure above.
+Only a kernel that differs counts. An initrd that was made again boots, and so does the
+kernel of `make-kernel-backup` with its modules and initrd. When there is no such record or
+there are several, or a file is not there or cannot be read, it is not owed for this. The
+front end needs nothing for it: `upgrade` runs the root phase also when nothing is pending.
 
 **Pre-flight**, after the gate, only with `elilo-efi`, as information without a question:
 

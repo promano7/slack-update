@@ -369,7 +369,8 @@ root_blacklist_lost() {
 # root_kernel_records - print every record of the package database that ships
 # a file under boot/vmlinuz, as RECORD<TAB>VERSION, VERSION being the
 # <ver> of the first lib/modules/<ver>/ line of its file list (empty when it
-# has none). Files are read line by line.
+# has none). Files are read line by line. elilo_kernels takes fewer of them: those
+# whose kernel and version are certain.
 root_kernel_records() {
 	local file line in_list kernel ver rest
 	for file in "${CY_PKG_DB}"/*; do
@@ -582,8 +583,8 @@ root_elilo_read() {
 	elilo_quote "${EC_FILE}"
 	RE_CONF=${EL_QUOTED}
 	[ -z "${EC_LINE}" ] || where="line ${EC_LINE}"
-	# What is followed was understood at the beginning of the run.
-	if root_elilo_followed; then
+	# What is followed was understood at the beginning of the run, or before it.
+	if root_elilo_followed && [ "${RUN_ELILO_KEPT}" -eq 0 ]; then
 		RE_POINTS=("${RE_CONF} changed meanwhile: ${where:-it} is not understood (${EC_WHY})")
 	else
 		RE_POINTS=("${RE_CONF}${where:+ ${where}} is not understood (${EC_WHY})")
@@ -682,6 +683,7 @@ root_elilo_possible() {
 
 # root_elilo_unchanged DEST - succeed when DEST, the default image or its initrd,
 # is the file that the run saw when it began, or already that of the target.
+# elilo_known asks the same of both files when the run begins.
 root_elilo_unchanged() {
 	local sum=${RS_ELILO_SUMS%%:*} source=${ET_KERNEL}
 	if [ "$1" != "${EC_IMAGE[EC_DEFAULT]}" ]; then
@@ -781,6 +783,9 @@ root_elilo_copy() {
 	trap 'RE_SIGNAL=1' INT TERM HUP
 	root_elilo_replace
 	rc=$?
+	# Not the traps of the run: this is in a command substitution, which begins
+	# without them, so the default is what was there (and trap -p would print
+	# those of the run).
 	trap - INT TERM HUP
 	return "${rc}"
 }
@@ -1052,7 +1057,10 @@ readonly ROOT_STEPS="update install-new upgrade-all clean-system kernel sbo flat
 # the slackpkg steps, at RUN_STOP_STEP for RUN_STOP_REASON. RUN_RESULT and
 # RUN_REASON hold the result of each step that ran. RUN_SIGNAL is 1 after
 # SIGINT, SIGTERM or SIGHUP. RUN_KERNEL_OWED, when not empty, says why the
-# kernel check of this run checks every kernel record (root_kernel_owed).
+# kernel check of this run checks every kernel record (root_kernel_owed,
+# root_elilo_begin). RUN_KERNEL_BEFORE is the result of the one of the previous run.
+# RUN_ELILO_KEPT is 1 when what ELILO follows is that of the previous run, as
+# elilo.conf was not understood when this one began.
 declare -A RUN_RESULT=() RUN_REASON=()
 declare -a RUN_WARNINGS=()
 RUN_NO_CLEAN=0
@@ -1078,6 +1086,8 @@ RUN_MODULES_PACKAGES=
 RUN_LOST=""
 RUN_JOURNAL_FAILED=0
 RUN_KERNEL_OWED=""
+RUN_KERNEL_BEFORE=""
+RUN_ELILO_KEPT=0
 # The boot loader that the gate of this run accepted.
 RUN_BOOTLOADER=""
 # 1 once the step sbo has printed its heading (root_sbo_end).
@@ -1310,6 +1320,7 @@ root_changed_count() {
 # ELILO boots.
 root_kernel_owed() {
 	RUN_KERNEL_OWED=""
+	RUN_KERNEL_BEFORE=${RS_RESULT_KERNEL}
 	if [ "${RS_STATE}" = in-progress ]; then
 		RUN_KERNEL_OWED="the previous run did not finish"
 	elif [ "${RS_RESULT_KERNEL}" = failed ]; then
@@ -1398,11 +1409,15 @@ root_loader_words() {
 
 # root_elilo_begin - write the boot loader of this run into run-state, and the
 # package that the default image of ELILO follows, before anything is changed;
-# elilo_package, elilo_sums and elilo_files are empty when it follows none. Stop
-# the run at prepare, with run-state as it is, when the boot loader is not the
+# elilo_package, elilo_sums and elilo_files are empty when it follows none. They
+# stay as they were when elilo.conf is not understood and the last check failed or
+# was declined, as its warning would be lost. The check is owed also when the kernel
+# of the image is an old one (elilo_outdated), which is no kernel change of a run.
+# Stop the run at prepare, with run-state as it is, when the boot loader is not the
 # one that the gate accepted (RUN_BOOTLOADER).
 root_elilo_begin() {
 	local bootloader why
+	local -a owed=()
 	EF_PACKAGE="" EF_SUMS="" EF_FILES=""
 	bootloader=$(cycle_bootloader)
 	if [ "${bootloader}" = elilo-efi ]; then
@@ -1412,7 +1427,23 @@ root_elilo_begin() {
 	fi
 	case "${bootloader}:${RUN_BOOTLOADER}" in
 	grub-efi:grub-efi) ;;
-	elilo-efi:elilo-efi) ! elilo_conf_read || elilo_follow ;;
+	elilo-efi:elilo-efi)
+		if elilo_conf_read; then
+			elilo_follow
+			if [ -z "${RUN_KERNEL_OWED}" ] && elilo_outdated; then
+				RUN_KERNEL_OWED="what ELILO boots is not the installed kernel of the package ${EF_PACKAGE}"
+				owed=(result_kernel=failed
+					"reason_kernel=${RUN_KERNEL_OWED}; the kernel has not been checked again yet")
+			fi
+		else
+			case "${RUN_KERNEL_BEFORE}:${RS_ELILO_PACKAGE}" in
+			failed:?* | declined:?*)
+				EF_PACKAGE=${RS_ELILO_PACKAGE} EF_SUMS=${RS_ELILO_SUMS} EF_FILES=${RS_ELILO_FILES}
+				RUN_ELILO_KEPT=1
+				;;
+			esac
+		fi
+		;;
 	*)
 		why="the boot loader changed while the run began (before: $(root_loader_words "${RUN_BOOTLOADER}"), now: $(root_loader_words "${bootloader}")), and nothing was upgraded"
 		printf 'slack-update: %s\n' "${why}" >&2
@@ -1422,7 +1453,7 @@ root_elilo_begin() {
 		;;
 	esac
 	root_state_save prepare "bootloader=${bootloader}" "elilo_package=${EF_PACKAGE}" \
-		"elilo_sums=${EF_SUMS}" "elilo_files=${EF_FILES}"
+		"elilo_sums=${EF_SUMS}" "elilo_files=${EF_FILES}" "${owed[@]}"
 }
 
 # root_run_prepare - create the run directory with its files and record the
@@ -3513,7 +3544,10 @@ root_run_end_state() {
 		warnings+=("slack-update does not know the kernel that ELILO boots")
 	[ "${RUN_GUARD_SKIPPED}" -eq 0 ] || warnings+=("clean-system skipped by its guard")
 	[ "${END_DOTNEW}" -eq 0 ] || warnings+=("${END_DOTNEW} .new file(s) left in ${CY_ETC}")
-	[ "${RUN_RESTART}" -eq 0 ] || warnings+=("a restart is needed for the new kernel")
+	# With unchecked (ELILO only) it is not known that a restart would start it, and
+	# the first thing is to look.
+	[ "${RUN_RESTART}" -eq 0 ] || [ "${RUN_RESULT[kernel]:-}" = unchecked ] ||
+		warnings+=("a restart is needed for the new kernel")
 	warnings+=("${RUN_WARNINGS[@]}")
 	case "${RUN_STOP}:${RUN_RESULT[kernel]:-}" in
 	failed:failed | failed:declined)

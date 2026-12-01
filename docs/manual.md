@@ -979,8 +979,8 @@ A GRUB left on the disk does not matter when its entry does not come first. Othe
 
 | Refusal | What it means | What to do |
 | --- | --- | --- |
-| `bootloader is several` | More than one boot loader may be the one used: GRUB was booted and an `elilo.conf` is on the EFI partition, a GRUB or another ELILO comes before the booted ELILO in `BootOrder`, there are no EFI variables, or there is an `/etc/lilo.conf`. | Decide which one boots the machine. For ELILO, put its entry first (below). When GRUB boots the machine and ELILO is not used any more, move its `elilo.conf` away from the EFI partition. Remove or rename an `/etc/lilo.conf` that is not used. |
-| `bootloader is unknown` | None was recognised: `/boot/efi` is not mounted, your user cannot read it, the machine was booted from another entry (a rescue disk, for example), `BootNext` is set to another entry, ELILO lies in `EFI/BOOT` or is started by another boot manager, or an entry could not be read. | Mount `/boot/efi`, or restart the machine in its usual way, and try again. The other cases are not supported. |
+| `bootloader is several` | More than one boot loader may be the one used: GRUB was booted and an `elilo.conf` is on the EFI partition, a GRUB or another ELILO comes before the booted ELILO in `BootOrder`, there are no EFI variables and GRUB's files are on the disk, or there is an `/etc/lilo.conf`. | Decide which one boots the machine. For ELILO, put its entry first (below). When GRUB boots the machine and ELILO is not used any more, move its `elilo.conf` away from the EFI partition. Remove or rename an `/etc/lilo.conf` that is not used. |
+| `bootloader is unknown` | None was recognised: `/boot/efi` is not mounted, your user cannot read it, the machine was booted from another entry (a rescue disk, for example), `BootNext` is set to another entry, there are no EFI variables and GRUB's files are not on the disk, ELILO lies in `EFI/BOOT` or is started by another boot manager, or an entry could not be read. | Mount `/boot/efi`, or restart the machine in its usual way, and try again. The other cases are not supported. |
 
 To put the entry of ELILO first, as root, look at the order and write **all** of it again:
 
@@ -1025,7 +1025,7 @@ a file that you replaced with your own it follows nothing, and the file is not t
 
 | Result | Meaning |
 | --- | --- |
-| `none` | No kernel package changed in the run, and no check was owed: nothing was looked at. |
+| `none` | No kernel package changed in the run, and no check was owed. |
 | `ok` | The default entry boots an installed kernel with its modules, and with its initrd when it names one. The reason names the version. With "and does not follow a package", no copy is offered while that is so. |
 | `fixed` | The files that differed were copied to the EFI partition after your yes, and the check was good afterwards. Restart when you can. |
 | `declined` | You answered no. Nothing was copied. **Do not restart** before the copy is made. |
@@ -1035,10 +1035,21 @@ a file that you replaced with your own it follows nothing, and the file is not t
 With `declined` and `failed` the run fails at step `kernel`, and the summary and the last
 lines of the root phase say what to do, with the real paths, and give the commands when
 they are known. The next run checks again,
-also without a kernel change, and offers the copy again when it can be made. `unchecked` is
-not checked again until a kernel changes. A kernel that you upgrade outside of a run, with
-slackpkg by hand for example, is not checked: copy it yourself before you restart (the
-commands are at the end of "What is not followed").
+also without a kernel change, and offers the copy again when it can be made. When
+`elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
+right; the copy is offered after that. `unchecked` is not checked again until a kernel
+changes.
+
+A kernel that you upgrade outside of a run, with slackpkg by hand for example, is not copied
+by anything. Run `slack-update upgrade` before you restart, and answer yes to its warning
+that a reboot is pending. At its start it sees that the kernel of an entry that follows a
+package is neither the installed one of that package nor another installed kernel with its
+modules and initrd (a `kernel-backup`, for example). Then it checks what ELILO boots, with
+"what ELILO boots is not the installed kernel of the package NAME" as the reason, and offers
+the copy, also when there is nothing to upgrade. It does not do so for an initrd alone, for
+an entry that follows no package, or when the package is not installed, is installed twice
+or has no kernel in `/boot`: then copy by hand before you restart (the commands are at the
+end of "What is not followed").
 
 **The question.** When the copy can be made, the root phase asks:
 
@@ -1185,8 +1196,9 @@ cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
 **An `elilo.conf` that is not understood.** The tool accepts less than ELILO does. The file
 is `elilo.conf` in the directory of the `elilo.efi` that was booted. For what is in the list
 below the pre-flight and the check say that it is not understood, with the line when there
-is one, and the reason. With that the tool follows nothing; your `elilo.conf` can still be
-right. These are the forms, the last two when it was understood at the start of the run and
+is one, and the reason. With that the tool follows nothing (after a check that `failed` or
+was `declined` it keeps what it followed); your `elilo.conf` can still be right. These are
+the forms, the last two when it was understood at the start of the run and
 followed a package (the result is then `failed`):
 
 - `FILE line N is not understood (REASON)`
@@ -1258,8 +1270,9 @@ A run is **completed with warnings** when `clean-system` was skipped by its
 guard, the SBo or csb step ended `incomplete`, `failed` or `cancelled`, a Flatpak step
 failed or was cancelled, `.new` files are left in `/etc`, a restart is needed
 for a new kernel, blacklist lines were lost, the journal could not be written,
-the kernel check with ELILO ended `unchecked`, or the breakage check after the
-upgrade found a new problem or did not finish. It **failed** when a step failed or the kernel check failed. It was
+the kernel check with ELILO ended `unchecked` (a restart is then no warning of its
+own), or the breakage check after the upgrade found a new problem or did not finish.
+It **failed** when a step failed or the kernel check failed. It was
 **cancelled** when you cancelled at a slackpkg step, pressed `Ctrl+C` before the
 SBo and Flatpak steps, or declined to continue after the ChangeLog.
 
@@ -1413,7 +1426,7 @@ other keys appear when they have a value:
 | `upgrade_pending` | 1 from the moment a run brings new ChangeLog entries until a run ends `upgrade-all` as done or with nothing to do. It is kept from one run to the next. |
 | `modules_kernels`, `modules_packages` | The kernels of the record, and its `_SBo` kernel-module packages, space separated. While a restart is pending the kernels are the installed ones newer than the running one (the other ones, when none is newer) and the packages have no module for at least one of them; after the restart the kernels are those recorded before, the running one among them, and the packages have no module for the running one; see "The summary". A run keeps them from the run before until the end of its own root phase writes them again. |
 | `bootloader` | The boot loader of the run, `grub-efi` or `elilo-efi`. A run that stops before it has written it keeps that of the run before. A file without it is of a run of 0.1.0, with GRUB. |
-| `elilo_package` | With ELILO: the name of the package that the default entry of `elilo.conf` follows. It and the two keys below have no value when it follows none; they are kept from one run to the next until a run writes them again. |
+| `elilo_package` | With ELILO: the name of the package that the default entry of `elilo.conf` follows. It and the two keys below have no value when it follows none, and stay as they were when `elilo.conf` is not understood and the check before `failed` or was `declined`; they are kept from one run to the next until a run writes them again. |
 | `elilo_sums` | The SHA-256 of its kernel and of its initrd on the EFI partition, with `:` between them, and `-` for no initrd. Written at the start of a run, and again after a copy. |
 | `elilo_files` | Their names from the root of the EFI partition, in the same form, such as `/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz`. |
 | `last_release_installed`, `last_release_mirror` | The releases at the end of the last completed run. A different release at the next run is a warning. |

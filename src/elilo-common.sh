@@ -733,7 +733,7 @@ elilo_conf_value() {
 	"chooser "*) EC_WHY="an unknown chooser" ;;
 	"root "*" "*) EC_WHY="a blank in the value of 'root'" ;;
 	"name "*:* | "name "*..* | "name "*\;*)
-		EC_WHY="a file name with a : or ; or .. in it"
+		EC_WHY="a file name with a colon, a semicolon or .. in it"
 		;;
 	"name "*)
 		case "/${EL_VALUE#/}/" in
@@ -774,7 +774,8 @@ elilo_conf_append_root() {
 # elilo_kernels - print the installed records that can be followed, one line
 # each: RECORD, VERSION and FILE, separated by tabs. Its file list has exactly
 # one file boot/vmlinuz*, which is FILE (a real path, there or not), and exactly
-# one directory lib/modules/VERSION/.
+# one directory lib/modules/VERSION/. root_kernel_records of the root phase prints
+# every record with a kernel.
 elilo_kernels() {
 	local record line in_list kernels versions kernel version
 	while IFS= read -r record; do
@@ -1125,7 +1126,7 @@ elilo_candidate() {
 # whose sums are PRESENT, has its sum in SUMS of run-state or is that of the
 # installed record of PACKAGE (a run that did not copy, or that failed between the
 # two renames). elilo_target was called for PACKAGE: without a record of it only
-# the sums count.
+# the sums count. During the run root_elilo_unchanged asks the same of one file.
 elilo_known() {
 	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
 	[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || return 1
@@ -1133,6 +1134,26 @@ elilo_known() {
 	[ -z "${initrd}" ] || [ "${3#*:}" = "${2#*:}" ] ||
 		{ [ -n "${ET_VERSION}" ] &&
 			elilo_same "${initrd}" "${CY_BOOT}/initrd-${ET_VERSION}.img"; }
+}
+
+# elilo_outdated - after elilo_follow: succeed when the kernel of the default image
+# is neither that of the one installed record of EF_PACKAGE nor complete for another
+# record, as after an upgrade outside of a run. The initrd alone does not count. Fail
+# also when that is not known.
+elilo_outdated() {
+	local initrd=${EC_INITRD[EC_DEFAULT]} i
+	[ -n "${EF_PACKAGE}" ] && elilo_target "${EF_PACKAGE}" && elilo_readable || return 1
+	[ -f "${ET_KERNEL}" ] && [ -s "${ET_KERNEL}" ] || return 1
+	# 2 is that they could not be compared.
+	cmp -s -- "${EC_IMAGE[EC_DEFAULT]}" "${ET_KERNEL}"
+	[ "$?" -eq 1 ] || return 1
+	# Not EI_STATE: complete for two versions is good here too.
+	for i in "${!EI_RECORDS[@]}"; do
+		[ -d "${CY_MODULES}/${EI_VERSIONS[i]}" ] || continue
+		[ -z "${initrd}" ] ||
+			elilo_same "${initrd}" "${CY_BOOT}/initrd-${EI_VERSIONS[i]}.img" || continue
+		return 1
+	done
 }
 
 # elilo_copy_possible - succeed when the files of the default image are such that
@@ -1274,9 +1295,9 @@ elilo_advice() {
 			;;
 		"more than one package called "*) several=1 copy=0 ;;
 		"slack-update cannot tell the version of the package "*) reinstall=1 copy=0 ;;
-		*" has a version in its name, so "*" must name the new ones")
+		*" has a version in its name, so "*" must name the new ones"*)
 			conf=${point#*" has a version in its name, so "}
-			conf=${conf% must name the new ones} version=1
+			conf=${conf%% must name the new ones*} version=1
 			;;
 		*": /boot/efi is mounted read-only"*) writable=1 ;;
 		# What could not be removed can follow, in parentheses and quoted.

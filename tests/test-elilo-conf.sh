@@ -75,6 +75,7 @@ refused_now() {
 	reading
 	assert_equal "$1" "refused $2" "${GOT}"
 	assert_equal "$1: why" "$3" "${EC_WHY}"
+	assert_equal "$1: no separator of points" "${EC_WHY}" "${EC_WHY//; /}"
 	assert_equal "$1: nothing is left" "0 0 0 0 " \
 		"${#EC_LABEL[@]} ${#EC_IMAGE[@]} ${#EC_INITRD[@]} ${#EC_ROOT[@]} ${EC_DEFAULT}"
 }
@@ -91,7 +92,7 @@ CONTROL="a control character, or one that is not ASCII"
 QUOTES="the double quotes do not end, or have a # in them"
 AFTER="text after the double quotes"
 UNQUOTED="a value with a blank, a = or a quote has to be in double quotes"
-NAME="a file name with a : or ; or .. in it"
+NAME="a file name with a colon, a semicolon or .. in it"
 PART="a file name with a / at its end, or an empty or . part"
 REPLACED="% or & in a value, which ELILO replaces"
 NO_LABEL="this image has no label"

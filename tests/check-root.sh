@@ -1044,7 +1044,7 @@ cr_elilo_fixture() {
 		[ ! -e "${R}/${path}" ] && [ ! -L "${R}/${path}" ] || return 1
 	done
 	for path in boot/efi/EFI/Slackware sys/firmware/efi/efivars proc proc/self \
-		dev dev/disk/by-partuuid dev/disk/by-uuid dev/disk/by-label; do
+		dev/disk/by-partuuid dev/disk/by-uuid dev/disk/by-label; do
 		cr_inside "${R}/${path}" || return 1
 	done
 	elilo_fixture_machine || return 1

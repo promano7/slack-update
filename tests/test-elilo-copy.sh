@@ -750,6 +750,10 @@ done
 OUT+=$'\n'"${NO_COPY} another entry of elilo.conf has one of its files with another one${ENDS}"
 assert_contains "another entry, with two ends of the point" \
 	"  The other entry of elilo.conf that names one of these files" "$(advice_lines)"
+OUT+=$'\n'"${NO_COPY} vmlinuz-7.3.4 has a version in its name, so ${CONF} must name the new ones${ENDS}"
+assert_contains "a version, with two ends of the point" \
+	"  Then edit ${CONF}: its default entry must name the new files, vmlinuz-7.3.7 and initrd-7.3.7.img." \
+	"$(advice_lines)"
 
 # With versions in the names the commands name the directory.
 for dir in "My Slackware" $'Sla\tck ware' "it's; x"; do
@@ -1225,6 +1229,14 @@ summary_of
 advice "unchecked, no initrd in either place" "${NO_INITRD} ${CONF}." "  geninitrd @R@/boot/vmlinuz-7.3.7
     makes @R@/boot/initrd-7.3.7.img
   cp @R@/boot/initrd-7.3.7.img @R@/boot/efi/EFI/Slackware/"
+
+# The reason is one point of the list.
+unfollowed
+sed -i 's/initrd\.gz/a;b/' "${CONF}"
+summary_of
+assert_contains "unchecked, a ; in a file name" \
+	"  - ${CONF} line 7 is not understood (a file name with a colon, a semicolon or .. in it)
+Before" "${SUMMARY}"
 
 # unchecked_no_cp NAME SCRIPT - the target cannot be told, or is not whole.
 unchecked_no_cp() {

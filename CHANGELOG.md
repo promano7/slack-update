@@ -8,7 +8,8 @@ numbered.
 - `upgrade` also runs on Slackware -current with ELILO on EFI. After a kernel change it
   checks what the default entry of `elilo.conf` boots, and offers to copy the new kernel
   and initrd to the EFI partition when it has seen the files there being copies of an
-  installed kernel. Nothing is written there without a yes, and `elilo.conf` and the boot
+  installed kernel. It does the same at a run after a kernel was upgraded outside of one.
+  Nothing is written there without a yes, and `elilo.conf` and the boot
   entries are never changed. Where it does not know what ELILO boots, the run ends with a
   warning, and the summary says what to look at before the restart. The manual has a
   section about it. With GRUB a run is as before. It was tested with fakes so far.

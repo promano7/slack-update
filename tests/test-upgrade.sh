@@ -835,6 +835,22 @@ assert_equal "ELILO, a kernel change and an image that follows none" \
 	"1 completed-with-warnings unchecked" "$(elilo_result)"
 assert_equal "ELILO, none followed: nothing is copied" "kernel 7.3.4 initrd 7.3.4 " "$(on_esp)"
 
+# A kernel upgraded outside of a run, and then a run with nothing else to do.
+new_elilo
+outside_script=$(cat "${FAKE_SLACKPKG_DIR}/upgrade-all.run")
+program upgrade-all run ""
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "ELILO, outside: the run before" "0 completed none" "$(elilo_result)"
+(eval "${outside_script}")
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+run_with $'y\ny\nn\n\n' upgrade
+assert_equal "ELILO, outside: the next run asks, and a no" "2 failed declined" "$(elilo_result)"
+assert_contains "ELILO, outside, a no: do not restart" "Do not restart the machine" "$(summary)"
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+run_with $'y\ny\ny\n\n' upgrade
+assert_equal "ELILO, outside: the run after it, and a yes" "1 completed-with-warnings fixed" "$(elilo_result)"
+assert_equal "ELILO, outside: the files" "kernel 7.3.7 initrd 7.3.7 " "$(on_esp)"
+
 # What is refused, before the password.
 new_elilo
 efi_order 0003 0004 0000

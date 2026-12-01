@@ -586,6 +586,7 @@ new_run
 run_with $'y\n'
 assert_equal "run, no change" "0 completed  none 0" "$(result)"
 assert_equal "run, no change: the reason" "no kernel package changed" "$(state_get reason_kernel)"
+assert_equal "run, no change: nothing is owed" 0 "$(printf '%s\n' "${OUT}" | grep -c 'What ELILO boots is checked')"
 
 new_run
 program upgrade-all run "$(upgrade_script 1)"
@@ -667,6 +668,196 @@ assert_equal "run after a killed one: failed" "2 failed kernel failed 0" "$(resu
 assert_contains "run after a killed one: it is owed" \
 	"What ELILO boots is checked, also without a kernel change: the previous run did not finish." "${OUT}"
 
+# --- a kernel that was upgraded outside of a run ---
+
+# outside - a run that follows kernel-generic 7.3.4, and then 7.3.7 by hand.
+outside() {
+	new_run
+	run_with $'y\n'
+	assert_equal "outside: the run before" "0 completed  none 0" "$(result)"
+	upgrade_kernel 7.3.7
+	next_run
+}
+
+# not_owed NAME - the next run ends none, and looks at nothing.
+not_owed() {
+	run_with $'y\n' --accepted=reboot-pending
+	assert_equal "outside, $1: not owed" "0 completed  none 0 no" \
+		"$(result) $([ -e "${FAKE_COPY_LOG}" ] && echo yes || echo no)"
+	assert_equal "outside, $1: no word of it" 0 "$(printf '%s\n' "${OUT}" | grep -c 'What ELILO boots is checked')"
+	assert_equal "outside, $1: what is followed" "${2-kernel-generic}" "$(state_get elilo_package)"
+}
+OUTSIDE="what ELILO boots is not the installed kernel of the package kernel-generic"
+
+outside
+FAKE_COPY_RUN=${COPY_RUN}
+program upgrade-all run "cp '${STATE}' '${FIXTURE}/state-inside'"
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "outside: offered, and a yes" "1 completed-with-warnings  fixed 1 yes" \
+	"$(result) $([ -s "${FAKE_COPY_LOG}" ] && echo yes)"
+assert_contains "outside: the step says why" \
+	"What ELILO boots is checked, also without a kernel change: ${OUTSIDE}." "${OUT}"
+assert_equal "outside: owed in run-state until the check" "result_kernel=failed
+reason_kernel=${OUTSIDE}; the kernel has not been checked again yet" \
+	"$(grep -E '^(result|reason)_kernel=' "${FIXTURE}/state-inside" | sort -r)"
+next_run
+not_owed "the run after fixed"
+
+outside
+FAKE_COPY_RUN='return 2'
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "outside: offered, and a no" "2 failed kernel declined 0" "$(result)"
+assert_contains "outside, a no: do not restart" "Do not restart" "${ERR}"
+next_run
+run_with $'y\n' --accepted=reboot-pending
+assert_contains "outside, the run after a no: it is owed" \
+	"What ELILO boots is checked, also without a kernel change: the copy to the EFI partition was declined in the previous run." "${OUT}"
+assert_equal "outside, the run after a no: asked again" "2 failed kernel declined 0" "$(result)"
+assert_equal "outside, the run after a no: the package stays" kernel-generic "$(state_get elilo_package)"
+
+outside
+rm "${R:?}/boot/initrd-7.3.7.img"
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "outside, no new initrd: failed" "2 failed kernel failed 0" "$(result)"
+outside
+FAKE_COPY_RUN=${COPY_RUN}
+program upgrade-all run "$(upgrade_script 0)
+pkg_remove '${GENERIC_NEW}'; upgrade_kernel 7.3.8"
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "outside, and a newer kernel in the run: fixed" \
+	"1 completed-with-warnings  fixed 1 kernel 7.3.8" "$(result) $(cat "${IMAGE}")"
+new_run
+sed -i '/initrd/d' "${CONF}"
+run_with $'y\n'
+upgrade_kernel 7.3.7
+next_run
+FAKE_COPY_RUN='cp "${ET_KERNEL}" "${EC_IMAGE[EC_DEFAULT]}"'
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "outside, an entry without an initrd: fixed" "1 completed-with-warnings  fixed 1" "$(result)"
+
+# What boots, or is not known not to boot, is as before.
+outside
+backup
+not_owed "a backup of the old kernel"
+outside
+backup
+cp -r "${R}/lib/modules/7.3.4" "${R}/lib/modules/7.3.4a"
+cp "${R}/boot/vmlinuz-7.3.4" "${R}/boot/vmlinuz-7.3.4a"
+cp "${R}/boot/initrd-7.3.4.img" "${R}/boot/initrd-7.3.4a.img"
+pkg_add kernel-twin-7.3.4a-x86_64-1 boot/vmlinuz-7.3.4a lib/modules/7.3.4a/
+not_owed "two packages of two versions with the old kernel"
+outside
+backup
+rmdir "${R:?}/lib/modules/7.3.4"
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "outside, a backup without modules: owed" "2 failed kernel failed 0" "$(result)"
+outside
+copied 7.3.7
+not_owed "copied by the user"
+new_run
+run_with $'y\n'
+printf 'made again\n' >"${R}/boot/initrd-7.3.4.img"
+next_run
+not_owed "only the initrd was made again"
+outside
+esp_file EFI/Slackware/vmlinuz 'kernel 7.3.7'
+not_owed "only the kernel was copied"
+outside
+esp_file EFI/Slackware/vmlinuz 'mine'
+not_owed "a kernel of the user" ""
+outside
+pkg_add kernel-generic-7.3.8-x86_64-1 boot/vmlinuz-7.3.8 lib/modules/7.3.8/
+not_owed "two records of the package"
+outside
+pkg_remove "${GENERIC_NEW}"
+not_owed "the package is not installed any more"
+outside
+rm "${R:?}/boot/vmlinuz-7.3.7"
+not_owed "no kernel in /boot"
+outside
+ln -sf efi/EFI/Slackware/vmlinuz "${R}/boot/vmlinuz-7.3.7"
+not_owed "the kernel in /boot is a link to the EFI partition"
+if [ "${EUID}" -ne 0 ]; then
+	outside
+	chmod 000 "${R}/boot/vmlinuz-7.3.7"
+	not_owed "a kernel that cannot be read"
+	outside
+	backup
+	chmod 000 "${R}/boot/initrd-7.3.4.img"
+	not_owed "an initrd of a backup that cannot be read"
+else
+	printf '# skipped: root reads every file\n'
+fi
+new_run
+sed -i 's/^\( *append="\).*$/\1ro"/' "${CONF}"
+run_with $'y\n'
+upgrade_kernel 7.3.7
+next_run
+not_owed "none is followed" ""
+
+# --- a check that is owed, and elilo.conf is not understood ---
+
+# not_understood RESULT - a run whose check ended RESULT, and then a line of the
+# user in elilo.conf that is not understood.
+not_understood() {
+	new_run
+	[ "$1" = failed ] || FAKE_COPY_RUN='return 2'
+	program upgrade-all run "$(upgrade_script 0)"
+	run_with $'y\n'
+	assert_equal "owed, not understood: the run before" "2 failed kernel $1 0" "$(result)"
+	KEYS=$(grep '^elilo_' "${STATE}")
+	cp "${CONF}" "${FIXTURE}/conf"
+	printf 'surprise\n' >>"${CONF}"
+	next_run
+}
+for before in declined failed; do
+	not_understood "${before}"
+	run_with $'y\n' --accepted=reboot-pending
+	assert_equal "owed (${before}), not understood: failed" "2 failed kernel failed 0" "$(result)"
+	assert_equal "owed (${before}), not understood: the reason" \
+		"${CONF} line 10 is not understood (unknown option 'surprise')" "$(state_get reason_kernel)"
+	assert_equal "owed (${before}), not understood: the keys stay" "${KEYS}" "$(grep '^elilo_' "${STATE}")"
+	assert_contains "owed (${before}), not understood: do not restart" "Do not restart" "${ERR}"
+	assert_contains "owed (${before}), not understood: what must be true" \
+		"The default entry of ${CONF} must name a kernel" "${ERR}"
+	assert_equal "owed (${before}), not understood: no command of a copy, not offered" "0 no" \
+		"$(printf '%s\n' "${ERR}" | grep -c '^  cp ') $([ -e "${FAKE_COPY_LOG}" ] && echo yes || echo no)"
+	next_run
+	run_with $'y\n' --accepted=reboot-pending
+	assert_equal "owed (${before}), still not understood: failed" "2 failed kernel failed 0" "$(result)"
+	assert_equal "owed (${before}), still not understood: the keys stay" "${KEYS}" "$(grep '^elilo_' "${STATE}")"
+	cp "${FIXTURE}/conf" "${CONF}"
+	next_run
+	FAKE_COPY_RUN=${COPY_RUN}
+	run_with $'y\n' --accepted=reboot-pending
+	assert_equal "owed (${before}), and then put right: offered" \
+		"1 completed-with-warnings  fixed 1 yes" "$(result) $([ -s "${FAKE_COPY_LOG}" ] && echo yes)"
+done
+not_understood declined
+program upgrade-all run "cp '${FIXTURE}/conf' '${CONF}'"
+FAKE_COPY_RUN=${COPY_RUN}
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "owed, put right during the run: offered" "1 completed-with-warnings  fixed 1" "$(result)"
+# Killed there, and the check is still owed for the same.
+not_understood declined
+run_with $'y\n' --accepted=reboot-pending
+sed -i 's/^state=.*/state=in-progress/' "${STATE}"
+next_run
+run_with $'y\n' --accepted=run-interrupted,reboot-pending
+assert_equal "owed, not understood, after a killed run: failed" "2 failed kernel failed 0" "$(result)"
+# Nothing was owed, or nothing followed.
+new_run
+run_with $'y\n'
+printf 'surprise\n' >>"${CONF}"
+next_run
+not_owed "not understood, and nothing owed" ""
+new_run
+printf 'surprise\n' >>"${CONF}"
+printf 'format=1\nstate=failed\nstep=kernel\nbootloader=elilo-efi\nresult_kernel=failed\n' >"${STATE}"
+run_with $'y\n'
+assert_equal "owed, not understood, and nothing was followed: a warning" \
+	"1 completed-with-warnings  unchecked 0" "$(result)"
+
 # The check itself ends in the middle.
 new_run
 FAKE_COPY_RUN='exit 0'
@@ -691,8 +882,8 @@ sed -i 's/^\( *append="\).*$/\1ro"/' "${CONF}"
 program upgrade-all run "$(upgrade_script 0)"
 run_with $'y\n'
 assert_equal "run, unchecked: a warning" "1 completed-with-warnings  unchecked 1" "$(result)"
-assert_equal "run, unchecked: the reason of the run" \
-	"${WARNING}; a restart is needed for the new kernel" "$(state_get reason)"
+assert_equal "run, unchecked: the reason of the run, without a restart" \
+	"${WARNING}" "$(state_get reason)"
 assert_equal "run, unchecked: the reason" \
 	"what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd; ${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7; ${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img" \
 	"$(state_get reason_kernel)"
@@ -754,6 +945,12 @@ for key in bootloader=grub-efi reason=x; do
 	assert_contains "GRUB: the text of a declined check, ${key}" \
 		"Every installed kernel is checked again: update-grub was declined in the previous run." "${OUT}"
 done
+# Also with what a run with ELILO left in run-state.
+printf 'format=1\nstate=completed\nstep=csb\nbootloader=elilo-efi\nresult_kernel=none\nelilo_package=kernel-generic\n' >"${STATE}"
+sed -i 's/7\.3\.4/7.3.7/' "${R}/var/lib/pkgtools/packages/${GENERIC}"
+OUT=$("${REAL_ROOT_PHASE}" run --accepted=reboot-pending 2>&1 </dev/null)
+assert_equal "GRUB, a kernel upgraded outside of a run: as before" "0 none grub-efi|" \
+	"$(grep -c 'is checked' <<<"${OUT}") $(state_get result_kernel) $(state_get bootloader)|$(state_get elilo_package)"
 
 # --- the boot loader changes after the gate ---
 
