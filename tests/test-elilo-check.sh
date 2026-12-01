@@ -891,8 +891,10 @@ assert_equal "run, unchecked: the reason" \
 	"what the default entry of ${CONF} boots is not the kernel of an installed package with its modules and initrd; ${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7; ${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img" \
 	"$(state_get reason_kernel)"
 assert_contains "run, unchecked: the step" "kernel: unchecked (" "${OUT}"
+# The advice about a copy that differs is no failure of the run.
+CMP_PRINTS="  cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again."
 assert_equal "run, unchecked: not a failure" 0 \
-	"$(printf '%s\n' "${OUT}${ERR}" | grep -c -i -e 'grub' -e 'do not restart' -e 'failed')"
+	"$(printf '%s\n' "${OUT}${ERR}" | grep -v -F "${CMP_PRINTS}" | grep -c -i -e 'grub' -e 'do not restart' -e 'failed')"
 assert_equal "run, unchecked: not offered" no "$([ -e "${FAKE_COPY_LOG}" ] && echo yes || echo no)"
 for step in sbo flatpak_system csb; do
 	assert_equal "run, unchecked: ${step} is not held back" 0 \
@@ -1065,7 +1067,7 @@ assert_contains "summary, unchecked: what is next" \
 	"  - before you restart the machine, check what ELILO boots: slack-update does not know it
   - after that check, restart the machine" "${SUMMARY}"
 assert_equal "summary, unchecked: no failure, no GRUB" 0 \
-	"$(printf '%s\n' "${SUMMARY}" | grep -c -i -e grub -e 'do not restart' -e 'to use the new kernel')"
+	"$(printf '%s\n' "${SUMMARY}" | grep -v -F "${CMP_PRINTS}" | grep -c -i -e grub -e 'do not restart' -e 'to use the new kernel')"
 
 new_upgrade
 FAKE_COPY_RUN='return 2'

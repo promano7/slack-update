@@ -16,6 +16,11 @@ numbered.
 - A run before which the kernel check is owed (it failed or was declined, or the run did
   not finish) says first not to restart the machine before it has checked the kernel and
   the boot loader again.
+- After a kernel check that failed, was declined or (with ELILO) could not tell what is
+  booted, the commands to run by hand are also in `kernel-by-hand.txt` in the directory of
+  the run, as a file that can be pasted. With ELILO they also check the copy.
+- The summary is saved in `~/.local/state/slack-update/upgrade-summary.txt`, and the
+  terminal that started the run gives its path after the session has closed.
 - The kernel check reads the package database faster: 0.1 seconds instead of 7.5 with
   1977 packages.
 - With slackpkg+, a check that cannot read the stored checksum file because of a disk

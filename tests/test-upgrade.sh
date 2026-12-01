@@ -202,7 +202,8 @@ assert_contains "the summary says there is no new breakage" "No new breakage" "$
 assert_contains "the summary gives the next action" "Next:" "$(summary)"
 assert_equal "the session ends with Press Enter" 1 "$(count "Press Enter to close." "${OUT}")"
 assert_equal "the session recorded its exit code" "format=1
-exit=0" "$(cat "${USER_STATE}/upgrade-exit")"
+exit=0
+summary=1" "$(cat "${USER_STATE}/upgrade-exit")"
 assert_equal "the breakage check before is kept" yes \
 	"$([ -f "${USER_STATE}/upgrade-broken-before" ] && echo yes || echo no)"
 assert_equal "nothing is asked before the session" 0 "$(count "Continue anyway?" "${OUT}")"
@@ -636,6 +637,141 @@ assert_equal "tmux fails: a result of an earlier run is not used, exit 2" 2 "${S
 assert_equal "tmux fails: a stale upgrade.lock is removed" no \
 	"$(if [ -e "${USER_STATE}/upgrade.lock" ]; then echo yes; else echo no; fi)"
 
+# --- the saved summary, and what is printed after the session ---
+
+# saved_is NAME - the saved summary is what the summary printed, all of it.
+saved_is() {
+	SAVED="${USER_STATE}/upgrade-summary.txt"
+	assert_equal "$1: the saved summary is what was printed" \
+		"$(printf '%s\n' "${OUT}" | sed -n '/^==> Summary of the run$/,/^This summary is saved in /p')" \
+		"$(sed 1d "${SAVED}" 2>&1)"
+	assert_equal "$1: its last line" "This summary is saved in ${SAVED}" "$(tail -n 1 "${SAVED}" 2>&1)"
+	assert_equal "$1: its mode" 600 "$(stat -c %a "${SAVED}" 2>&1)"
+	assert_equal "$1: nothing else is left" 0 "$(find "${USER_STATE}" -name 'upgrade-summary.txt.*' | grep -c '')"
+}
+
+# after_session - what is printed after the session has closed.
+after_session() {
+	printf '%s\n' "${OUT##*Press Enter to close.}"
+}
+new_upgrade
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "saved: exit 0" 0 "${STATUS}"
+saved_is "saved"
+assert_equal "saved: the line after the session" "The summary of the run is in ${SAVED}" "$(after_session)"
+# The next run replaces it; its file is a new one.
+before=$(cat "${SAVED}")
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+chmod 644 "${SAVED}"
+program upgrade-all status 7
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "saved, the next run: exit 2" 2 "${STATUS}"
+saved_is "saved, the next run"
+assert_equal "saved, the next run: another text" no "$([ "${before}" = "$(cat "${SAVED}")" ] && echo yes || echo no)"
+# A run that is not started has no summary, and shows none of an earlier run.
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+printf '#!/bin/bash\nexit 1\n' >"${FIXTURE}/bin/su"
+chmod 755 "${FIXTURE}/bin/su"
+sed -i -e '/^result_kernel=/d' -e '$a result_kernel=failed' "${RUN_STATE}"
+: >"$(dirname "$(state_get journal)")/kernel-by-hand.txt"
+SLACK_UPDATE_SU="${FIXTURE}/bin/su" run_with "${ANSWERS_OK}" upgrade
+assert_equal "refused: exit 3" 3 "${STATUS}"
+assert_equal "refused: nothing of an earlier run" "" "$(after_session)"
+
+# A GRUB failure: the texts are as before, and the file has the commands in the
+# order in which they work.
+new_upgrade
+program upgrade-all run "$(kernel_script 7.4.0 0)
+rmdir '${R}/lib/modules/7.4.0'"
+run_with "${ANSWERS_OK}" upgrade
+FILE="$(dirname "$(state_get journal)")/kernel-by-hand.txt"
+assert_contains "GRUB, failed: the commands" "To fix it by hand, as root:
+  update-grub   writes grub.cfg again for the installed kernels
+  geninitrd     makes the missing initrd
+  upgradepkg --reinstall with the kernel package brings back its modules
+These commands are also in ${FILE}
+Check the points above again after the fix, before you restart." "$(summary)"
+assert_contains "GRUB, failed: the root phase" \
+	"and make the initrd again with geninitrd when it is missing.
+slack-update: These commands are also in ${FILE}" "${ERR}"
+assert_equal "GRUB, failed: the file" "geninitrd
+update-grub" "$(grep -v '^# ' "${FILE}")"
+assert_contains "GRUB, failed: the modules" \
+	"# upgradepkg --reinstall with the kernel package brings back its modules" "$(cat "${FILE}")"
+assert_equal "GRUB, failed: the mode of the file" 644 "$(stat -c %a "${FILE}")"
+saved_is "GRUB, failed"
+assert_equal "GRUB, failed: the lines after the session" \
+	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in ${FILE}
+The summary of the run is in ${SAVED}" "$(after_session)"
+new_upgrade
+program upgrade-all run "$(kernel_script 7.4.0 1)
+touch -d '2025-01-01 00:00:00' '${R}/boot/grub/grub.cfg'"
+run_with $'y\nn\n\n' upgrade
+FILE="$(dirname "$(state_get journal)")/kernel-by-hand.txt"
+assert_equal "GRUB, declined: the file" "update-grub" "$(grep -v '^# ' "${FILE}")"
+assert_contains "GRUB, declined: the line after the session" "Do not restart the machine yet" "$(after_session)"
+
+# A summary that cannot be saved.
+new_upgrade
+mkdir -p "${USER_STATE}/upgrade-summary.txt/x"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "not saved: exit 0" 0 "${STATUS}"
+assert_contains "not saved: the summary is printed" "Journal: " "$(summary)"
+assert_contains "not saved: a warning" "warning: the summary could not be saved in ${USER_STATE}/upgrade-summary.txt" "${ERR}"
+assert_equal "not saved: no path of it" 0 "$(count "summary.txt" "${OUT}")"
+assert_equal "not saved: nothing is left" 0 "$(find "${USER_STATE}" -name 'upgrade-summary.txt.*' | grep -c '')"
+# The kernel line comes all the same.
+new_upgrade
+mkdir -p "${USER_STATE}/upgrade-summary.txt/x"
+program upgrade-all run "$(kernel_script 7.4.0 0)"
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "not saved, and a failed kernel check: exit 2" 2 "${STATUS}"
+assert_equal "not saved, and a failed kernel check: the line after the session" \
+	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(dirname "$(state_get journal)")/kernel-by-hand.txt" \
+	"$(after_session)"
+# The root phase was killed before it had a run directory of its own.
+new_upgrade
+printf '#!/bin/bash\nprintf "format=1\\nstate=in-progress\\nstep=prepare\\nstarted=5\\nresult_kernel=failed\\nreason_kernel=x\\n" >%q\n' \
+	"${RUN_STATE}" >"${FIXTURE}/bin/su"
+chmod 755 "${FIXTURE}/bin/su"
+SLACK_UPDATE_SU="${FIXTURE}/bin/su" run_with "${ANSWERS_OK}" upgrade
+assert_equal "killed at prepare: no file of commands" \
+	"Do not restart the machine yet: the kernel and bootloader check failed.
+The summary of the run is in ${USER_STATE}/upgrade-summary.txt" "$(after_session)"
+
+# recorded NAME EXPECTED LINE... - what is printed for a record of a session that
+# ended while attached.
+recorded() {
+	local name=$1 expected=$2
+	shift 2
+	new_upgrade
+	printf '0\n' >"${FAKE_TMUX_HAS_SESSION}"
+	mkdir -p "${USER_STATE}"
+	printf '%s\n' "$@" >"${USER_STATE}/upgrade-exit"
+	: >"${USER_STATE}/upgrade-summary.txt"
+	: >"${FIXTURE}/hand"
+	sed -i "s|@F@|${FIXTURE}|" "${USER_STATE}/upgrade-exit"
+	printf '#!/bin/bash\n[ "$3" != attach ] || echo 1 >"%s"\nexec "%s" "$@"\n' \
+		"${FAKE_TMUX_HAS_SESSION}" "${tests_dir}/fake-tmux.sh" >"${FIXTURE}/bin/tmux"
+	chmod 755 "${FIXTURE}/bin/tmux"
+	SLACK_UPDATE_TMUX="${FIXTURE}/bin/tmux" run_with "" upgrade
+	OUT=${OUT//"${FIXTURE}"/@F@}
+	assert_equal "recorded, ${name}" "${expected}" "${STATUS}${OUT#*attaching to it.}"
+}
+NOT_YET="Do not restart the machine yet: the kernel and bootloader check failed."
+IN="The summary of the run is in @F@/state/slack-update/upgrade-summary.txt"
+recorded "no more keys" 1 format=1 exit=1
+recorded "a summary" $'1\n'"${IN}" format=1 exit=1 summary=1
+recorded "a failure" $'2\n'"${NOT_YET} What to do is in @F@/hand"$'\n'"${IN}" \
+	format=1 exit=2 summary=1 kernel=failed byhand=@F@/hand
+recorded "a failure, a file that is gone" $'2\n'"${NOT_YET}" format=1 exit=2 kernel=failed byhand=@F@/gone
+recorded "a path that is not absolute" $'2\n'"${NOT_YET}" format=1 exit=2 kernel=failed byhand=hand
+recorded "a control character" $'2\n'"${NOT_YET}" format=1 exit=2 kernel=failed $'byhand=@F@/\033[2Jhand'
+recorded "another result" 2 format=1 exit=2 kernel=good
+recorded "an unknown key" 2 format=1 exit=0 other=1
+recorded "a key twice" 2 format=1 exit=0 summary=1 summary=1
+recorded "no exit" 2 format=1 summary=1
+
 # --- attach ---
 new_upgrade
 mkdir -p "${USER_STATE}"
@@ -714,7 +850,8 @@ assert_contains "Ctrl+C in the breakage check after: the summary is given" "Jour
 assert_contains "Ctrl+C in the breakage check after: it did not finish" \
 	"breakage check after the upgrade did not finish" "$(summary)"
 assert_equal "Ctrl+C in the breakage check after: the code is recorded" "format=1
-exit=1" "$(cat "${USER_STATE}/upgrade-exit" 2>/dev/null)"
+exit=1
+summary=1" "$(cat "${USER_STATE}/upgrade-exit" 2>/dev/null)"
 assert_equal "Ctrl+C in the breakage check after: exit 1" 1 "${STATUS}"
 assert_equal "Ctrl+C in the breakage check after: the check still runs" 2 \
 	"$(cat "${FAKE_SLACKPKG_DIR}/check-updates.count")"

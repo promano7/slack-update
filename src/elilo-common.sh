@@ -1250,6 +1250,88 @@ elilo_quoted_dir() {
 	esac
 }
 
+# elilo_quoted_base WORD - the same for its name without the directory.
+elilo_quoted_base() {
+	EL_QUOTED=${1##*/}
+	case "$1" in
+	"\$'"*) EL_QUOTED="\$'${EL_QUOTED}" ;;
+	esac
+}
+
+# What the user can do by hand is printed for the screen, or with ADVICE_FILE=1 for
+# kernel-by-hand.txt, which can be pasted: there a command is a line of its own, and
+# all else is a comment. The functions below decide which is which, not the reader
+# of a line. ADVICE_FAILED is 1 after something that could not be written.
+ADVICE_FILE=0
+ADVICE_FAILED=0
+
+# advice_command TEXT - print a command.
+advice_command() {
+	if [ "${ADVICE_FILE}" -eq 1 ]; then
+		printf '%s\n' "$1" || ADVICE_FAILED=1
+	else
+		printf '  %s\n' "$1"
+	fi
+}
+
+# advice_text TEXT - print a line of text.
+advice_text() {
+	if [ "${ADVICE_FILE}" -eq 1 ]; then
+		printf '# %s\n' "${1//[[:cntrl:]]/"?"}" || ADVICE_FAILED=1
+	else
+		printf '  %s\n' "$1"
+	fi
+}
+
+# advice_about TEXT - print a line of text about the command before it.
+advice_about() {
+	if [ "${ADVICE_FILE}" -eq 1 ]; then
+		advice_text "$1"
+	else
+		printf '    %s\n' "$1"
+	fi
+}
+
+# advice_where FILE - print the line that names kernel-by-hand.txt, FILE. Return 1
+# when it is not there or cannot be read.
+advice_where() {
+	local line words="This text is"
+	[ -f "$1" ] && [ -r "$1" ] || return 1
+	while IFS= read -r line; do
+		case "${line}" in
+		"#"*) ;;
+		*) words="These commands are" ;;
+		esac
+	done <"$1"
+	printf '%s also in %s\n' "${words}" "$1"
+}
+
+# grub_advice POINT... - print what the user can do, as root, about the POINTs of
+# the check of GRUB. On the screen the order is that of the summary; in the file it
+# is that in which it works: grub.cfg names an initrd only when it is there.
+grub_advice() {
+	local point initrd=0 modules=0
+	for point in "$@"; do
+		[[ ${point} != *initrd* ]] || initrd=1
+		[[ ${point} != *"is not a directory"* ]] || modules=1
+	done
+	if [ "${ADVICE_FILE}" -eq 1 ]; then
+		[ "${modules}" -eq 0 ] ||
+			advice_text "upgradepkg --reinstall with the kernel package brings back its modules"
+		if [ "${initrd}" -eq 1 ]; then
+			advice_text "geninitrd makes the missing initrd"
+			advice_command geninitrd
+		fi
+		advice_text "update-grub writes grub.cfg again for the installed kernels"
+		advice_command update-grub
+		return 0
+	fi
+	printf '  update-grub   writes grub.cfg again for the installed kernels\n'
+	[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
+	[ "${modules}" -eq 0 ] ||
+		printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
+}
+
 # elilo_advice RESULT POINT... - print what the user can do, as root, about the
 # POINTs of the check of ELILO whose result is RESULT (failed, declined or
 # unchecked). The texts are all that the front end has, so the points are told by
@@ -1262,7 +1344,7 @@ elilo_advice() {
 	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
 	local copy=1 version=0 space=0 unknown=0 i
 	local add="" dir
-	local -a sources=() dests=() links=() initrds=() plain=() notes=() new=()
+	local -a sources=() dests=() links=() initrds=() plain=() notes=() new=() compare=()
 	shift
 	for point in "$@"; do
 		case "${point}" in
@@ -1346,86 +1428,96 @@ elilo_advice() {
 	fi
 
 	if [ "${mount}" -eq 1 ]; then
-		printf '  mount /boot/efi\n'
-		printf '    when it is not mounted; "efibootmgr -v" shows the boot entries, where that of ELILO has to be in BootOrder\n'
+		advice_command 'mount /boot/efi'
+		advice_about 'when it is not mounted; "efibootmgr -v" shows the boot entries, where that of ELILO has to be in BootOrder'
 	fi
 	if [ "${must}" -eq 1 ]; then
 		[ "${names}" -eq 0 ] ||
-			printf '  The next run of slack-update upgrade looks at the new names. Before the restart:\n'
-		printf '  The default entry of %s must name a kernel that is the same as an installed /boot/vmlinuz-VERSION whose /lib/modules/VERSION is there, and its initrd, when it has one, must be the same as /boot/initrd-VERSION.img.\n' \
-			"${conf:-elilo.conf}"
+			advice_text 'The next run of slack-update upgrade looks at the new names. Before the restart:'
+		advice_text "The default entry of ${conf:-elilo.conf} must name a kernel that is the same as an installed /boot/vmlinuz-VERSION whose /lib/modules/VERSION is there, and its initrd, when it has one, must be the same as /boot/initrd-VERSION.img."
 		[ "${system}" -eq 0 ] ||
-			printf '  And its root= must be the root file system of this system.\n'
-		printf '  The command "cmp FILE1 FILE2" prints nothing when two files are the same.\n'
+			advice_text 'And its root= must be the root file system of this system.'
+		advice_text 'The command "cmp FILE1 FILE2" prints nothing when two files are the same.'
 	fi
-	[ "${writable}" -eq 0 ] || printf '  mount -o remount,rw /boot/efi\n'
+	[ "${writable}" -eq 0 ] || advice_command 'mount -o remount,rw /boot/efi'
 	if [ "${space}" -eq 1 ]; then
-		printf '  df -h /boot/efi\n'
-		printf '    shows the free space: make room there first, or the copy ends half way\n'
+		advice_command 'df -h /boot/efi'
+		advice_about 'shows the free space: make room there first, or the copy ends half way'
 	fi
 	if [ "${gone}" -eq 1 ]; then
-		printf '  slackpkg install %s\n' "${package}"
-		printf '    installs the package again; so does installpkg with the file of the package\n'
+		advice_command "slackpkg install ${package}"
+		advice_about 'installs the package again; so does installpkg with the file of the package'
 	fi
 	if [ "${several}" -eq 1 ]; then
-		printf '  ls -d %s/%s-*\n' "${CY_PKG_DB}" "${package}"
-		printf '    shows the packages: remove the one that you do not want, with removepkg and its whole name\n'
+		advice_command "ls -d ${CY_PKG_DB}/${package}-*"
+		advice_about 'shows the packages: remove the one that you do not want, with removepkg and its whole name'
 	fi
 	for name in "${links[@]}"; do
-		printf '  %s is a link to the EFI partition, and has to be a file of its own: remove the link first.\n' "${name}"
+		advice_text "${name} is a link to the EFI partition, and has to be a file of its own: remove the link first."
 	done
 	if [ "${reinstall}" -eq 1 ]; then
-		printf '  slackpkg reinstall %s\n' "${package}"
-		printf '    brings back its kernel and its modules; so does upgradepkg --reinstall with the file of the package\n'
+		advice_command "slackpkg reinstall ${package}"
+		advice_about 'brings back its kernel and its modules; so does upgradepkg --reinstall with the file of the package'
 	fi
 	for name in "${initrds[@]}"; do
 		word=${name##*/initrd-}
 		elilo_quote "${name%/*}/vmlinuz-${word%.img}"
-		printf '  geninitrd %s\n' "${EL_QUOTED}"
-		printf '    makes %s\n' "${name}"
+		advice_command "geninitrd ${EL_QUOTED}"
+		advice_about "makes ${name}"
 	done
 	if [ "${copy}" -eq 0 ]; then
-		printf '  Then run slack-update upgrade again: it checks again and offers the copy.\n'
+		advice_text 'Then run slack-update upgrade again: it checks again and offers the copy.'
 		return 0
 	fi
 	[ "${#sources[@]}" -gt 0 ] || return 0
 
 	for name in "${plain[@]}"; do
-		printf '  When %s on the EFI partition is a link or a directory, move it away first.\n' "${name}"
+		advice_text "When ${name} on the EFI partition is a link or a directory, move it away first."
 	done
 	for word in "${notes[@]}"; do
-		printf '  %s\n' "${word}"
+		advice_text "${word}"
 	done
 	if [ "${result}" = unchecked ]; then
-		printf '  In case it should follow the kernel of Slackware, copy it there:\n'
+		advice_text 'In case it should follow the kernel of Slackware, copy it there:'
 	fi
 	if [ -n "${add}" ]; then
 		word=${add#no }
-		printf '  That entry names no initrd, and the kernel of Slackware may need one: without it the machine may not start. In that case copy the initrd too, and add the line initrd=%s below its image= line in %s.\n' \
-			"${word##*/}" "${conf}"
+		advice_text "That entry names no initrd, and the kernel of Slackware may need one: without it the machine may not start. In that case copy the initrd too, and add the line initrd=${word##*/} below its image= line in ${conf}."
 	fi
 	new=()
 	for i in "${!sources[@]}"; do
 		if [ "${version}" -eq 1 ]; then
 			elilo_quoted_dir "${dests[i]}"
-			printf '  cp %s %s/\n' "${sources[i]}" "${EL_QUOTED}"
+			dir=${EL_QUOTED}
+			advice_command "cp ${sources[i]} ${dir}/"
+			elilo_quoted_base "${sources[i]}"
+			compare+=("cmp ${sources[i]} ${dir}/${EL_QUOTED}")
 			new+=("${sources[i]##*/}")
 		else
-			printf '  cp %s %s\n' "${sources[i]}" "${dests[i]}"
+			advice_command "cp ${sources[i]} ${dests[i]}"
+			compare+=("cmp ${sources[i]} ${dests[i]}")
 		fi
 	done
 	if [ -n "${add}" ]; then
 		if [ "${word}" != "${add}" ]; then
 			name=${word##*/initrd-}
-			printf '  geninitrd %s/vmlinuz-%s\n' "${word%/*}" "${name%.img}"
-			printf '    makes %s\n' "${word}"
+			advice_command "geninitrd ${word%/*}/vmlinuz-${name%.img}"
+			advice_about "makes ${word}"
 		fi
 		elilo_quoted_dir "${conf}"
-		printf '  cp %s %s/\n' "${word}" "${EL_QUOTED}"
+		dir=${EL_QUOTED}
+		advice_command "cp ${word} ${dir}/"
+		elilo_quoted_base "${word}"
+		compare+=("cmp ${word} ${dir}/${EL_QUOTED}")
 	fi
+	advice_command sync
+	for name in "${compare[@]}"; do
+		advice_command "${name}"
+	done
+	advice_text 'cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again.'
 	if [ "${version}" -eq 1 ]; then
 		word=${new[0]}
 		[ "${#new[@]}" -eq 1 ] || word+=" and ${new[1]}"
-		printf '  Then edit %s: its default entry must name the new files, %s.\n' "${conf}" "${word}"
+		advice_text "Then edit ${conf}: its default entry must name the new files, ${word}."
 	fi
 }

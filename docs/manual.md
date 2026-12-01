@@ -371,7 +371,7 @@ directory as the files of `broken`.
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
 | `modules-notified` | The kernel for which `check` or `watch` last sent the notification about SBo kernel modules to rebuild (see "The summary" under "Upgrade"). |
-| `upgrade-exit`, `upgrade.lock`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
+| `upgrade-exit`, `upgrade-summary.txt`, `upgrade.lock`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
@@ -503,7 +503,8 @@ What the root phase writes itself: `/var/lib/slack-update/run.lock` and
 `run-state`, and the run directory under `/var/log/slack-update`. In the run
 directory it copies three files (`blacklist`, `mirrors` and `slackpkg.conf` of
 `/etc/slackpkg`) and writes `packages-before`, `kernel-before`,
-`ChangeLog-first-line`, the journal and the logs. After the run it removes the
+`ChangeLog-first-line`, the journal and the logs, and `kernel-by-hand.txt` when the kernel
+check needs something from you. After the run it removes the
 oldest `run-*` directories of `/var/log/slack-update` beyond the last 50, and
 nothing else there. With ELILO, and after your yes, it replaces the kernel and the
 initrd of the default entry on the EFI partition, those that differ. It never
@@ -944,6 +945,8 @@ that `/boot/grub/grub.cfg` is newer than the new kernel package and has a
 - When you answer no, or `update-grub` fails, or the check still fails after it,
   the step fails the same way.
 
+The commands are also in a file (see "The file with the commands").
+
 A new kernel that passes the check makes the run "completed with warnings",
 because the machine must be restarted to use it.
 
@@ -1042,7 +1045,8 @@ a file that you replaced with your own it follows nothing, and the file is not t
 
 With `declined` and `failed` the run fails at step `kernel`, and the summary and the last
 lines of the root phase say what to do, with the real paths, and give the commands when
-they are known. The next run checks again,
+they are known, with `sync` and one `cmp` for each copy, which shows that it is right. They
+are also in a file (see "The file with the commands"). The next run checks again,
 also without a kernel change, and offers the copy again when it can be made. When
 `elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
 right; the copy is offered after that. `unchecked` is not checked again until a kernel
@@ -1109,8 +1113,9 @@ The copy is **not** offered, and the result is `failed`, when for example
 - `elilo.conf` changed during the run, so that its default entry names other files or
   another root, or it is not understood.
 
-**When a copy failed.** Do not restart the machine. The last point of the reason says what
-happened:
+**When a copy failed.** Do not restart the machine. The commands of the summary are also in
+`kernel-by-hand.txt`, which can be copied without typing them (see "The file with the
+commands"). The last point of the reason says what happened:
 
 - "no file was replaced" or "nothing was copied": the copy replaced nothing (with "stopped
   by a signal", because of Ctrl+C or a closed terminal after the yes). Run
@@ -1200,8 +1205,10 @@ ends `unchecked`, or `ok` when the default entry is an installed kernel that ELI
 | Several packages have the same kernel and not exactly one is stock | Remove a backup that you do not need any more (see above), or copy by hand. |
 
 The commands of a copy by hand are these, as root and before the restart, with the
-version that is installed and the names of your `elilo.conf`. `cmp` prints nothing when two
-files are the same:
+version that is installed and the names of your `elilo.conf`. After a kernel check that
+needs them, the summary and `kernel-by-hand.txt` have them with the real paths: take them
+from there, as one wrong letter can leave a machine that does not start. `cmp` prints nothing
+when two files are the same. When it prints something, do not restart: copy again:
 
 ```sh
 cp /boot/vmlinuz-7.3.7 /boot/efi/EFI/Slackware/vmlinuz
@@ -1355,7 +1362,7 @@ that did not build (with the path of its log and the work directory kept),
 "csb updates are pending: run slack-update upgrade from a text console (tty)" when
 the step was skipped for a graphical session, "log out and log in again" when a
 running Cinnamon was replaced, and a rebuild from a text console (tty) for `_csb`
-packages broken after the upgrade; and the path of the journal.
+packages broken after the upgrade; and the paths of the journal and of the saved summary.
 
 When a new finding of the breakage check is in an `_SBo` package, the rebuild
 advice of `slack-update broken` follows it (see "Rebuild advice" under
@@ -1365,6 +1372,44 @@ advice changes neither the result nor the exit status of the run. For a
 new finding in a `_csb` package it is one line, "To rebuild the broken csb
 packages, run slack-update upgrade from a text console (tty)", as the step `csb`
 builds them.
+
+**The saved summary.** What the summary printed is also in
+`~/.local/state/slack-update/upgrade-summary.txt`, as its last line says: the tmux session
+and what was on its screen are gone after "Press Enter to close.". Once the session has
+closed, `upgrade` prints the path in your terminal. Before it, after a kernel check that
+`failed` or was `declined`, it prints "Do not restart the machine yet", and after an
+`unchecked` one "Before you restart the machine, check what ELILO boots", with the path of the
+file below. A summary that cannot be saved is a warning, and changes nothing else.
+
+**The file with the commands.** After a kernel check that `failed`, was `declined` or ended
+`unchecked`, with GRUB or ELILO, what to do by hand is also in `kernel-by-hand.txt` in the
+directory of the run, and the root phase and the summary give its path. Read it, for example
+with `less`, before you use it. Every line that is not a command begins with `#`, so it can be
+copied into a shell of root as it is, or a part of it, from any terminal (one line at a time
+when your `cp` asks before it overwrites, as with an alias `cp -i`):
+
+```
+# What to do by hand about the kernel and the boot loader, written by slack-update upgrade.
+# The run: /var/log/slack-update/run-2026-12-01T18-30-05
+# Its kernel and bootloader check: declined
+# Read all of this before you use it. The commands need root: they are for a shell of root.
+# A line that begins with # is text, which a shell passes over. Every other line is a command.
+# Do not restart the machine before this is fixed:
+# - /boot/efi/EFI/Slackware/vmlinuz is not a copy of /boot/vmlinuz-7.3.7
+# - /boot/efi/EFI/Slackware/initrd.gz is not a copy of /boot/initrd-7.3.7.img
+# What to do:
+cp /boot/vmlinuz-7.3.7 /boot/efi/EFI/Slackware/vmlinuz
+cp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
+sync
+cmp /boot/vmlinuz-7.3.7 /boot/efi/EFI/Slackware/vmlinuz
+cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
+# cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again.
+```
+
+With a version in the names of the files, the commands copy the new files under their new
+names, and a comment says what `elilo.conf` has to name. Where no command is known there are
+only comments. When the file cannot be written, the root phase says so, and nothing else
+changes.
 
 **SBo kernel modules after a restart.** A package such as `virtualbox-kernel`
 is built for the running kernel, so a run that leaves a restart pending does
@@ -1405,7 +1450,8 @@ example, is not covered.
 | `/var/lib/slack-update/run.lock` | root, 0644 | The run lock, held by the root phase for the whole run. |
 | `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
 | `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
-| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
+| `~/.local/state/slack-update/upgrade-summary.txt` | you, 0600 | The summary of your last run that had one, as it was printed. The next summary replaces it. |
+| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, whether its summary was saved, and the result of its kernel check with the path of `kernel-by-hand.txt` when that check `failed`, was `declined` or ended `unchecked`, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
 | `~/.local/state/slack-update/upgrade.lock` | you | Held by your run in its tmux session from the breakage check before the upgrade until the summary is printed; the tray reads it. |
 | `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
 | `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |
@@ -1473,6 +1519,7 @@ The directory of a run holds, as far as the run got:
 | `csb-git-clone.log`, `csb-git-fetch.log`, `csb-git-reset.log`, `csb-git-clean.log`, `csb-check.log`, `csb-NAME.log`, `csb-results` | The csb step: what each git command printed; what the read of the remote head printed; what the SlackBuild and `upgradepkg` printed for a package, as `script` recorded it; and the result of each package and note, tab-separated, which the summary reads. |
 | `flatpak-system.log` | What `flatpak update --system` printed, as `script` recorded it. |
 | `blacklist-lost` | The blacklist lines lost during the run. |
+| `kernel-by-hand.txt` | Only after a kernel check that `failed`, was `declined` or ended `unchecked`: what to do by hand, as the summary has it (see "The file with the commands"). Readable by everyone, not executable. |
 
 When the directory of a run already exists, the next one is named
 `run-<time>-2`, `-3` and so on.

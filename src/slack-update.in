@@ -2785,12 +2785,14 @@ upgrade_preflight() {
 	done
 }
 
-# upgrade_exit_write FILE CODE - record the exit code of the run in the state
-# file FILE (format=1, exit=CODE), through FILE.tmp.PID and a rename.
+# upgrade_exit_write FILE CODE [LINE...] - record the exit code of the run in the
+# state file FILE (format=1, exit=CODE, then the LINEs, for upgrade_exit_read), through
+# FILE.tmp.PID and a rename.
 upgrade_exit_write() {
-	local tmp="$1.tmp.$$"
-	if { printf 'format=1\nexit=%s\n' "$2" >"${tmp}"; } 2>/dev/null &&
-		mv -fT "${tmp}" "$1" 2>/dev/null; then
+	local file=$1 tmp="$1.tmp.$$" code=$2
+	shift 2
+	if { printf '%s\n' format=1 "exit=${code}" "$@" >"${tmp}"; } 2>/dev/null &&
+		mv -fT "${tmp}" "${file}" 2>/dev/null; then
 		return 0
 	fi
 	rm -f "${tmp}" 2>/dev/null
@@ -2802,6 +2804,11 @@ UPGRADE_LOCK_FD=""
 # The broken _csb package names the run passed to the root phase, separated
 # by commas (upgrade_session).
 UPGRADE_CSB_BROKEN=""
+# What upgrade_in_session records about the run for the terminal that started it
+# (upgrade_summary_save, upgrade_summary_kernel).
+UPGRADE_SAVED=0
+UPGRADE_KERNEL=""
+UPGRADE_BY_HAND=""
 
 # upgrade_user_lock DIR - hold an exclusive lock on DIR/upgrade.lock until
 # upgrade_user_unlock, so that the tray shows the whole run in the tmux
@@ -2846,42 +2853,74 @@ upgrade_user_unlock() {
 	UPGRADE_LOCK_FD=""
 }
 
-# upgrade_exit_read FILE - print the exit code recorded in FILE. Return 1
-# when the file is missing or is not a record of this format. It is read
-# line by line, never sourced.
+# upgrade_exit_read FILE - set END_CODE to the exit code recorded in FILE, END_SUMMARY
+# to 1 when the run saved its summary, END_KERNEL to failed, declined or unchecked when
+# that was the result of its kernel check, and END_BY_HAND to its file with the
+# commands; they are empty when that is not recorded. Return 1 when the file is missing
+# or is not a record of this format. It is read line by line, never sourced.
 upgrade_exit_read() {
-	local line format="" code="" lines=0
+	local line key
+	local -A value=()
+	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND=""
 	[ -f "$1" ] && [ -r "$1" ] || return 1
 	while IFS= read -r line || [ -n "${line}" ]; do
-		lines=$((lines + 1))
+		key=${line%%=*}
 		case "${line}" in
-		format=*) format=${line#format=} ;;
-		exit=*) code=${line#exit=} ;;
+		format=* | exit=* | summary=* | kernel=* | byhand=*) ;;
 		*) return 1 ;;
 		esac
+		[ -z "${value[${key}]+x}" ] || return 1
+		value[${key}]=${line#*=}
 	done <"$1"
-	[ "${lines}" -eq 2 ] && [ "${format}" = 1 ] || return 1
-	case "${code}" in
-	0 | 1 | 2 | 3) printf '%s\n' "${code}" ;;
+	[ "${value[format]:-}" = 1 ] || return 1
+	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}" in
+	[0123]:1:failed | [0123]:1:declined | [0123]:1:unchecked) ;;
 	*) return 1 ;;
 	esac
+	END_CODE=${value[exit]} END_SUMMARY=${value[summary]:-} END_KERNEL=${value[kernel]:-}
+	case "${value[byhand]:-}" in
+	*[[:cntrl:]]*) ;;
+	/*) END_BY_HAND=${value[byhand]} ;;
+	esac
+}
+
+# upgrade_end_lines DIR - after the session has closed, with its screen: what the
+# kernel check of the run came to when that matters before a restart, and where the
+# summary is, saved in DIR. From upgrade_exit_read, so only of this run.
+upgrade_end_lines() {
+	local file=$1/upgrade-summary.txt where=""
+	[ -z "${END_BY_HAND}" ] || [ ! -f "${END_BY_HAND}" ] || where=${END_BY_HAND}
+	case "${END_KERNEL}" in
+	failed | declined)
+		printf 'Do not restart the machine yet: the kernel and bootloader check failed.%s\n' \
+			"${where:+ What to do is in ${where}}"
+		;;
+	unchecked)
+		printf 'Before you restart the machine, check what ELILO boots.%s\n' \
+			"${where:+ What to look at is in ${where}}"
+		;;
+	esac
+	if [ "${END_SUMMARY}" = 1 ] && [ -f "${file}" ]; then
+		printf 'The summary of the run is in %s\n' "${file//[[:cntrl:]]/"?"}"
+	fi
 }
 
 # upgrade_after_tmux FILE - the tmux client has returned. When the session
 # still exists, the terminal was only detached and the run goes on: exit 4.
-# Otherwise exit with the code the run recorded in FILE, 2 when there is none.
+# Otherwise exit with the code the run recorded in FILE, 2 when there is none, after
+# the lines of upgrade_end_lines.
 upgrade_after_tmux() {
-	local code
 	if upgrade_has_session; then
 		printf 'The run goes on in its tmux session. Attach to it again with: %s attach\n' \
 			"${PROGRAM_NAME}"
 		exit "${EXIT_DETACHED}"
 	fi
-	if ! code=$(upgrade_exit_read "$1"); then
+	if ! upgrade_exit_read "$1"; then
 		printf '%s: the run recorded no result in %s\n' "${PROGRAM_NAME}" "$1" >&2
 		exit "${EXIT_FAILED}"
 	fi
-	exit "${code}"
+	upgrade_end_lines "${1%/*}"
+	exit "${END_CODE}"
 }
 
 # upgrade_broken FILE - run the breakage check (broken --tsv) as this user,
@@ -3006,13 +3045,26 @@ upgrade_result_line() {
 
 # upgrade_summary_kernel - after a failed or declined kernel check: do not
 # restart, what is missing, and how to fix it by hand. With ELILO, what is wrong
-# and the commands (elilo_advice), also after unchecked, which is no failure.
+# and the commands (elilo_advice), also after unchecked, which is no failure. Set
+# UPGRADE_KERNEL to that result, empty for any other, and UPGRADE_BY_HAND to the file
+# of the run that has the commands too, empty when there is none.
 upgrade_summary_kernel() {
-	local rest point initrd=0 elilo=0
+	local rest point elilo=0
 	local -a points=()
+	UPGRADE_BY_HAND=""
+	UPGRADE_KERNEL=""
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined | unchecked) ;;
 	*) return 0 ;;
+	esac
+	UPGRADE_KERNEL=${RS_RESULT_KERNEL}
+	# The journal is in the directory of the run; a run that stopped before it had
+	# one names none.
+	case "${RS_JOURNAL}" in
+	/*/*)
+		[ ! -f "${RS_JOURNAL%/*}/kernel-by-hand.txt" ] || [ ! -r "${RS_JOURNAL%/*}/kernel-by-hand.txt" ] ||
+			UPGRADE_BY_HAND=${RS_JOURNAL%/*}/kernel-by-hand.txt
+		;;
 	esac
 	[ "${RS_BOOTLOADER}" != elilo-efi ] || elilo=1
 	rest=${RS_REASON_KERNEL#update-grub was declined; }
@@ -3036,6 +3088,7 @@ upgrade_summary_kernel() {
 		done
 		printf 'Before you restart the machine, check this, as root:\n'
 		elilo_advice unchecked "${points[@]}"
+		[ -z "${UPGRADE_BY_HAND}" ] || advice_where "${UPGRADE_BY_HAND}"
 		return 0
 	fi
 
@@ -3049,17 +3102,11 @@ upgrade_summary_kernel() {
 		printf 'What is missing:\n'
 		for point in "${points[@]}"; do
 			printf '  - %s\n' "${point}"
-			[[ ${point} != *initrd* ]] || initrd=1
 		done
 		printf 'To fix it by hand, as root:\n'
-		printf '  update-grub   writes grub.cfg again for the installed kernels\n'
-		[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
-		case "${RS_REASON_KERNEL}" in
-		*"is not a directory"*)
-			printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
-			;;
-		esac
+		grub_advice "${points[@]}"
 	fi
+	[ -z "${UPGRADE_BY_HAND}" ] || advice_where "${UPGRADE_BY_HAND}"
 	printf 'Check the points above again after the fix, before you restart.\n'
 }
 
@@ -3626,6 +3673,53 @@ upgrade_summary() {
 	esac
 }
 
+# upgrade_summary_save DIR - print the summary (upgrade_summary, in this shell, as it
+# sets variables) and save what it prints as upgrade-summary.txt in DIR, through a
+# temporary file and a rename. UPGRADE_SAVED is 1 when it was saved. The terminal gets
+# it as it is printed, whatever happens to the file.
+upgrade_summary_save() {
+	local file=$1/upgrade-summary.txt tmp="$1/upgrade-summary.txt.tmp.$$" out pid rc line
+	UPGRADE_SAVED=0
+	if (
+		umask 077
+		rm -f -- "${file}".tmp.* && : >"${tmp}"
+	) 2>/dev/null; then
+		# A Ctrl+C is not for tee: a summary without a reader would be lost. Both
+		# traps are needed (root_kernel_records).
+		exec {out}>&1 > >(
+			trap '' INT TERM HUP
+			(
+				trap '' INT TERM HUP
+				exec tee -- "${tmp}"
+			)
+		)
+		pid=$!
+		upgrade_summary
+		exec >&"${out}" {out}>&-
+		# A Ctrl+C ends a wait, not tee.
+		while :; do
+			wait "${pid}"
+			rc=$?
+			[ "${rc}" -gt 128 ] && kill -0 "${pid}" 2>/dev/null || break
+		done
+		printf -v line 'This summary is saved in %s' "${file//[[:cntrl:]]/"?"}"
+		if [ "${rc}" -eq 0 ] && { printf '%s\n' "${line}" >>"${tmp}"; } 2>/dev/null &&
+			mv -fT -- "${tmp}" "${file}" 2>/dev/null; then
+			printf '%s\n' "${line}"
+			UPGRADE_SAVED=1
+			return 0
+		fi
+		# That of an earlier run would be taken for this one.
+		rm -f -- "${tmp}" "${file}" 2>/dev/null
+	else
+		upgrade_summary
+		rm -f -- "${file}" 2>/dev/null
+	fi
+	printf '%s: warning: the summary could not be saved in %s\n' \
+		"${PROGRAM_NAME}" "${file//[[:cntrl:]]/"?"}" >&2
+	return 0
+}
+
 # upgrade_after_line - one line on what the breakage check after the upgrade
 # found, from UPGRADE_BREAKAGE and UPGRADE_NEW; the summary has the details.
 upgrade_after_line() {
@@ -3867,7 +3961,7 @@ upgrade_session() {
 	(check_main) || true
 	# The check ran in a subshell: read what it saved, for the csb line of Next.
 	update_status_read "${dir}/status" || true
-	upgrade_summary
+	upgrade_summary_save "${dir}"
 	return "${UPGRADE_CODE}"
 }
 
@@ -3885,7 +3979,7 @@ upgrade_session() {
 # during the breakage check stops that check only.
 upgrade_in_session() {
 	local arg sudo=0 dir code
-	local -a root_args=()
+	local -a root_args=() record=()
 	for arg in "$@"; do
 		case "${arg}" in
 		--sudo) sudo=1 ;;
@@ -3907,7 +4001,10 @@ upgrade_in_session() {
 		upgrade_user_lock "${dir}" || true
 		upgrade_session "${sudo}" "${dir}" "${root_args[@]}"
 		code=$?
-		upgrade_exit_write "${dir}/upgrade-exit" "${code}" ||
+		[ "${UPGRADE_SAVED}" -eq 0 ] || record+=(summary=1)
+		[ -z "${UPGRADE_KERNEL}" ] || record+=("kernel=${UPGRADE_KERNEL}")
+		[ -z "${UPGRADE_BY_HAND}" ] || record+=("byhand=${UPGRADE_BY_HAND}")
+		upgrade_exit_write "${dir}/upgrade-exit" "${code}" "${record[@]}" ||
 			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
 				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2
 		upgrade_user_unlock

@@ -1825,6 +1825,50 @@ root_step_clean_system() {
 	root_step_end clean-system skipped "skipped by its guard; not known to be former stock: ${names}"
 }
 
+# root_kernel_by_hand VERDICT POINT... - write the advice about the POINTs of the
+# kernel check to kernel-by-hand.txt of the run directory, so that it can be pasted
+# and is still there when the session has closed, and say where it is. That it could
+# not be written is said, and changes no result.
+root_kernel_by_hand() {
+	local file=${RUN_DIR}/kernel-by-hand.txt
+	ADVICE_FILE=1 ADVICE_FAILED=0
+	{ root_kernel_by_hand_text "$@" >"${file}"; } 2>/dev/null || ADVICE_FAILED=1
+	ADVICE_FILE=0
+	if [ "${ADVICE_FAILED}" -eq 1 ]; then
+		printf 'slack-update: %s could not be written\n' "${file}" >&2
+		rm -f -- "${file}" 2>/dev/null
+		return 0
+	fi
+	printf 'slack-update: ' >&2
+	advice_where "${file}" >&2 || printf '%s cannot be read\n' "${file}" >&2
+}
+
+# root_kernel_by_hand_text VERDICT POINT... - the text of kernel-by-hand.txt.
+root_kernel_by_hand_text() {
+	local verdict=$1 point
+	shift
+	advice_text "What to do by hand about the kernel and the boot loader, written by slack-update upgrade."
+	advice_text "The run: ${RUN_DIR}"
+	advice_text "Its kernel and bootloader check: ${verdict}"
+	advice_text "Read all of this before you use it. The commands need root: they are for a shell of root."
+	advice_text "A line that begins with # is text, which a shell passes over. Every other line is a command."
+	if [ "${verdict}" = unchecked ]; then
+		advice_text "Before you restart the machine, check this:"
+	else
+		advice_text "Do not restart the machine before this is fixed:"
+	fi
+	for point in "$@"; do
+		advice_text "- ${point}"
+	done
+	advice_text "What to do:"
+	case "${RS_BOOTLOADER}" in
+	elilo-efi) elilo_advice "${verdict}" "$@" ;;
+	grub-efi) grub_advice "$@" ;;
+	*) advice_text "Check by hand that the boot loader starts an installed kernel, with its modules and initrd." ;;
+	esac
+	return 0
+}
+
 # root_step_kernel - the kernel and bootloader check (D14). It runs after
 # every run that got its run directory, also when a step failed. When the
 # check is owed (RUN_KERNEL_OWED), every kernel record is checked; a restart
@@ -1915,10 +1959,12 @@ root_step_kernel() {
 		else
 			printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
 		fi
+		root_kernel_by_hand "${verdict}" "${lines[@]}"
 		;;
 	unchecked)
 		printf 'slack-update: warning: slack-update does not know the kernel that ELILO boots. Before you restart the machine, check this, as root:\n' >&2
 		elilo_advice unchecked "${lines[@]}" >&2
+		root_kernel_by_hand unchecked "${lines[@]}"
 		;;
 	esac
 	cycle_state_write "result_kernel=${verdict}" "reason_kernel=${reason}" || true

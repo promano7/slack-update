@@ -329,6 +329,20 @@ are accepted and said in the manual.
   with the real paths instead of `update-grub`; with a version in the names they give the
   files to copy and say that `elilo.conf` must name them. With `elilo.conf` not understood
   they give its name and what must be true.
+- **[author]** On 2026-12-01, from the real runs, where no text of the session could be
+  selected and a command that was typed by hand was wrong:
+  - After the `cp` commands, `sync` and one `cmp SOURCE DEST` for each, and that `cmp` prints
+    nothing when the files are the same. With a version in the names DEST is the new name.
+  - The root phase writes the advice, of GRUB too, to `kernel-by-hand.txt` in the directory of
+    the run (0644, not executable): commands are lines of their own and all else is a comment,
+    so it can be pasted. The functions that print the advice decide which is which. With GRUB
+    `geninitrd` comes before `update-grub` there. The root phase and the summary name it. A
+    file that cannot be written is said and changes no result.
+  - The front end saves the summary as `upgrade-summary.txt` (0600) in the state directory.
+    `upgrade-exit` gets, after the exit code, `summary=1`, and `kernel=RESULT` and `byhand=FILE`
+    after `failed`, `declined` and `unchecked`. The terminal that started the run prints from
+    them, after the session, "Do not restart the machine yet" or "Before you restart the
+    machine" with that file, and the path of the summary. So nothing of an earlier run is shown.
 
 ## Tests
 

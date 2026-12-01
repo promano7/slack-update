@@ -66,6 +66,9 @@ With ELILO, the new kernel and the initrd are copied to the EFI partition only
 after a yes to a question; after a no, do not restart the machine before the copy
 is made.
 A breakage check runs before and after, and a summary ends the run.
+The summary is saved, and after a kernel check that needs something from you the
+commands are in a file that can be copied from (see
+.BR FILES ).
 .TP
 .B attach
 Attach again to the tmux session of a run, for example when its terminal was
@@ -207,7 +210,8 @@ It must be an absolute path: with another value the SBo and csb checks fail.
 .TP
 .I \%~/.local/state/slack\-update/
 The state directory: the last check result, the logs, and the files of the last
-run of this user.
+run of this user, with its summary in
+.IR \%upgrade\-summary.txt .
 .TP
 .I \%~/.cache/slack\-update/
 The copies of the SBo and csb repositories that the check reads.
@@ -229,7 +233,9 @@ The build directories of the csb step.
 The record of the last csb step that built something.
 .TP
 .I \%/var/log/slack\-update/run\-*/
-The journal and the logs of each of the last 50 runs.
+The journal and the logs of each of the last 50 runs, and
+.I \%kernel\-by\-hand.txt
+after a kernel check that failed, was declined or could not tell what ELILO boots.
 .TP
 .I \%@LIBEXECDIR@/slack\-update/slack\-update\-root
 The part of
