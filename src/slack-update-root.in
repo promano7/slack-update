@@ -369,11 +369,28 @@ root_blacklist_lost() {
 # root_kernel_records - print every record of the package database that ships
 # a file under boot/vmlinuz, as RECORD<TAB>VERSION, VERSION being the
 # <ver> of the first lib/modules/<ver>/ line of its file list (empty when it
-# has none). Files are read line by line. elilo_kernels takes fewer of them: those
-# whose kernel and version are certain.
+# has none). Files are read line by line; grep chooses them first, as that takes
+# seconds for a whole database. elilo_kernels takes fewer of them: those whose
+# kernel and version are certain.
 root_kernel_records() {
-	local file line in_list kernel ver rest
-	for file in "${CY_PKG_DB}"/*; do
+	local file line in_list kernel ver rest rc
+	local -a files=()
+	# No signal may end grep, as a list that is cut short is a wrong one. Both traps
+	# are needed: that of a process substitution itself does not make its command
+	# ignore SIGINT (bash 5.3), and without it a signal ends the substitution. Names
+	# can have a newline, and reading a pipe would never end.
+	mapfile -d '' -t files < <(
+		trap '' INT TERM HUP
+		(
+			trap '' INT TERM HUP
+			LC_ALL=C exec grep -l -Z -D skip -d skip -E '^boot/vmlinuz' -- "${CY_PKG_DB}"/* 2>/dev/null
+		)
+	)
+	wait "$!"
+	rc=$?
+	# 2 is a file that cannot be read. With anything above, every file is read.
+	[ "${rc}" -le 2 ] || files=("${CY_PKG_DB}"/*)
+	for file in "${files[@]}"; do
 		[ -f "${file}" ] || continue
 		in_list=0 kernel=0 ver=""
 		while IFS= read -r line || [ -n "${line}" ]; do
@@ -750,7 +767,11 @@ root_elilo_plan() {
 # after a no, 3 when it failed, with a line about it in RE_WHY, and 4 when after
 # the yes nothing was wrong any more, so that nothing was copied. A signal at
 # the question ends this shell, as at that of update-grub: the traps of the run
-# are not those of the command substitution in which this is called.
+# are not those of the command substitution in which this is called. After the yes
+# none does: before the copies it makes the result 3, during them too (a command
+# that it ended is no failure of its own), and from the renames to the end of this
+# shell signals are ignored, so that they cannot end the commands of the check after
+# it either. The run notes the signal itself.
 root_elilo_copy() {
 	local i rc width=0 shown
 	root_elilo_plan || return 1
@@ -763,10 +784,26 @@ root_elilo_copy() {
 		printf '  %-*s  -> %s\n' "${width}" "${RE_SOURCES[i]//[[:cntrl:]]/"?"}" \
 			"${RE_DESTS[i]//[[:cntrl:]]/"?"}"
 	done
-	cycle_ask "Copy these files to the EFI partition now?" || return 2
-
-	# The question can be open for hours.
 	shown=$(printf '%q ' "${RE_SOURCES[@]}" "${RE_DESTS[@]}")
+	RE_SIGNAL=0 RE_BEGAN=0
+	cycle_ask "Copy these files to the EFI partition now?" || return 2
+	trap 'RE_SIGNAL=1' INT TERM HUP
+	root_elilo_agreed "${shown}"
+	rc=$?
+	trap '' INT TERM HUP
+	if [ "${RE_SIGNAL}" -eq 1 ] && [ "${RE_BEGAN}" -eq 0 ]; then
+		RE_WHY="nothing was copied: stopped by a signal"
+		rc=3
+	fi
+	return "${rc}"
+}
+
+# root_elilo_agreed SHOWN - what root_elilo_copy does after the yes, with its
+# results; SHOWN is what was to be copied when it asked. RE_BEGAN is 1 from the
+# moment in which the copies begin.
+root_elilo_agreed() {
+	local shown=$1 i names=""
+	# The question can be open for hours.
 	root_elilo_judge
 	[ "${#RE_POINTS[@]}" -gt 0 ] || return 4
 	if [ "${RE_FIXABLE}" -eq 0 ]; then
@@ -778,16 +815,13 @@ root_elilo_copy() {
 		RE_WHY="nothing was copied: what is to be copied changed while the question was open"
 		return 3
 	fi
-
-	RE_SIGNAL=0
-	trap 'RE_SIGNAL=1' INT TERM HUP
+	[ "${RE_SIGNAL}" -eq 0 ] || return 3
+	RE_BEGAN=1
+	for i in "${RE_SOURCES[@]}"; do
+		names+="${names:+ and }${i//[[:cntrl:]]/"?"}"
+	done
+	printf 'Copying %s to the EFI partition ...\n' "${names}"
 	root_elilo_replace
-	rc=$?
-	# Not the traps of the run: this is in a command substitution, which begins
-	# without them, so the default is what was there (and trap -p would print
-	# those of the run).
-	trap - INT TERM HUP
-	return "${rc}"
 }
 
 # root_elilo_replace - copy RE_SOURCES next to RE_DESTS, and rename them over
@@ -803,6 +837,7 @@ root_elilo_replace() {
 		[ -f "${temp}" ] || [ -L "${temp}" ] || continue
 		if ! rm -f -- "${temp}"; then
 			RE_WHY="no file was replaced: ${EL_QUOTED} could not be removed"
+			root_elilo_undo
 			return 3
 		fi
 	done
@@ -812,6 +847,7 @@ root_elilo_replace() {
 		"" | *[!0123456789]*)
 			elilo_quote "${i}"
 			RE_WHY="no file was replaced: the size of ${EL_QUOTED} is not known"
+			root_elilo_undo
 			return 3
 			;;
 		esac
@@ -822,9 +858,11 @@ root_elilo_replace() {
 	need=$(((need + 1023) / 1024 + 1024))
 	if ! free=$(cycle_free_kib "${CY_BOOT}/efi"); then
 		RE_WHY="no file was replaced: the free space on /boot/efi is not known"
+		root_elilo_undo
 		return 3
 	elif [ "${free}" -lt "${need}" ]; then
 		RE_WHY="no file was replaced: ${need} KiB are needed on /boot/efi and ${free} KiB are free"
+		root_elilo_undo
 		return 3
 	fi
 
@@ -853,7 +891,7 @@ root_elilo_replace() {
 		fi
 	done
 
-	# From here to the end of the renames no signal counts, also not in mv.
+	# From here no signal counts, also not in mv, in sync and in the check after it.
 	trap '' INT TERM HUP
 	if [ "${RE_SIGNAL}" -eq 1 ]; then
 		root_elilo_undo
@@ -868,7 +906,6 @@ root_elilo_replace() {
 		fi
 		RE_RENAMED=$((RE_RENAMED + 1))
 	done
-	trap 'RE_SIGNAL=1' INT TERM HUP
 	if ! sync -f "${CY_BOOT}/efi"; then
 		elilo_quote "${CY_BOOT}/efi"
 		RE_WHY="the files were replaced, but sync -f ${EL_QUOTED} failed: run sync before the machine is restarted"
@@ -966,6 +1003,9 @@ root_elilo_check() {
 	root_elilo_copy >&2 7>&-
 	rc=$?
 	case "${rc}" in
+	0 | 3) printf 'Checking what ELILO boots now ...\n' >&2 ;;
+	esac
+	case "${rc}" in
 	0)
 		root_elilo_judge
 		if [ "${#RE_POINTS[@]}" -eq 0 ]; then
@@ -983,8 +1023,8 @@ root_elilo_check() {
 		return 0
 		;;
 	*)
-		# One of the two can be copied.
-		root_elilo_judge
+		# One of the two can be copied. With 1 nothing was done since the points.
+		[ "${rc}" -eq 1 ] || root_elilo_judge
 		[ "${#RE_POINTS[@]}" -gt 0 ] || RE_WHY=${RE_WHY:-the copy did not finish}
 		;;
 	esac
@@ -1845,7 +1885,9 @@ root_step_kernel() {
 		# to boot the new kernel.
 		if [ "${elilo}" -eq 1 ] && [ "${verdict}" = ok ] && ! root_elilo_followed; then
 			! root_kernel_running_gone || RUN_RESTART=1
-		elif root_kernel_restart_needed "${RUN_DIR}/kernel-before"; then
+		elif (trap '' INT TERM HUP; root_kernel_restart_needed "${RUN_DIR}/kernel-before"); then
+			# In a subshell, so that a signal, which this shell notes, ends none of
+			# its commands.
 			RUN_RESTART=1
 		fi
 		;;
@@ -1893,9 +1935,12 @@ root_step_kernel() {
 	if [ "${elilo}" -eq 1 ] && [ "${verdict}" = fixed ]; then
 		# What is followed has new files. Without this a later backup of this
 		# kernel would be taken for the package that the image follows.
-		root_elilo_judge
-		[ "${#RE_POINTS[@]}" -gt 0 ] || ! sums=$(elilo_sums) ||
-			cycle_state_write "elilo_sums=${sums}" || true
+		sums=$(
+			trap '' INT TERM HUP
+			root_elilo_judge
+			[ "${#RE_POINTS[@]}" -gt 0 ] || elilo_sums
+		)
+		[ -z "${sums}" ] || cycle_state_write "elilo_sums=${sums}" || true
 	fi
 }
 

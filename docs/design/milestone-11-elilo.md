@@ -287,6 +287,21 @@ After a yes:
    ignored meanwhile, and `sync` the file system.
 4. Run the check again: `fixed` or `failed`.
 
+**[author]** On 2026-12-01, from the real runs: a Ctrl+C in the check after the renames
+ended as "the kernel check did not finish" with both files already replaced. From the yes to
+the verdict no signal (INT, TERM, HUP) ends the check. Before the renames it makes it
+`failed` with "nothing was copied: stopped by a signal" or "no file was replaced: stopped by
+a signal", and the points of a check that no signal can interrupt. From the renames on
+signals are ignored, by the commands of the check too, and the verdict is that of the files.
+The run notes the signal itself and stops for it afterwards. A Ctrl+C at the question stays
+as it was. What can be held back is the renames, `sync -f` and a check, which reads the
+kernel records and compares two files: seconds. Two lines on standard error say what is
+done: "Copying FILES to the EFI partition ..." and "Checking what ELILO boots now ...".
+
+The kernel records of a whole database took 9 seconds to read, as every file was read by the
+shell. `grep` chooses the files first, also with GRUB; when it cannot or is ended, every
+file is read as before.
+
 What is left open: a power failure between the two renames can leave a new initrd with an
 old kernel. The window is milliseconds and `cmp` reads the page cache, not the disk; both
 are accepted and said in the manual.

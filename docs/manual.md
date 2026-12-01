@@ -1073,6 +1073,14 @@ listed. After a yes:
    it replaces nothing.
 4. The copies are renamed over the old files, the initrd first, and the check runs again.
 
+"Copying ..." with the names of the new files is printed when step 1 begins, and "Checking
+what ELILO boots now ..." when the check begins. **Ctrl+C after the yes** (or a closed
+terminal) replaces nothing when it comes before the renames: the result is `failed`, with
+"nothing was copied: stopped by a signal" or "no file was replaced: stopped by a signal".
+From the renames on it does not interrupt the copy or the check, which takes a few seconds,
+and the result is what the files are: `fixed` when they are right. The run still notes the
+Ctrl+C, and no further step runs.
+
 The tool never changes `elilo.conf`, `elilo.efi`, the EFI variables or the boot entries,
 and never runs `eliloconfig`. The earlier kernel is not kept on the EFI partition (see
 "A kernel to fall back on").
@@ -1096,7 +1104,8 @@ The copy is **not** offered, and the result is `failed`, when for example
 **When a copy failed.** Do not restart the machine. The last point of the reason says what
 happened:
 
-- "no file was replaced" or "nothing was copied": the copy replaced nothing. Run
+- "no file was replaced" or "nothing was copied": the copy replaced nothing (with "stopped
+  by a signal", because of Ctrl+C or a closed terminal after the yes). Run
   `slack-update upgrade` again, or copy by hand with the commands of the summary. A
   `NAME.slack-update` that could not be removed is removed by the next copy; you can also
   remove it.

@@ -13,6 +13,8 @@ numbered.
   entries are never changed. Where it does not know what ELILO boots, the run ends with a
   warning, and the summary says what to look at before the restart. The manual has a
   section about it. With GRUB a run is as before. It was tested with fakes so far.
+- The kernel check reads the package database faster: 0.1 seconds instead of 7.5 with
+  1977 packages.
 - With slackpkg+, a check that cannot read the stored checksum file because of a disk
   error now says so and does not call slackpkg. Before, it took the file as one without
   the lines of slackpkg+.

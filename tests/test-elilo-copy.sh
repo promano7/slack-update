@@ -208,6 +208,9 @@ files copied to the EFI partition; ELILO boots the installed kernel 7.3.7, with 
 owing
 check $'y\n'
 assert_equal "yes: fixed" "${OK_NEW}" "${OUT}"
+assert_equal "yes: the lines about the copy" \
+	" [y/N] Copying /boot/vmlinuz-7.3.7 and /boot/initrd-7.3.7.img to the EFI partition ...
+Checking what ELILO boots now ..." "$(printf '%s' "${ERR##*partition now?}" | sed "s|${R}||g")"
 copied_only "yes" "${IMAGE}" "${INITRD}"
 assert_equal "yes: the kernel" "kernel 7.3.7" "$(cat "${IMAGE}")"
 assert_equal "yes: the initrd" "initrd 7.3.7" "$(cat "${INITRD}")"
@@ -987,6 +990,11 @@ in_copy "SIGTERM in the second sync" sync 2 TERM 0
 in_copy "SIGINT in the last cmp" cmp 2 INT 0
 in_copy "SIGTERM to the process that copies" cp 2 TERM '"${PPID}"'
 
+# state_of_run - run-state without what differs from one run to the next.
+state_of_run() {
+	sed -e '/^started=/d' -e '/^ended=/d' -e '/^journal=/d' -e "s|${R}||g" "${STATE}"
+}
+
 # in_rename NTH SIGNAL - a signal at a rename: both are done.
 in_rename() {
 	new_run
@@ -999,11 +1007,111 @@ in_rename() {
 		"$(cat "${IMAGE}") $(cat "${INITRD}")"
 	assert_equal "SIG$2 in rename $1: fixed" fixed "$(state_get result_kernel)"
 	assert_equal "SIG$2 in rename $1: nothing is left" "" "$(left)"
+	IN_RENAME=$(state_of_run)
 }
 for signal in INT TERM HUP; do
 	in_rename 1 "${signal}"
 	in_rename 2 "${signal}"
 done
+
+# fake_when COMMAND CONDITION SIGNAL - a COMMAND that, once, when CONDITION (a
+# command) holds, sends SIGNAL to the whole group and waits a little, so that it
+# is ended by it unless it is ignored; else it does what the real one does.
+fake_when() {
+	local real
+	real=$(PATH=${TEST_PATH} command -v "$1")
+	mkdir -p "${FIXTURE}/bin"
+	cat >"${FIXTURE}/bin/$1" <<END
+#!/bin/bash
+if [ ! -e '${FIXTURE}/bin/sent' ] && $2; then
+	: >'${FIXTURE}/bin/sent'
+	kill -$3 0
+	sleep 0.3
+fi
+exec ${real} "\$@"
+END
+	chmod 755 "${FIXTURE}/bin/$1"
+	PATH=${FIXTURE}/bin:${TEST_PATH}
+}
+
+# sent - whether the signal of fake_when was sent.
+sent() {
+	[ -e "${FIXTURE}/bin/sent" ] && echo sent || echo "not sent"
+}
+
+# after_yes COMMAND SIGNAL - a signal after the yes, in a COMMAND that looks at
+# what there is before the first cp: nothing is copied, and the next run offers it
+# again.
+after_yes() {
+	local name="SIG$2 in $1 after the yes"
+	new_run
+	fake_when "$1" "[ -e '${FIXTURE}/answered' ]" "$2"
+	run_background
+	: >"${FIXTURE}/answered"
+	(printf 'y\n' >&5)
+	run_end
+	assert_equal "${name}: it came" "sent" "$(sent)"
+	assert_equal "${name}: failed" "2 failed" "${STATUS} $(state_get result_kernel)"
+	case "$(state_get reason_kernel)" in
+	"${POINTS//@R@/"${R}"}; nothing was copied: stopped by a signal" | \
+		"${POINTS//@R@/"${R}"}; no file was replaced: stopped by a signal")
+		pass "${name}: the reason"
+		;;
+	*) fail "${name}: the reason" "$(state_get reason_kernel)" ;;
+	esac
+	unfake
+	unchanged "${name}"
+	next_run
+	run_with $'y\ny\n' --accepted=reboot-pending,run-interrupted
+	assert_equal "${name}: offered again" "1 completed-with-warnings  fixed 1" "$(result)"
+}
+for signal in INT TERM HUP; do
+	for name in grep cmp sha256sum stat; do
+		after_yes "${name}" "${signal}"
+	done
+done
+
+# after_rename COMMAND SIGNAL - a signal after the last rename, in a COMMAND that
+# the check after the copy runs: the files are right, and that is the verdict.
+after_rename() {
+	local name="SIG$2 in $1 after the renames"
+	new_run
+	fake_when "$1" "/usr/bin/grep -q '7\.3\.7' '${IMAGE}'" "$2"
+	run_background
+	(printf 'y\n' >&5)
+	run_end
+	assert_equal "${name}: it came" "sent" "$(sent)"
+	unfake
+	assert_equal "${name}: both files" "kernel 7.3.7 initrd 7.3.7" \
+		"$(cat "${IMAGE}") $(cat "${INITRD}")"
+	assert_equal "${name}: fixed" "fixed ${OK_NEW#*$'\n'}" \
+		"$(state_get result_kernel) $(state_get reason_kernel)"
+	assert_equal "${name}: a restart" 1 "$(state_get restart_needed)"
+	assert_equal "${name}: the sums of the new files" "$(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" \
+		"$(state_get elilo_sums)"
+	assert_equal "${name}: nothing is left" "" "$(left)"
+	assert_equal "${name}: the run ends as after a signal in a rename" "${IN_RENAME}" "$(state_of_run)"
+	next_run
+	run_with $'y\n' --accepted=reboot-pending,run-interrupted
+	assert_equal "${name}: the next run has nothing to do" "0 completed  none 0" "$(result)"
+}
+for signal in INT TERM HUP; do
+	for name in sync grep cmp; do
+		after_rename "${name}" "${signal}"
+	done
+done
+
+# A signal in what root_step_kernel does after the verdict.
+new_run
+fake_when sha256sum "/usr/bin/grep -q '7\.3\.7' '${IMAGE}'" INT
+run_background
+(printf 'y\n' >&5)
+run_end
+assert_equal "SIGINT in the sums after fixed: it came" sent "$(sent)"
+unfake
+assert_equal "SIGINT in the sums after fixed" "fixed $(sums_of "${KERNEL_NEW}" "${INITRD_NEW}")" \
+	"$(state_get result_kernel) $(state_get elilo_sums)"
+
 # While what was copied is removed after a failure.
 new_run
 fake cp 2 '*.slack-update' 'exit 1'
