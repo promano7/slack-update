@@ -853,7 +853,7 @@ of them again.
 | The previous run did not finish | warn |
 | `CHECKGPG=off` | warn |
 | A graphical session; no AC power; `.new` files left from before | info |
-| With ELILO: `elilo.conf` is not understood; what ELILO boots is not the kernel of an installed package with its modules and initrd; after a kernel change the copy to the EFI partition is yours, and why (see "ELILO") | info |
+| With ELILO: `elilo.conf` is not understood; do not restart the machine yet, as ELILO does not boot the installed kernel of the package that its default entry follows; what ELILO boots is not the kernel of an installed package with its modules and initrd; after a kernel change the copy to the EFI partition is yours, and why (see "ELILO") | info |
 
 The mirror is the one line of `/etc/slackpkg/mirrors` that slackpkg itself
 uses, read by slackpkg's own rule: blanks at both ends are removed, a line with
@@ -1042,14 +1042,15 @@ changes.
 
 A kernel that you upgrade outside of a run, with slackpkg by hand for example, is not copied
 by anything. Run `slack-update upgrade` before you restart, and answer yes to its warning
-that a reboot is pending. At its start it sees that the kernel of an entry that follows a
-package is neither the installed one of that package nor another installed kernel with its
-modules and initrd (a `kernel-backup`, for example). Then it checks what ELILO boots, with
-"what ELILO boots is not the installed kernel of the package NAME" as the reason, and offers
-the copy, also when there is nothing to upgrade. It does not do so for an initrd alone, for
-an entry that follows no package, or when the package is not installed, is installed twice
-or has no kernel in `/boot`: then copy by hand before you restart (the commands are at the
-end of "What is not followed").
+that a reboot is pending: a `Note:` before it says not to restart yet (when your user
+cannot read the files, the root phase says so). At its start it sees that the kernel of an
+entry that follows a package is neither the installed one of that package nor another
+installed kernel with its modules and initrd (a `kernel-backup`, for example). Then it
+checks what ELILO boots, with "what ELILO boots is not the installed kernel of the package
+NAME" as the reason, and offers the copy, also when there is nothing to upgrade. It does
+not do so for an initrd alone, for an entry that follows no package, or when the package is
+not installed, is installed twice or has no kernel in `/boot`: then copy by hand before you
+restart (the commands are at the end of "What is not followed").
 
 **The question.** When the copy can be made, the root phase asks:
 

@@ -232,8 +232,11 @@ installed record. The user upgraded the kernel outside of a run, and no run woul
 change of it: with "nothing to do" the next boot would have no modules, the failure above.
 Only a kernel that differs counts. An initrd that was made again boots, and so does the
 kernel of `make-kernel-backup` with its modules and initrd. When there is no such record or
-there are several, or a file is not there or cannot be read, it is not owed for this. The
-front end needs nothing for it: `upgrade` runs the root phase also when nothing is pending.
+there are several, or a file is not there or cannot be read, it is not owed for this.
+`upgrade` runs the root phase also when nothing is pending, so the front end does not decide
+it. **[author]** The pre-flight says it too (`elilo-old`, on 2026-12-01), as the question
+about the pending reboot comes before the run: who answers no and restarts would boot the
+old kernel. Its findings without a question are printed before the first question.
 
 **Pre-flight**, after the gate, only with `elilo-efi`, as information without a question:
 
@@ -242,6 +245,7 @@ front end needs nothing for it: `upgrade` runs the root phase also when nothing 
 | `elilo.conf` is not understood, with the line | `elilo-conf` |
 | The default image follows none: after a kernel change the copy is yours | `elilo-manual` |
 | It follows none and is not complete for any installed kernel: what it boots is not the kernel of an installed package with its modules and initrd | `elilo-unknown` |
+| It follows a package, and its kernel is neither the installed one nor complete for another record (the paragraph above): do not restart yet | `elilo-old` |
 | It follows a package, and the copy could not be made (its conditions, below) | `elilo-manual` |
 
 A front end that cannot read `run-state` or the files says nothing; the root phase does.

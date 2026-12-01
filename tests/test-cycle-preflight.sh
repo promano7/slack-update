@@ -503,6 +503,73 @@ printf '%s\n' 'image=vmlinuz' 'label=two' >>"${CONF}"
 elilo_pf "another image" elilo-manual \
 	"$(elilo_manual 'another entry of elilo.conf has one of its files with another one')"
 
+# A kernel that was upgraded outside of a run.
+
+# elilo_hand - a fixture whose entry follows kernel-generic, which is 7.3.7 now;
+# the EFI partition and the running kernel are still those of 7.3.4.
+elilo_hand() {
+	elilo_new
+	elilo_state kernel-generic \
+		"$(sha256sum <"${R}/boot/efi/EFI/Slackware/vmlinuz" | cut -c 1-64):$(sha256sum <"${R}/boot/efi/EFI/Slackware/initrd.gz" | cut -c 1-64)"
+	pkg_remove kernel-generic-7.3.4-x86_64-1
+	rm -rf "${R:?}/lib/modules/7.3.4" "${R:?}/boot/vmlinuz-7.3.4" "${R:?}/boot/initrd-7.3.4.img"
+	pkg_add kernel-generic-7.3.7-x86_64-1 boot/vmlinuz-7.3.7 lib/modules/7.3.7/
+	mkdir -p "${R}/lib/modules/7.3.7"
+	printf 'kernel 7.3.7\n' >"${R}/boot/vmlinuz-7.3.7"
+	printf 'initrd 7.3.7\n' >"${R}/boot/initrd-7.3.7.img"
+}
+
+# elilo_backup - the package that make-kernel-backup makes of the kernel 7.3.4.
+elilo_backup() {
+	pkg_add kernel-backup-7.3.4-x86_64-1 boot/vmlinuz-7.3.4 lib/modules/7.3.4/
+	mkdir -p "${R}/lib/modules/7.3.4"
+	printf 'kernel 7.3.4\n' >"${R}/boot/vmlinuz-7.3.4"
+	printf 'initrd 7.3.4\n' >"${R}/boot/initrd-7.3.4.img"
+}
+OLD='do not restart the machine yet: ELILO does not boot the installed kernel of the package kernel-generic, and the modules of the kernel that it boots may be gone, so the machine may not start; this run checks it, and offers to copy the installed kernel to the EFI partition when that can be done. If you are asked about a pending reboot, answer yes to go on'
+elilo_hand
+elilo_pf "upgraded outside of a run" elilo-old "${OLD}"
+for mode in user root; do
+	pf "${mode}"
+	assert_equal "ELILO, upgraded outside of a run: before the pending reboot, ${mode}" \
+		"elilo-old reboot-pending " \
+		"$(printf '%s\n' "${OUT}" | cut -f2 | grep -E '^(elilo-old|reboot-pending)$' | tr '\n' ' ')"
+done
+sed -i 's/^state=.*/state=failed/; $aresult_kernel=declined' "${R}/var/lib/slack-update/run-state"
+elilo_pf "upgraded outside of a run, and a no" elilo-old "${OLD}"
+esp_mount ro
+pf root
+assert_equal "ELILO, upgraded outside of a run, and no copy: both" \
+	"info elilo-old info elilo-manual " "$(elilo_findings)"
+elilo_hand
+elilo_backup
+elilo_pf "upgraded outside of a run, a backup" ""
+rmdir "${R:?}/lib/modules/7.3.4"
+elilo_pf "upgraded outside of a run, a backup without modules" elilo-old "${OLD}"
+elilo_hand
+esp_file EFI/Slackware/vmlinuz 'kernel 7.3.7'
+elilo_pf "upgraded outside of a run, the kernel was copied" ""
+elilo_new
+printf 'made again\n' >"${R}/boot/initrd-7.3.4.img"
+elilo_state kernel-generic \
+	"$(sha256sum <"${R}/boot/efi/EFI/Slackware/vmlinuz" | cut -c 1-64):$(sha256sum <"${R}/boot/efi/EFI/Slackware/initrd.gz" | cut -c 1-64)"
+elilo_pf "only the initrd was made again" ""
+elilo_hand
+pkg_add kernel-generic-7.3.8-x86_64-1 boot/vmlinuz-7.3.8 lib/modules/7.3.8/
+elilo_pf "upgraded outside of a run, several records" ""
+elilo_hand
+pkg_remove kernel-generic-7.3.7-x86_64-1
+elilo_pf "upgraded outside of a run, no record" ""
+elilo_hand
+rm "${R:?}/boot/vmlinuz-7.3.7"
+elilo_pf "upgraded outside of a run, no kernel in /boot" ""
+elilo_hand
+rm "${R:?}/var/lib/slack-update/run-state"
+elilo_pf "upgraded outside of a run, nothing is followed" elilo-unknown "${UNKNOWN}"
+elilo_hand
+rm -r "${R:?}/sys/firmware/efi/efivars" "${R:?}/boot/efi/EFI/Slackware"
+elilo_pf "upgraded outside of a run, GRUB" ""
+
 # What a normal user cannot read is left to the root phase.
 if [ "${EUID}" -ne 0 ]; then
 	# unread NAME FILE CODE - user mode says nothing when FILE cannot be read,
@@ -533,6 +600,13 @@ if [ "${EUID}" -ne 0 ]; then
 		var/lib/pkgtools/packages var/lib/slack-update/run-state var/lib/slack-update \
 		var/lib/pkgtools/packages/kernel-generic-7.3.4-x86_64-1; do
 		unread "${file}" "${R}/${file}" elilo-unknown
+	done
+	elilo_hand
+	elilo_backup
+	rmdir "${R:?}/lib/modules/7.3.4"
+	for file in boot/efi/EFI/Slackware/vmlinuz boot/vmlinuz-7.3.7 boot/vmlinuz-7.3.4 \
+		boot/efi lib/modules var/lib/slack-update/run-state var/lib/slack-update; do
+		unread "old kernel, ${file}" "${R}/${file}" elilo-old
 	done
 else
 	printf '# skipped: root can read every file\n'

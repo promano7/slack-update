@@ -842,14 +842,37 @@ program upgrade-all run ""
 run_with "${ANSWERS_OK}" upgrade
 assert_equal "ELILO, outside: the run before" "0 completed none" "$(elilo_result)"
 (eval "${outside_script}")
+NOTE="Note: do not restart the machine yet: ELILO does not boot the installed kernel of the package kernel-generic"
+assert_equal "ELILO, outside: no note in the run before" 0 "$(count "${NOTE}" "${OUT}")"
+# The note is read before the question, whose no starts no run.
+rm -f "${FAKE_SU_LOG}"
+printf 'n\n' >"${FIXTURE}/answers"
+OUT=$("${SLACK_UPDATE}" upgrade <"${FIXTURE}/answers" 2>&1)
+assert_equal "ELILO, outside: a no to the pending reboot" "3 " "$? $(logged "${FAKE_SU_LOG}")"
+assert_equal "ELILO, outside: the note and then the question" "note reboot question" \
+	"$(sed -n -e "s/^${NOTE}.*/note/p" -e 's/.*a reboot is pending.*/reboot/p' -e 's/^Continue anyway?.*/question/p' <<<"${OUT}" | paste -sd ' ')"
 rm -f "${FAKE_SLACKPKG_DIR}"/*.count
 run_with $'y\ny\nn\n\n' upgrade
 assert_equal "ELILO, outside: the next run asks, and a no" "2 failed declined" "$(elilo_result)"
+assert_equal "ELILO, outside: the note in both phases" 2 "$(count "${NOTE}" "${OUT}")"
 assert_contains "ELILO, outside, a no: do not restart" "Do not restart the machine" "$(summary)"
 rm -f "${FAKE_SLACKPKG_DIR}"/*.count
 run_with $'y\ny\ny\n\n' upgrade
 assert_equal "ELILO, outside: the run after it, and a yes" "1 completed-with-warnings fixed" "$(elilo_result)"
 assert_equal "ELILO, outside: the files" "kernel 7.3.7 initrd 7.3.7 " "$(on_esp)"
+rm -f "${FAKE_SLACKPKG_DIR}"/*.count
+run_with $'y\ny\n\n' upgrade
+assert_equal "ELILO, outside: the run after fixed" "0 completed none" "$(elilo_result)"
+assert_equal "ELILO, outside: no note after fixed" 0 "$(count "Note: do not restart" "${OUT}")"
+assert_contains "ELILO, outside: the pending reboot is still asked about" "a reboot is pending" "${ERR}"
+
+# The same with GRUB: no note.
+new_upgrade
+export FAKE_UNAME_R=7.3.1
+run_with $'y\ny\n\n' upgrade
+assert_contains "GRUB, a pending reboot" "a reboot is pending" "${ERR}"
+assert_equal "GRUB, a pending reboot: no word of ELILO" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -e ELILO -e 'Note: do not')"
+export FAKE_UNAME_R=7.3.4
 
 # What is refused, before the password.
 new_elilo

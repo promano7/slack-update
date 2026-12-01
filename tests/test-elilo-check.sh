@@ -685,6 +685,7 @@ not_owed() {
 	assert_equal "outside, $1: not owed" "0 completed  none 0 no" \
 		"$(result) $([ -e "${FAKE_COPY_LOG}" ] && echo yes || echo no)"
 	assert_equal "outside, $1: no word of it" 0 "$(printf '%s\n' "${OUT}" | grep -c 'What ELILO boots is checked')"
+	assert_equal "outside, $1: no note" 0 "$(printf '%s\n' "${OUT}" | grep -c '^Note: do not restart')"
 	assert_equal "outside, $1: what is followed" "${2-kernel-generic}" "$(state_get elilo_package)"
 }
 OUTSIDE="what ELILO boots is not the installed kernel of the package kernel-generic"
@@ -695,6 +696,8 @@ program upgrade-all run "cp '${STATE}' '${FIXTURE}/state-inside'"
 run_with $'y\n' --accepted=reboot-pending
 assert_equal "outside: offered, and a yes" "1 completed-with-warnings  fixed 1 yes" \
 	"$(result) $([ -s "${FAKE_COPY_LOG}" ] && echo yes)"
+assert_contains "outside: the note of the root phase" \
+	"Note: do not restart the machine yet: ELILO does not boot the installed kernel" "${OUT}"
 assert_contains "outside: the step says why" \
 	"What ELILO boots is checked, also without a kernel change: ${OUTSIDE}." "${OUT}"
 assert_equal "outside: owed in run-state until the check" "result_kernel=failed

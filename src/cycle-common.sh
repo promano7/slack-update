@@ -890,7 +890,8 @@ cycle_pf_power() {
 
 # cycle_pf_elilo MODE - info about the kernel that ELILO boots, only when ELILO is
 # the boot loader that is used: what slack-update will not do after a kernel
-# change. In the mode user nothing is said about files that the user cannot read;
+# change, and that a restart now would boot an old kernel. It is info, so it is
+# printed before every question, that of the pending reboot among them. In the mode user nothing is said about files that the user cannot read;
 # the root phase says it.
 cycle_pf_elilo() {
 	local mode=$1 why
@@ -908,6 +909,8 @@ cycle_pf_elilo() {
 	elilo_follow
 	why=${EF_WHY}
 	if [ -n "${EF_PACKAGE}" ]; then
+		! elilo_outdated || cycle_pf_emit info elilo-old \
+			"do not restart the machine yet: ELILO does not boot the installed kernel of the package ${EF_PACKAGE}, and the modules of the kernel that it boots may be gone, so the machine may not start; this run checks it, and offers to copy the installed kernel to the EFI partition when that can be done. If you are asked about a pending reboot, answer yes to go on"
 		elilo_copy_possible && return 0
 		why=${EF_WHY}
 	elif [ "${EI_STATE}" != complete ]; then
