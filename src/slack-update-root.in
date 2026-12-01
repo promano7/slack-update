@@ -565,10 +565,13 @@ root_kernel_restart_needed() {
 root_unsignalled() {
 	local try rc=1
 	for try in 1 2 3 4 5; do
-		(
-			trap '' INT TERM HUP
-			"$@"
-		)
+		# The shell would say that the subshell was ended; what it writes is kept.
+		{
+			(
+				trap '' INT TERM HUP
+				"$@"
+			) 2>&3 3>&-
+		} 3>&2 2>/dev/null
 		rc=$?
 		[ "${rc}" -gt 128 ] || break
 	done

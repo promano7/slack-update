@@ -606,8 +606,9 @@ cycle_state_read() {
 # read last, and write the whole file: to run-state.tmp.PID, then renamed,
 # mode 0644. Root phase only. Return 1 and write nothing for an unknown key,
 # a value with a newline or a carriage return, or a state directory that is
-# not owned by the effective user or can be written by others. In the last case
-# the RS_* values have the arguments all the same, so that a later write has them.
+# not owned by the effective user or can be written by others. Unless it is for an
+# argument, the RS_* values have the arguments after a write that failed too, so that
+# a later one has them.
 # No signal may lose a result: the file is written by a subshell that ignores them,
 # also for its commands, and again when one came just before it did.
 cycle_state_write() {
@@ -632,10 +633,13 @@ cycle_state_write() {
 		printf -v "RS_${key^^}" '%s' "${arg#*=}"
 	done
 	for try in 1 2 3 4 5; do
-		(
-			trap '' INT TERM HUP
-			cycle_state_file
-		)
+		# The shell would say that the subshell was ended; what it writes is kept.
+		{
+			(
+				trap '' INT TERM HUP
+				cycle_state_file
+			) 2>&3 3>&-
+		} 3>&2 2>/dev/null
 		rc=$?
 		[ "${rc}" -gt 128 ] || break
 	done

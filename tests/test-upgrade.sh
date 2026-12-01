@@ -711,15 +711,89 @@ FILE="$(dirname "$(state_get journal)")/kernel-by-hand.txt"
 assert_equal "GRUB, declined: the file" "update-grub" "$(grep -v '^# ' "${FILE}")"
 assert_contains "GRUB, declined: the line after the session" "Do not restart the machine yet" "$(after_session)"
 
-# A Ctrl+C that ends a wait for tee, which has ended by then: the summary is good.
-new_upgrade
-sed -e '0,/wait "\${pid}"$/s|^\(\t*\)wait "\${pid}"$|\1sleep 0.3; (exit 130)|' "${SLACK_UPDATE}" >"${FIXTURE}/bin/slack-update"
-assert_equal "a wait that is ended: the program of the test" 1 \
-	"$(grep -c '(exit 130)$' "${FIXTURE}/bin/slack-update")"
-chmod 755 "${FIXTURE}/bin/slack-update"
-SLACK_UPDATE="${FIXTURE}/bin/slack-update" run_with "${ANSWERS_OK}" upgrade
-assert_equal "a wait that is ended: exit 0" 0 "${STATUS}"
-saved_is "a wait that is ended"
+# The saving alone, many times, with the functions of the program and a summary of
+# the test. SAVE_CALLS calls; SAVE_KILL is the target of the signals ($$ or 0, the
+# whole group), or empty; a tee in SAVE_PATH comes first.
+cat >"${FIXTURE_BASE_TMP}/save.$$" <<'END'
+#!/bin/bash
+. "$1"
+dir=$2
+upgrade_summary() {
+	printf 'one %s\n' "${call}"
+	# Another process that the shell knows after tee. What it prints is not used, as
+	# a signal to the group can end it.
+	: < <(printf 'x\n')
+	printf 'two\nthree\n'
+}
+trap ':' INT
+if [ -n "${SAVE_KILL}" ]; then
+	(
+		trap '' INT
+		while kill -0 "$$" && kill -INT -- "${SAVE_KILL/main/$$}"; do
+			sleep "0.00$((RANDOM % 9))"
+		done 2>/dev/null
+	) &
+	killer=$!
+fi
+good=0 refused=0 wrong=0
+[ -z "${SAVE_PATH:-}" ] || PATH=${SAVE_PATH}:${PATH}
+for ((call = 0; call < SAVE_CALLS; call++)); do
+	UPGRADE_SAVED=""
+	upgrade_summary_save "${dir}" >>"${dir}.out"
+	if [ "${UPGRADE_SAVED}" = 1 ]; then
+		text=""
+		while IFS= read -r line; do
+			text+="${line}|"
+		done <"${dir}/upgrade-summary.txt"
+		case "${text}" in
+		"one ${call}|two|three|This summary is saved in ${dir}/upgrade-summary.txt|") good=$((good + 1)) ;;
+		*) wrong=$((wrong + 1)) ;;
+		esac
+	elif [ ! -e "${dir}/upgrade-summary.txt" ]; then
+		refused=$((refused + 1))
+	else
+		wrong=$((wrong + 1))
+	fi
+done
+trap '' INT
+[ -z "${SAVE_KILL}" ] || { kill -KILL "${killer}"; wait "${killer}"; } 2>/dev/null
+printf '%s good, %s refused, %s wrong, %s left\n' "${good}" "${refused}" "${wrong}" \
+	"$(find "${dir}" -name 'upgrade-summary.txt.*' | grep -c '')" >"${dir}.result"
+END
+sed '$d' "${SLACK_UPDATE}" >"${FIXTURE_BASE_TMP}/functions.$$"
+
+# save_calls NAME CALLS KILL EXPECTED [TEE] - the result of the calls, with a tee
+# that is the script TEE.
+save_calls() {
+	new_upgrade
+	mkdir -p "${FIXTURE}/save" "${FIXTURE}/tee"
+	if [ -n "${5:-}" ]; then
+		printf '#!/bin/bash\n%s\n' "$5" >"${FIXTURE}/tee/tee"
+		chmod 755 "${FIXTURE}/tee/tee"
+	fi
+	set -m
+	LC_ALL=C SAVE_CALLS=$2 SAVE_KILL=$3 SAVE_PATH="${FIXTURE}/tee" bash "${FIXTURE_BASE_TMP}/save.$$" \
+		"${FIXTURE_BASE_TMP}/functions.$$" "${FIXTURE}/save" 2>"${FIXTURE}/save.err" &
+	wait "$!"
+	set +m
+	assert_equal "saving, $1" "$4" "$(cat "${FIXTURE}/save.result" 2>&1)"
+	assert_equal "saving, $1: no word of bash" 0 "$(grep -c -e 'not a child' -e 'line [0-9]*:' "${FIXTURE}/save.err")"
+}
+save_calls "no signal" 20 "" "20 good, 0 refused, 0 wrong, 0 left"
+save_calls "Ctrl+C all the time" 300 main "300 good, 0 refused, 0 wrong, 0 left"
+save_calls "Ctrl+C all the time, for the whole group" 100 0 "100 good, 0 refused, 0 wrong, 0 left"
+for target in "" main 0; do
+	save_calls "a tee that fails, signals for '${target}'" 10 "${target}" "0 good, 10 refused, 0 wrong, 0 left" \
+		'/usr/bin/tee "$@"; exit 1'
+	save_calls "a tee that is killed, signals for '${target}'" 10 "${target}" "0 good, 10 refused, 0 wrong, 0 left" \
+		'/usr/bin/tee "$@"; kill -KILL $$'
+	save_calls "a slow tee, signals for '${target}'" 3 "${target}" "3 good, 0 refused, 0 wrong, 0 left" \
+		'/usr/bin/tee "$@"; for i in 1 2 3 4 5 6; do sleep 0.1; done; exit 0'
+done
+# The recorder is killed with its tee: no status.
+save_calls "a recorder that is killed" 5 "" "0 good, 5 refused, 0 wrong, 0 left" \
+	'/usr/bin/tee "$@"; kill -KILL "${PPID}" $$'
+rm -f "${FIXTURE_BASE_TMP}/save.$$" "${FIXTURE_BASE_TMP}/functions.$$"
 
 # A summary that cannot be saved.
 new_upgrade

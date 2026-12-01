@@ -3676,48 +3676,66 @@ upgrade_summary() {
 # upgrade_summary_save DIR - print the summary (upgrade_summary, in this shell, as it
 # sets variables) and save what it prints as upgrade-summary.txt in DIR, through a
 # temporary file and a rename. UPGRADE_SAVED is 1 when it was saved. The terminal gets
-# it as it is printed, whatever happens to the file.
+# it as it is printed, whatever happens to the file. SIGINT is ignored here, but not by
+# the summary and its commands, which have the handler of upgrade_in_session.
 upgrade_summary_save() {
-	local file=$1/upgrade-summary.txt tmp="$1/upgrade-summary.txt.tmp.$$" out pid rc line try
+	local file=$1/upgrade-summary.txt tmp="$1/upgrade-summary.txt.tmp.$$" out pid rc try
+	local line status=""
 	UPGRADE_SAVED=0
+	trap '' INT
 	if (
 		umask 077
 		rm -f -- "${file}".tmp.* && : >"${tmp}"
 	) 2>/dev/null; then
 		# A Ctrl+C is not for tee: a summary without a reader would be lost. Both
-		# traps are needed (root_kernel_records).
+		# traps are needed (root_kernel_records). The outer shell is the one that
+		# waits for tee and records its status: what wait says here can be that of
+		# a signal, or that it does not know the process any more.
 		exec {out}>&1 > >(
 			trap '' INT TERM HUP
 			(
 				trap '' INT TERM HUP
 				exec tee -- "${tmp}"
 			)
+			status=$?
+			umask 077
+			printf '%s\n' "${status}" >"${tmp}.status"
 		)
 		pid=$!
+		trap ':' INT
 		upgrade_summary
+		trap '' INT
 		exec >&"${out}" {out}>&-
-		wait "${pid}"
-		rc=$?
-		# A Ctrl+C ends a wait, not tee: the next one has its status.
-		for ((try = 0; rc > 128 && try < 100; try++)); do
-			wait "${pid}"
+		while :; do
+			wait "${pid}" 2>/dev/null
 			rc=$?
+			[ "${rc}" -gt 128 ] && kill -0 "${pid}" 2>/dev/null || break
 		done
+		# Should it not be known and still go on, for a minute at most.
+		for ((try = 0; try < 600; try++)); do
+			[ ! -s "${tmp}.status" ] && kill -0 "${pid}" 2>/dev/null || break
+			sleep 0.1
+		done
+		{ IFS= read -r status <"${tmp}.status"; } 2>/dev/null || status=""
 		printf -v line 'This summary is saved in %s' "${file//[[:cntrl:]]/"?"}"
-		if [ "${rc}" -eq 0 ] && { printf '%s\n' "${line}" >>"${tmp}"; } 2>/dev/null &&
+		if [ "${status}" = 0 ] && { printf '%s\n' "${line}" >>"${tmp}"; } 2>/dev/null &&
 			mv -fT -- "${tmp}" "${file}" 2>/dev/null; then
 			printf '%s\n' "${line}"
 			UPGRADE_SAVED=1
-			return 0
 		fi
-		# That of an earlier run would be taken for this one.
-		rm -f -- "${tmp}" "${file}" 2>/dev/null
 	else
+		trap ':' INT
 		upgrade_summary
-		rm -f -- "${file}" 2>/dev/null
+		trap '' INT
 	fi
-	printf '%s: warning: the summary could not be saved in %s\n' \
-		"${PROGRAM_NAME}" "${file//[[:cntrl:]]/"?"}" >&2
+	if [ "${UPGRADE_SAVED}" -eq 0 ]; then
+		# That of an earlier run would be taken for this one.
+		rm -f -- "${file}" 2>/dev/null
+		printf '%s: warning: the summary could not be saved in %s\n' \
+			"${PROGRAM_NAME}" "${file//[[:cntrl:]]/"?"}" >&2
+	fi
+	rm -f -- "${tmp}" "${tmp}.status" 2>/dev/null
+	trap ':' INT
 	return 0
 }
 
