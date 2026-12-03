@@ -1720,7 +1720,7 @@ versioned_run() {
 }
 versioned_run
 EDIT_FIRST="Edit ${CONF} too, after the commands below: in its default entry, replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line) and initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start the old kernel, whose modules are gone."
-TELL="If it says failed, the copy or the edit is missing. It cannot confirm the edit before the restart and says unchecked then: so look once more that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
+TELL="If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: run the cmp commands above again, which must print nothing, and look that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
 TELL_USER="${AGAIN}. ${TELL}"
 TELL_ROOT="${AGAIN} (with --sudo when you use sudo). ${TELL}"
 for where in summary root file; do
@@ -1745,7 +1745,7 @@ assert_contains "versions, root phase: what the next run can tell" "slack-update
 assert_equal "versions, file: what the next run can tell, last" "# ${TELL_ROOT}" "$(tail -n 1 "${FILE}")"
 assert_equal "versions, file: said once" 1 "$(grep -c 'upgrade again' "${FILE}")"
 assert_equal "versions, after the session" \
-	"${AGAIN}. If it says failed, the copy or the edit is missing. It cannot confirm the edit of elilo.conf before the restart: look once more at its default entry, as the summary says." \
+	"${AGAIN}. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: check both, as the summary says." \
 	"$(after_session | sed -n 2p)"
 assert_equal "versions, after the session: no promise that it checks" 0 "$(after_session | grep -c 'it checks the kernel again')"
 # Only the kernel is new.
@@ -1754,11 +1754,18 @@ assert_contains "versions, one file: the edit" \
 	"  Edit ${CONF} too, after the commands below: in its default entry, replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line). Copying alone" "${ADVICE}"
 assert_contains "versions, one file: then edit" "  Then edit ${CONF}: its default entry must name the new file, vmlinuz-7.3.7." "${ADVICE}"
 assert_contains "versions, one file: what the next run can tell" \
-	"so look once more that the image= line of the default entry of ${CONF} names vmlinuz-7.3.7." "${SUMMARY}"
+	"and look that the image= line of the default entry of ${CONF} names vmlinuz-7.3.7." "${SUMMARY}"
+# Only the initrd is new: the kernel there is that of 7.3.7 already.
+versioned_run 'printf "kernel 7.3.7\n" >"${R}/boot/efi/EFI/Slackware/vmlinuz-7.3.4"'
+assert_contains "versions, only the initrd: the edit" \
+	"  Edit ${CONF} too, after the commands below: in its default entry, replace initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start with the old initrd, made for a kernel whose modules are gone." \
+	"${ADVICE}"
+assert_contains "versions, only the initrd: what the next run can tell" \
+	"and look that the initrd= line of the default entry of ${CONF} names initrd-7.3.7.img." "${SUMMARY}"
 
-# What the next run says when it was all done (test E2 on the clone), and when the
-# edit was forgotten.
-for edit in yes no; do
+# What the next run says when it was all done (test E2 on the clone), when the edit
+# was forgotten, and when the copy was.
+for edit in yes no copy-no; do
 	new_run
 	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
 	mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
@@ -1766,7 +1773,7 @@ for edit in yes no; do
 	sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"
 	run_with $'y\ny\n'
 	FILE=$(by_hand)
-	paste_file "versions, the commands, edit ${edit}"
+	[ "${edit}" = copy-no ] || paste_file "versions, the commands, edit ${edit}"
 	[ "${edit}" = no ] || sed -i -e "s/-7\.3\.4/-7.3.7/" "${CONF}"
 	next_run
 	run_with $'y\ny\n' --accepted=reboot-pending
@@ -1775,8 +1782,13 @@ for edit in yes no; do
 		assert_equal "versions, all done: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
 		assert_equal "versions, all done: why it cannot tell" \
 			"this system was not booted from the default entry of ${CONF}" "$(state_get reason_kernel)"
-	else
+	elif [ "${edit}" = no ]; then
 		assert_equal "versions, the edit forgotten: the next run" "2 failed kernel failed 0" "$(result)"
+	else
+		# Unchecked as well: the texts before say that it confirms neither.
+		assert_equal "versions, the copy forgotten: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
+		assert_contains "versions, the copy forgotten: what it says" \
+			"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.7" "$(state_get reason_kernel)"
 	fi
 done
 

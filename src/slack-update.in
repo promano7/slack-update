@@ -2901,8 +2901,9 @@ upgrade_end_lines() {
 		ADVICE_UPGRADE="${PROGRAM_NAME} upgrade${END_SUDO:+ --sudo}"
 		advice_again
 		if [ "${END_EDIT}" = 1 ]; then
-			# The names are in the summary; the next run cannot confirm an edit.
-			printf 'When you are done, and before you restart the machine, run %s. If it says failed, the copy or the edit is missing. It cannot confirm the edit of elilo.conf before the restart: look once more at its default entry, as the summary says.\n' \
+			# The names are in the summary. The next run cannot confirm an edit, and
+			# not the copy then either.
+			printf 'When you are done, and before you restart the machine, run %s. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: check both, as the summary says.\n' \
 				"${ADVICE_AGAIN}"
 		else
 			printf '%s\n' "${ADVICE_CHECK}"

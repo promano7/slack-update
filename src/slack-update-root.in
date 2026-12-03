@@ -1876,7 +1876,7 @@ root_kernel_by_hand_text() {
 	case "${RS_BOOTLOADER}" in
 	elilo-efi) elilo_advice "${verdict}" "$@" >/dev/null ;;
 	grub-efi) grub_advice "$@" >/dev/null ;;
-	*) root_unknown_advice ;;
+	*) root_unknown_advice >/dev/null ;;
 	esac
 	if [ "${verdict}" = unchecked ]; then
 		advice_text "Before you restart the machine, check this:"

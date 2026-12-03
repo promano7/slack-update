@@ -361,9 +361,10 @@ are accepted and said in the manual.
   shell of root, it is a comment and says "as yourself". Not after `unchecked`, as that run
   checks again only after a kernel change. Texts only.
   Review of the same day: with versions in the names the next run cannot confirm an edit
-  before the restart (right, half or a typo: all `unchecked`; only `failed` is sure), so
-  that case does not say "it checks the kernel again" but what it can tell, and to look
-  at the `image=` and `initrd=` lines once more. The edit line says what to replace, in which
+  before the restart (right, half or a typo, and an edit without the copy: all `unchecked`;
+  only `failed` is sure), so that case does not say "it checks the kernel again" but what
+  it can tell: after `unchecked` run the `cmp` commands again and look at the `image=` and
+  `initrd=` lines. The edit line says what to replace, in which
   line. What is said to the user (run it again) stands outside of what is done as root. A
   change that would compare the files of an edited entry before a restart is for the
   author to decide later (Ruling 29).

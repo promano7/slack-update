@@ -1505,9 +1505,14 @@ elilo_advice_text() {
 	if [ "${version}" -eq 1 ] && [ "${copy}" -eq 1 ] && [ "${#sources[@]}" -gt 0 ] &&
 		[ "${result}" != unchecked ]; then
 		elilo_new_names
-		advice_text "Edit ${conf} too, after the commands below: in its default entry, ${EL_EDITS}. Copying alone is not enough: the machine would start the old kernel, whose modules are gone."
+		if [ "${EL_KERNEL}" -eq 1 ]; then
+			word="the machine would start the old kernel, whose modules are gone"
+		else
+			word="the machine would start with the old initrd, made for a kernel whose modules are gone"
+		fi
+		advice_text "Edit ${conf} too, after the commands below: in its default entry, ${EL_EDITS}. Copying alone is not enough: ${word}."
 		advice_again
-		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says failed, the copy or the edit is missing. It cannot confirm the edit before the restart and says unchecked then: so look once more that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
+		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: run the cmp commands above again, which must print nothing, and look that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
 		ADVICE_KIND=edit
 	fi
 	# Of a check that did not finish nothing is known: the run is the simple way.
@@ -1627,14 +1632,16 @@ elilo_advice_text() {
 # elilo_new_names - about the files that elilo_advice_text copies under their new names
 # (its arrays sources and dests): set EL_TEXT to the new names, joined with "and",
 # EL_EDITS to what is replaced in which line of the entry, EL_LINES to those lines and
-# EL_VERB to "name" or, for one, "names".
+# EL_VERB to "name" or, for one, "names", and EL_KERNEL to 1 when the kernel is one of
+# them.
 elilo_new_names() {
 	local i line
-	EL_TEXT="" EL_EDITS="" EL_LINES="" EL_VERB=names
+	EL_TEXT="" EL_EDITS="" EL_LINES="" EL_VERB=names EL_KERNEL=0
 	for i in "${!sources[@]}"; do
 		line=image=
 		case "${sources[i]}" in
 		*/initrd-*) line=initrd= ;;
+		*) EL_KERNEL=1 ;;
 		esac
 		EL_TEXT+="${EL_TEXT:+ and }${sources[i]##*/}"
 		EL_EDITS+="${EL_EDITS:+ and }${dests[i]##*/} with ${sources[i]##*/} (${line} line)"

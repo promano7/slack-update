@@ -1057,11 +1057,12 @@ are also in a file (see "The file with the commands"). The next run checks again
 also without a kernel change, and offers the copy again when it can be made: so, when
 you have done it by hand, run `slack-update upgrade` again **before you restart**, as the
 texts say; it ends `ok` when the files are right and their names are the same as before.
-When the names have a version in them, so that `elilo.conf` was edited too, it can only
-say `failed`, when the copy or the edit is missing, or `unchecked`: a run cannot tell an
-edit that is right from a half one or a typo before the machine has been started from it.
-So look once more that the `image=` and `initrd=` lines of the default entry name the new
-files, as the texts say. After a check that did not finish (a
+When the names have a version in them, so that `elilo.conf` was edited too, `failed` says
+that the copy or the edit is missing, but `unchecked` confirms neither: a run cannot tell an
+edit that is right from a half one or a typo before the machine has been started from it,
+and after an edit without the copy it says `unchecked` too. So, as the texts say, run the
+`cmp` commands again (they must print nothing) and look that the `image=` and `initrd=`
+lines of the default entry name the new files. After a check that did not finish (a
 Ctrl+C at the question, for example) that is also the simplest way, and the texts say it
 first. When
 `elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
@@ -1125,8 +1126,9 @@ The copy is **not** offered, and the result is `failed`, when for example
   and the new names and their lines, before the commands: without the edit ELILO starts
   the old kernel, whose modules are gone, and the machine may not start properly. A run
   after the edit ends `unchecked` (with "this system was not booted from the default
-  entry" when it is right) until the machine has been restarted from it once; the next
-  run after that follows it again. Before that restart only `failed` says something sure;
+  entry" when it is right, and also when the copy is missing) until the machine has been
+  restarted from it once; the next run after that follows it again. Before that restart
+  only `failed` says something sure: see that `cmp` printed nothing;
 - another entry of `elilo.conf` names one of the files together with a different one;
 - `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
 - the package that it follows is not installed any more, is installed twice, or its
@@ -1436,7 +1438,8 @@ cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
 the names of the files, the first line of what to do says what to replace in `elilo.conf`,
 then the commands copy the new files under their new names, a line says the edit again, and
 the last one says what the next run can tell: `failed` when the copy or the edit is missing,
-and `unchecked` also when the edit is right, as it cannot confirm it before the restart. The
+and `unchecked` when it can confirm neither, also when both are right: then the `cmp`
+commands, run again, and the lines of `elilo.conf` are what tells. The
 sentence to run it again is then only at the end. After a check that did not finish, the
 first line after the points says that the simplest is to run `slack-update upgrade` again,
 and the rule for a copy by hand follows. After `unchecked` nothing says to run it again: that run checks again only
