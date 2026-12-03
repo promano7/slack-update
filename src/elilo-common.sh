@@ -1317,10 +1317,37 @@ advice_again() {
 	ADVICE_CHECK="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}: it checks the kernel again."
 }
 
-# advice_check_again - print ADVICE_CHECK as text.
-advice_check_again() {
-	advice_again
-	advice_text "${ADVICE_CHECK}"
+# The functions that print what to do by hand (elilo_advice, grub_advice) set what is
+# said to the user outside of it, as it is not done as root: ADVICE_BEFORE before the
+# heading, ADVICE_AFTER after the commands; empty for nothing. ADVICE_KIND is plain
+# when ADVICE_AFTER is ADVICE_CHECK, edit when it is about an edit of elilo.conf, said
+# when the advice says it otherwise, empty after unchecked.
+ADVICE_BEFORE=""
+ADVICE_AFTER=""
+ADVICE_KIND=""
+
+# advice_line PREFIX TEXT - print a line of text for the user: in the file a comment,
+# else with PREFIX before it.
+advice_line() {
+	if [ "${ADVICE_FILE}" -eq 1 ]; then
+		advice_text "$2"
+	else
+		printf '%s%s\n' "$1" "$2"
+	fi
+}
+
+# advice_block PREFIX HEADING FUNCTION ARGS... - print what FUNCTION (elilo_advice or
+# grub_advice) prints, after ADVICE_BEFORE and HEADING and before ADVICE_AFTER, which
+# a first call, that prints nothing, finds out. PREFIX is put before the lines of
+# text, HEADING too, as the root phase does on the screen.
+advice_block() {
+	local prefix=$1 heading=$2
+	shift 2
+	"$@" >/dev/null
+	[ -z "${ADVICE_BEFORE}" ] || advice_line "${prefix}" "${ADVICE_BEFORE}"
+	[ -z "${heading}" ] || advice_line "${prefix}" "${heading}"
+	"$@"
+	[ -z "${ADVICE_AFTER}" ] || advice_line "${prefix}" "${ADVICE_AFTER}"
 }
 
 # advice_where FILE - print the line that names kernel-by-hand.txt, FILE. Return 1
@@ -1355,33 +1382,36 @@ grub_advice() {
 		fi
 		advice_text "update-grub writes grub.cfg again for the installed kernels"
 		advice_command update-grub
-		advice_check_again
-		return 0
+	else
+		printf '  update-grub   writes grub.cfg again for the installed kernels\n'
+		[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
+		[ "${modules}" -eq 0 ] ||
+			printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
 	fi
-	printf '  update-grub   writes grub.cfg again for the installed kernels\n'
-	[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
-	[ "${modules}" -eq 0 ] ||
-		printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
-	advice_check_again
+	advice_again
+	ADVICE_BEFORE="" ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain
 }
 
 # elilo_advice RESULT POINT... - print what the user can do, as root, about the
 # POINTs of the check of ELILO whose result is RESULT (failed, declined or
-# unchecked), and after failed and declined that a run checks again
-# (advice_check_again). After unchecked the next run checks only after a kernel
-# change, so that is not said. The texts are all that the front end has, so the
+# unchecked), and set ADVICE_BEFORE, ADVICE_AFTER and ADVICE_KIND (advice_block).
+# After failed and declined that is to run slack-update upgrade again; after unchecked
+# the next run checks only after a kernel change, so that is not said. The texts are all that the front end has, so the
 # points are told by the words that root_elilo_check writes; the paths of those
 # that are used here are quoted, and cut out by those words, as they can have
 # blanks. A copy is named only where it makes a kernel and an initrd that fit: not
 # when the kernel of the package is not there, nor when it is not known.
 elilo_advice() {
-	ADVICE_SAID=0
+	ADVICE_BEFORE="" ADVICE_AFTER="" ADVICE_KIND=""
 	elilo_advice_text "$@"
-	[ "$1" = unchecked ] || [ "${ADVICE_SAID}" -eq 1 ] || advice_check_again
+	if [ "$1" != unchecked ] && [ -z "${ADVICE_KIND}" ]; then
+		advice_again
+		ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain
+	fi
 }
 
-# elilo_advice_text RESULT POINT... - what elilo_advice prints before that. It sets
-# ADVICE_SAID to 1 when it says to run slack-update upgrade again itself.
+# elilo_advice_text RESULT POINT... - what elilo_advice prints. It sets ADVICE_KIND
+# and the texts when they are not those of plain.
 elilo_advice_text() {
 	local result=$1 point word conf="" name package=${RS_ELILO_PACKAGE:-kernel-generic}
 	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
@@ -1470,22 +1500,21 @@ elilo_advice_text() {
 		dests+=("${EL_QUOTED}")
 	fi
 
-	# What a reader who stops after the commands has to know first.
-	if [ "${version}" -eq 1 ] && [ "${copy}" -eq 1 ] && [ "${#sources[@]}" -gt 0 ]; then
+	# What a reader who stops after the commands has to know first. After unchecked
+	# it is for the case that comes with the commands.
+	if [ "${version}" -eq 1 ] && [ "${copy}" -eq 1 ] && [ "${#sources[@]}" -gt 0 ] &&
+		[ "${result}" != unchecked ]; then
 		elilo_new_names
-		if [ "${result}" = unchecked ]; then
-			word="ELILO goes on starting what it starts now"
-		else
-			word="the machine starts the old kernel, whose modules are gone"
-		fi
-		advice_text "Copying is not enough here: after the copy, the default entry of ${conf} must name the new files, ${EL_TEXT}, or ${word}. So edit ${conf} after the commands below."
+		advice_text "Edit ${conf} too, after the commands below: in its default entry, ${EL_EDITS}. Copying alone is not enough: the machine would start the old kernel, whose modules are gone."
+		advice_again
+		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says failed, the copy or the edit is missing. It cannot confirm the edit before the restart and says unchecked then: so look once more that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
+		ADVICE_KIND=edit
 	fi
 	# Of a check that did not finish nothing is known: the run is the simple way.
 	if [ "${unknown}" -eq "$#" ] && [ "${result}" != unchecked ]; then
 		advice_again
-		advice_text "The simplest is to run ${ADVICE_AGAIN}: it checks the kernel again and offers the copy when it can be made."
-		advice_text "To do it by hand instead:"
-		ADVICE_SAID=1
+		ADVICE_BEFORE="The simplest is to run ${ADVICE_AGAIN}: it checks the kernel again and offers the copy when it can be made."
+		ADVICE_KIND=said
 	fi
 	if [ "${mount}" -eq 1 ]; then
 		advice_command 'mount /boot/efi'
@@ -1526,15 +1555,21 @@ elilo_advice_text() {
 		advice_about "makes ${name}"
 	done
 	if [ "${copy}" -eq 0 ]; then
-		advice_again
-		advice_text "Then, before you restart the machine, run ${ADVICE_AGAIN}: it checks the kernel again and offers the copy."
-		ADVICE_SAID=1
+		if [ "${result}" != unchecked ]; then
+			advice_again
+			ADVICE_AFTER="Then, before you restart the machine, run ${ADVICE_AGAIN}: it checks the kernel again and offers the copy."
+			ADVICE_KIND=said
+		fi
 		return 0
 	fi
 	[ "${#sources[@]}" -gt 0 ] || return 0
 
 	if [ "${result}" = unchecked ]; then
 		advice_text 'In case it should follow the kernel of Slackware, copy it there:'
+		if [ "${version}" -eq 1 ]; then
+			elilo_new_names
+			advice_text "In that case, edit ${conf} too, after the commands below: in its default entry, ${EL_EDITS}. Copying alone is not enough: ELILO would go on starting what it starts now."
+		fi
 	fi
 	if [ -n "${add}" ]; then
 		word=${add#no }
@@ -1581,16 +1616,34 @@ elilo_advice_text() {
 	advice_text 'cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again.'
 	if [ "${version}" -eq 1 ]; then
 		elilo_new_names
-		advice_text "Then edit ${conf}: its default entry must name the new files, ${EL_TEXT}."
+		if [ "${#sources[@]}" -eq 1 ]; then
+			advice_text "Then edit ${conf}: its default entry must name the new file, ${EL_TEXT}."
+		else
+			advice_text "Then edit ${conf}: its default entry must name the new files, ${EL_TEXT}."
+		fi
 	fi
 }
 
-# elilo_new_names - set EL_TEXT to the names of the files that elilo_advice_text copies
-# under their new names (its array sources), joined with "and".
+# elilo_new_names - about the files that elilo_advice_text copies under their new names
+# (its arrays sources and dests): set EL_TEXT to the new names, joined with "and",
+# EL_EDITS to what is replaced in which line of the entry, EL_LINES to those lines and
+# EL_VERB to "name" or, for one, "names".
 elilo_new_names() {
-	local name
-	EL_TEXT=""
-	for name in "${sources[@]}"; do
-		EL_TEXT+="${EL_TEXT:+ and }${name##*/}"
+	local i line
+	EL_TEXT="" EL_EDITS="" EL_LINES="" EL_VERB=names
+	for i in "${!sources[@]}"; do
+		line=image=
+		case "${sources[i]}" in
+		*/initrd-*) line=initrd= ;;
+		esac
+		EL_TEXT+="${EL_TEXT:+ and }${sources[i]##*/}"
+		EL_EDITS+="${EL_EDITS:+ and }${dests[i]##*/} with ${sources[i]##*/} (${line} line)"
+		EL_LINES+="${EL_LINES:+ and }${line}"
 	done
+	EL_EDITS="replace ${EL_EDITS}"
+	if [ "${#sources[@]}" -eq 1 ]; then
+		EL_LINES+=" line"
+	else
+		EL_LINES+=" lines" EL_VERB=name
+	fi
 }

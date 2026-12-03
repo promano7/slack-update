@@ -960,8 +960,9 @@ kernel changed in that run or the running kernel is not an installed one.
 So when you have fixed it by hand, **run `slack-update upgrade` again before you restart**
 (with `--sudo` when you use sudo), as yourself and not as root: it checks the kernel again
 even when you deselect every package or nothing is left to upgrade, and says `ok` when
-it is right. The texts of the run say so at the end of what to do, in the file of the
-commands and in the line after the session.
+it is right (with ELILO and versions in the names of its files, see "ELILO": it cannot
+confirm an edit of `elilo.conf` before the restart). The texts of the run say so after what
+to do, in the file of the commands and in the line after the session.
 
 Before that run asks anything, a `Note:` says so, in both parts: "do not restart the
 machine before this run has checked the kernel and the boot loader again", with why, and
@@ -1055,7 +1056,12 @@ they are known, with `sync` and one `cmp` for each copy, which shows that it is 
 are also in a file (see "The file with the commands"). The next run checks again,
 also without a kernel change, and offers the copy again when it can be made: so, when
 you have done it by hand, run `slack-update upgrade` again **before you restart**, as the
-texts say; it ends `ok` when the files are right. After a check that did not finish (a
+texts say; it ends `ok` when the files are right and their names are the same as before.
+When the names have a version in them, so that `elilo.conf` was edited too, it can only
+say `failed`, when the copy or the edit is missing, or `unchecked`: a run cannot tell an
+edit that is right from a half one or a typo before the machine has been started from it.
+So look once more that the `image=` and `initrd=` lines of the default entry name the new
+files, as the texts say. After a check that did not finish (a
 Ctrl+C at the question, for example) that is also the simplest way, and the texts say it
 first. When
 `elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
@@ -1115,11 +1121,12 @@ The copy is **not** offered, and the result is `failed`, when for example
   the run, or is not a regular file;
 - `/boot/efi` is mounted read-only, or is not mounted any more;
 - one of the names has a version in it (`vmlinuz-7.3.6`): then copying is not enough,
-  and `elilo.conf` has to be edited too. The first line of what to do says so, with the
-  new names, before the commands: without the edit ELILO starts the old kernel, whose
-  modules are gone, and the machine may not start properly. A run after the edit ends
-  `unchecked`, with "this system was not booted from the default entry", until the
-  machine has been restarted from it once; the next run after that follows it again;
+  and `elilo.conf` has to be edited too. The first line of what to do says so, with the old
+  and the new names and their lines, before the commands: without the edit ELILO starts
+  the old kernel, whose modules are gone, and the machine may not start properly. A run
+  after the edit ends `unchecked` (with "this system was not booted from the default
+  entry" when it is right) until the machine has been restarted from it once; the next
+  run after that follows it again. Before that restart only `failed` says something sure;
 - another entry of `elilo.conf` names one of the files together with a different one;
 - `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
 - the package that it follows is not installed any more, is installed twice, or its
@@ -1426,11 +1433,13 @@ cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
 ```
 
 `slack-update upgrade` is never a command there: run it as yourself. With a version in
-the names of the files, the first line of what to do says that `elilo.conf` has to be
-edited, with the new names, then the commands copy the new files under their new names,
-and the last line says the edit again. After a check that did not finish, the first line
-says that the simplest is to run `slack-update upgrade` again, and the rule for a copy by
-hand follows. After `unchecked` nothing says to run it again: that run checks again only
+the names of the files, the first line of what to do says what to replace in `elilo.conf`,
+then the commands copy the new files under their new names, a line says the edit again, and
+the last one says what the next run can tell: `failed` when the copy or the edit is missing,
+and `unchecked` also when the edit is right, as it cannot confirm it before the restart. The
+sentence to run it again is then only at the end. After a check that did not finish, the
+first line after the points says that the simplest is to run `slack-update upgrade` again,
+and the rule for a copy by hand follows. After `unchecked` nothing says to run it again: that run checks again only
 after a kernel change. Where no command is known there are only comments. When the file cannot be written, the root phase says so, and nothing else
 changes.
 
@@ -1474,7 +1483,7 @@ example, is not covered.
 | `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
 | `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
 | `~/.local/state/slack-update/upgrade-summary.txt` | you, 0600 | The summary of your last run that had one, as it was printed. The next summary replaces it. |
-| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, whether its summary was saved, and the result of its kernel check with the path of `kernel-by-hand.txt` when that check `failed`, was `declined` or ended `unchecked`, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
+| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, whether its summary was saved, the result of its kernel check with the path of `kernel-by-hand.txt` when that check `failed`, was `declined` or ended `unchecked`, `sudo=1` when the run used `--sudo`, and `edit=1` when what to do was about an edit of `elilo.conf`, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
 | `~/.local/state/slack-update/upgrade.lock` | you | Held by your run in its tmux session from the breakage check before the upgrade until the summary is printed; the tray reads it. |
 | `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
 | `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |

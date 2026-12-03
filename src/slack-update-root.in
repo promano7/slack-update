@@ -1871,22 +1871,36 @@ root_kernel_by_hand_text() {
 	advice_text "Its kernel and bootloader check: ${verdict}"
 	advice_text "Read all of this before you use it. The commands need root: they are for a shell of root."
 	advice_text "A line that begins with # is text, which a shell passes over. Every other line is a command."
+	# What is said outside of the commands, found out first: the head has the
+	# sentence to check again when it is the one at the end.
+	case "${RS_BOOTLOADER}" in
+	elilo-efi) elilo_advice "${verdict}" "$@" >/dev/null ;;
+	grub-efi) grub_advice "$@" >/dev/null ;;
+	*) root_unknown_advice ;;
+	esac
 	if [ "${verdict}" = unchecked ]; then
 		advice_text "Before you restart the machine, check this:"
 	else
-		advice_check_again
+		[ "${ADVICE_KIND}" != plain ] || advice_text "${ADVICE_CHECK}"
 		advice_text "Do not restart the machine before this is fixed:"
 	fi
 	for point in "$@"; do
 		advice_text "- ${point}"
 	done
-	advice_text "What to do:"
 	case "${RS_BOOTLOADER}" in
-	elilo-efi) elilo_advice "${verdict}" "$@" ;;
-	grub-efi) grub_advice "$@" ;;
-	*) advice_text "Check by hand that the boot loader starts an installed kernel, with its modules and initrd." ;;
+	elilo-efi) advice_block "" "What to do:" elilo_advice "${verdict}" "$@" ;;
+	grub-efi) advice_block "" "What to do:" grub_advice "$@" ;;
+	*) advice_block "" "What to do:" root_unknown_advice ;;
 	esac
 	return 0
+}
+
+# root_unknown_advice - what to do by hand when the boot loader of the run is not
+# known, as advice_block takes it.
+root_unknown_advice() {
+	advice_text "Check by hand that the boot loader starts an installed kernel, with its modules and initrd."
+	advice_again
+	ADVICE_BEFORE="" ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain
 }
 
 # root_step_kernel - the kernel and bootloader check (D14). It runs after
@@ -1970,10 +1984,12 @@ root_step_kernel() {
 			printf 'slack-update:   %s\n' "${line}" >&2
 		done
 		if [ "${elilo}" -eq 1 ]; then
-			printf 'slack-update: To fix it by hand, as root:\n' >&2
-			elilo_advice "${verdict}" "${lines[@]}" >&2
+			advice_block "slack-update: " "To fix it by hand, as root:" \
+				elilo_advice "${verdict}" "${lines[@]}" >&2
 		elif [ -z "${RS_BOOTLOADER}" ]; then
 			printf 'slack-update: Check by hand that the boot loader starts an installed kernel, with its modules and initrd.\n' >&2
+			advice_again
+			printf 'slack-update: %s\n' "${ADVICE_CHECK}" >&2
 		else
 			printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
 			advice_again
@@ -1982,8 +1998,9 @@ root_step_kernel() {
 		root_kernel_by_hand "${verdict}" "${lines[@]}"
 		;;
 	unchecked)
-		printf 'slack-update: warning: slack-update does not know the kernel that ELILO boots. Before you restart the machine, check this, as root:\n' >&2
-		elilo_advice unchecked "${lines[@]}" >&2
+		advice_block "slack-update: " \
+			"warning: slack-update does not know the kernel that ELILO boots. Before you restart the machine, check this, as root:" \
+			elilo_advice unchecked "${lines[@]}" >&2
 		root_kernel_by_hand unchecked "${lines[@]}"
 		;;
 	esac

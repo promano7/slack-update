@@ -2809,6 +2809,7 @@ UPGRADE_CSB_BROKEN=""
 UPGRADE_SAVED=0
 UPGRADE_KERNEL=""
 UPGRADE_BY_HAND=""
+UPGRADE_EDIT=0
 
 # upgrade_user_lock DIR - hold an exclusive lock on DIR/upgrade.lock until
 # upgrade_user_unlock, so that the tray shows the whole run in the tmux
@@ -2856,30 +2857,31 @@ upgrade_user_unlock() {
 # upgrade_exit_read FILE - set END_CODE to the exit code recorded in FILE, END_SUMMARY
 # to 1 when the run saved its summary, END_KERNEL to failed, declined or unchecked when
 # that was the result of its kernel check, END_BY_HAND to its file with the
-# commands, and END_SUDO to 1 when the run was started with --sudo; they are empty
+# commands, END_SUDO to 1 when the run was started with --sudo, and END_EDIT to 1 when
+# the advice of its check was about an edit of elilo.conf; they are empty
 # when that is not recorded. Return 1 when the file is missing or is not a record of
 # this format. It is read line by line, never sourced.
 upgrade_exit_read() {
 	local line key
 	local -A value=()
-	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND="" END_SUDO=""
+	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND="" END_SUDO="" END_EDIT=""
 	[ -f "$1" ] && [ -r "$1" ] || return 1
 	while IFS= read -r line || [ -n "${line}" ]; do
 		key=${line%%=*}
 		case "${line}" in
-		format=* | exit=* | summary=* | kernel=* | byhand=* | sudo=*) ;;
+		format=* | exit=* | summary=* | kernel=* | byhand=* | sudo=* | edit=*) ;;
 		*) return 1 ;;
 		esac
 		[ -z "${value[${key}]+x}" ] || return 1
 		value[${key}]=${line#*=}
 	done <"$1"
 	[ "${value[format]:-}" = 1 ] || return 1
-	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}:${value[sudo]:-1}" in
-	[0123]:1:failed:1 | [0123]:1:declined:1 | [0123]:1:unchecked:1) ;;
+	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}:${value[sudo]:-1}:${value[edit]:-1}" in
+	[0123]:1:failed:1:1 | [0123]:1:declined:1:1 | [0123]:1:unchecked:1:1) ;;
 	*) return 1 ;;
 	esac
 	END_CODE=${value[exit]} END_SUMMARY=${value[summary]:-} END_KERNEL=${value[kernel]:-}
-	END_SUDO=${value[sudo]:-}
+	END_SUDO=${value[sudo]:-} END_EDIT=${value[edit]:-}
 	case "${value[byhand]:-}" in
 	*[[:cntrl:]]*) ;;
 	/*) END_BY_HAND=${value[byhand]} ;;
@@ -2898,7 +2900,13 @@ upgrade_end_lines() {
 			"${where:+ What to do is in ${where}}"
 		ADVICE_UPGRADE="${PROGRAM_NAME} upgrade${END_SUDO:+ --sudo}"
 		advice_again
-		printf '%s\n' "${ADVICE_CHECK}"
+		if [ "${END_EDIT}" = 1 ]; then
+			# The names are in the summary; the next run cannot confirm an edit.
+			printf 'When you are done, and before you restart the machine, run %s. If it says failed, the copy or the edit is missing. It cannot confirm the edit of elilo.conf before the restart: look once more at its default entry, as the summary says.\n' \
+				"${ADVICE_AGAIN}"
+		else
+			printf '%s\n' "${ADVICE_CHECK}"
+		fi
 		;;
 	unchecked)
 		printf 'Before you restart the machine, check what ELILO boots.%s\n' \
@@ -3058,6 +3066,7 @@ upgrade_summary_kernel() {
 	local -a points=()
 	UPGRADE_BY_HAND=""
 	UPGRADE_KERNEL=""
+	UPGRADE_EDIT=0
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined | unchecked) ;;
 	*) return 0 ;;
@@ -3091,8 +3100,8 @@ upgrade_summary_kernel() {
 			esac
 			printf '  - %s\n' "${point}"
 		done
-		printf 'Before you restart the machine, check this, as root:\n'
-		elilo_advice unchecked "${points[@]}"
+		advice_block "" "Before you restart the machine, check this, as root:" \
+			elilo_advice unchecked "${points[@]}"
 		[ -z "${UPGRADE_BY_HAND}" ] || advice_where "${UPGRADE_BY_HAND}"
 		return 0
 	fi
@@ -3101,18 +3110,16 @@ upgrade_summary_kernel() {
 	if [ "${elilo}" -eq 1 ]; then
 		printf 'What is wrong:\n'
 		printf '  - %s\n' "${points[@]}"
-		printf 'To fix it by hand, as root:\n'
-		elilo_advice "${RS_RESULT_KERNEL}" "${points[@]}"
+		advice_block "" "To fix it by hand, as root:" elilo_advice "${RS_RESULT_KERNEL}" "${points[@]}"
 	else
 		printf 'What is missing:\n'
 		for point in "${points[@]}"; do
 			printf '  - %s\n' "${point}"
 		done
-		printf 'To fix it by hand, as root:\n'
-		grub_advice "${points[@]}"
+		advice_block "" "To fix it by hand, as root:" grub_advice "${points[@]}"
 	fi
+	[ "${ADVICE_KIND}" != edit ] || UPGRADE_EDIT=1
 	[ -z "${UPGRADE_BY_HAND}" ] || advice_where "${UPGRADE_BY_HAND}"
-	printf 'Check the points above again after the fix, before you restart.\n'
 }
 
 # upgrade_summary_blacklist - the blacklist lines lost during the run, from
@@ -3508,7 +3515,7 @@ upgrade_summary_next() {
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined)
 		kernel_failed=1
-		next+=("fix the kernel and bootloader as shown above before you restart the machine; the next run of ${PROGRAM_NAME} upgrade checks them again")
+		next+=("fix the kernel and bootloader as shown above before you restart the machine")
 		;;
 	unchecked)
 		next+=("before you restart the machine, check what ELILO boots: ${PROGRAM_NAME} does not know it")
@@ -4032,6 +4039,7 @@ upgrade_in_session() {
 		[ -z "${UPGRADE_KERNEL}" ] || record+=("kernel=${UPGRADE_KERNEL}")
 		[ -z "${UPGRADE_BY_HAND}" ] || record+=("byhand=${UPGRADE_BY_HAND}")
 		[ "${sudo}" -eq 0 ] || record+=(sudo=1)
+		[ "${UPGRADE_EDIT}" -eq 0 ] || record+=(edit=1)
 		upgrade_exit_write "${dir}/upgrade-exit" "${code}" "${record[@]}" ||
 			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
 				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2

@@ -19,8 +19,9 @@ numbered.
 - After a kernel check that failed, was declined or (with ELILO) could not tell what is
   booted, the commands to run by hand are also in `kernel-by-hand.txt` in the directory of
   the run, as a file that can be pasted. With ELILO they also check the copy. When
-  `elilo.conf` has to be edited too, that comes first, before the commands. They end with
-  running `slack-update upgrade` again before the restart, which checks the kernel again.
+  `elilo.conf` has to be edited too, that comes first, before the commands. After a check
+  that failed or was declined they end with running `slack-update upgrade` again before the
+  restart, which checks the kernel again.
 - The summary is saved in `~/.local/state/slack-update/upgrade-summary.txt`, and the
   terminal that started the run gives its path after the session has closed.
 - The kernel check reads the package database faster: 0.1 seconds instead of 7.5 with

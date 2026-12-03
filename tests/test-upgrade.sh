@@ -548,8 +548,8 @@ assert_contains "a failed kernel check: do not restart" "Do not restart the mach
 assert_contains "a failed kernel check: what is missing" "initrd-7.4.0.img does not exist" "$(summary)"
 assert_contains "a failed kernel check: update-grub" "update-grub" "$(summary)"
 assert_contains "a failed kernel check: geninitrd for the initrd" "geninitrd" "$(summary)"
-assert_contains "a failed kernel check: the next run checks it again" \
-	"the next run of slack-update upgrade checks them again" "$(summary)"
+assert_contains "a failed kernel check: what is next" \
+	"  - fix the kernel and bootloader as shown above before you restart the machine" "$(summary)"
 
 new_upgrade
 program upgrade-all run "$(kernel_script 7.4.0 1)
@@ -693,9 +693,10 @@ assert_contains "GRUB, failed: the commands" "To fix it by hand, as root:
   update-grub   writes grub.cfg again for the installed kernels
   geninitrd     makes the missing initrd
   upgradepkg --reinstall with the kernel package brings back its modules
-  ${AGAIN_USER}
+${AGAIN_USER}
 These commands are also in ${FILE}
-Check the points above again after the fix, before you restart." "$(summary)"
+
+" "$(summary)"
 assert_contains "GRUB, failed: the root phase" \
 	"and make the initrd again with geninitrd when it is missing.
 slack-update: ${AGAIN_ROOT}
@@ -713,7 +714,7 @@ The summary of the run is in ${SAVED}" "$(after_session)"
 # Check again before the restart: the command is that of the run.
 AGAIN="When you are done, and before you restart the machine, run slack-update upgrade"
 assert_contains "GRUB, failed: check again, in the summary" "
-  ${AGAIN} again, as yourself and not as root: it checks the kernel again.
+${AGAIN} again, as yourself and not as root: it checks the kernel again.
 These commands are also in ${FILE}" "$(summary)"
 assert_contains "GRUB, failed: check again, after the session" "
 ${AGAIN} again, as yourself and not as root: it checks the kernel again." "$(after_session)"
@@ -728,7 +729,8 @@ rmdir '${R}/lib/modules/7.4.0'"
 run_with "${ANSWERS_OK}" upgrade --sudo
 assert_equal "GRUB, failed, sudo: the result" failed "$(state_get result_kernel)"
 assert_contains "GRUB, failed, sudo: check again, in the summary" \
-	"  ${AGAIN} --sudo again, as yourself and not as root: it checks the kernel again." "$(summary)"
+	"
+${AGAIN} --sudo again, as yourself and not as root: it checks the kernel again." "$(summary)"
 assert_contains "GRUB, failed, sudo: check again, after the session" \
 	"${AGAIN} --sudo again, as yourself and not as root: it checks the kernel again." "$(after_session)"
 assert_equal "GRUB, failed, sudo: the record" "format=1 exit=2 summary=1 kernel=failed sudo=1" \
@@ -887,6 +889,9 @@ recorded "a control character" $'2\n'"${NOT_YET}${AND}" format=1 exit=2 kernel=f
 recorded "a failure, with sudo" $'2\n'"${NOT_YET}${AND/upgrade again/upgrade --sudo again}" \
 	format=1 exit=2 kernel=failed sudo=1
 recorded "sudo of another value" 2 format=1 exit=2 kernel=failed sudo=yes
+recorded "an edit of elilo.conf" $'2\n'"${NOT_YET}"$'\n'"When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root. If it says failed, the copy or the edit is missing. It cannot confirm the edit of elilo.conf before the restart: look once more at its default entry, as the summary says." \
+	format=1 exit=2 kernel=failed edit=1
+recorded "edit of another value" 2 format=1 exit=2 kernel=failed edit=2
 recorded "another result" 2 format=1 exit=2 kernel=good
 recorded "an unknown key" 2 format=1 exit=0 other=1
 recorded "a key twice" 2 format=1 exit=0 summary=1 summary=1

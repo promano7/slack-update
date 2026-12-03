@@ -344,7 +344,8 @@ are accepted and said in the manual.
     file that cannot be written is said and changes no result.
   - The front end saves the summary as `upgrade-summary.txt` (0600) in the state directory.
     `upgrade-exit` gets, after the exit code, `summary=1`, and `kernel=RESULT` and `byhand=FILE`
-    after `failed`, `declined` and `unchecked`. The terminal that started the run prints from
+    after `failed`, `declined` and `unchecked`; `sudo=1` when the run used `--sudo`, and `edit=1`
+    when what to do was about an edit of `elilo.conf` (both added on 2026-12-03). The terminal that started the run prints from
     them, after the session, "Do not restart the machine yet" or "Before you restart the
     machine" with that file, and the path of the summary. So nothing of an earlier run is shown.
 - **[author] 2026-12-03**, from tests E2 and D2 on the clone. E2: the default entry had
@@ -359,6 +360,13 @@ are accepted and said in the manual.
   again", with `--sudo` when the front end knows that the run used it; in the file, for a
   shell of root, it is a comment and says "as yourself". Not after `unchecked`, as that run
   checks again only after a kernel change. Texts only.
+  Review of the same day: with versions in the names the next run cannot confirm an edit
+  before the restart (right, half or a typo: all `unchecked`; only `failed` is sure), so
+  that case does not say "it checks the kernel again" but what it can tell, and to look
+  at the `image=` and `initrd=` lines once more. The edit line says what to replace, in which
+  line. What is said to the user (run it again) stands outside of what is done as root. A
+  change that would compare the files of an edited entry before a restart is for the
+  author to decide later (Ruling 29).
 
 ## Tests
 
