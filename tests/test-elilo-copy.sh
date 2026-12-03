@@ -876,6 +876,10 @@ DECLINED="the copy to the EFI partition was declined; "
 POINTS="${IMAGE} is not a copy of ${KERNEL_NEW}; ${INITRD} is not a copy of ${INITRD_NEW}"
 assert_equal "run, no: the reason" "${DECLINED}${POINTS}" "$(state_get reason_kernel)"
 assert_equal "run, no: the sums stay" "$(sums_of "${IMAGE}" "${INITRD}")" "$(state_get elilo_sums)"
+# What a failed or declined check says last: to check again before the restart.
+AGAIN="When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root"
+AGAIN_ROOT="${AGAIN} (with --sudo when you use sudo): it checks the kernel again."
+AGAIN_USER="${AGAIN}: it checks the kernel again."
 CMP_PRINTS="  cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again."
 # commands - the advice of a copy of both files.
 commands() {
@@ -891,7 +895,8 @@ END
 assert_equal "run, no: the last lines are the commands" \
 	"slack-update: To fix it by hand, as root:
 $(commands)
-slack-update: These commands are also in $(by_hand)" "$(tail -n 8 <<<"${ERR}")"
+  ${AGAIN_ROOT}
+slack-update: These commands are also in $(by_hand)" "$(tail -n 9 <<<"${ERR}")"
 assert_equal "run, no: no word of GRUB" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -i grub)"
 assert_equal "run, no: the old initrd is gone from /boot" no \
 	"$([ -e "${R}/boot/initrd-7.3.4.img" ] && echo yes || echo no)"
@@ -919,7 +924,8 @@ assert_equal "run, second mv: the command" "slack-update: To fix it by hand, as 
   sync
   cmp ${KERNEL_NEW} ${IMAGE}
 ${CMP_PRINTS}
-slack-update: These commands are also in $(by_hand)" "$(tail -n 6 <<<"${ERR}")"
+  ${AGAIN_ROOT}
+slack-update: These commands are also in $(by_hand)" "$(tail -n 7 <<<"${ERR}")"
 next_run
 run_with $'y\ny\n' --accepted=reboot-pending
 assert_equal "run after it: only the kernel is offered" \
@@ -1215,7 +1221,9 @@ advice() {
 		assert_contains "${name}: the summary" "${text//@R@/"${R}"}" "${ADVICE}"
 	done
 	assert_equal "${name}: no word of GRUB" 0 "$(printf '%s\n' "${OUT}${ERR}" | grep -c -i grub)"
-	text=$(printf '%s\n' "${ADVICE}" | grep '^  ')
+	# Only the summary knows how the run was started: its line about running
+	# slack-update upgrade again differs.
+	text=$(printf '%s\n' "${ADVICE}" | grep '^  ' | grep -v -F 'as yourself and not as root')
 	assert_contains "${name}: the same lines in the root phase" "${text}" "${ERR}"
 }
 
@@ -1234,6 +1242,7 @@ assert_contains "summary, declined: what is wrong" "What is wrong:
   - ${INITRD} is not a copy of ${INITRD_NEW}
 To fix it by hand, as root:
 $(commands)
+  ${AGAIN_USER}
 These commands are also in $(by_hand)
 Check the points above again after the fix, before you restart." "${SUMMARY}"
 assert_equal "summary, declined: nothing is missing" 0 "$(printf '%s\n' "${SUMMARY}" | grep -c 'missing')"
@@ -1287,7 +1296,7 @@ ${CP_INITRD}"
 new_run "rm \"\${R}/boot/vmlinuz-7.3.7\""
 summary_of
 advice "summary, no kernel" "  slackpkg reinstall kernel-generic" \
-	"Then run slack-update upgrade again: it checks again and offers the copy."
+	"Then, before you restart the machine, run slack-update upgrade again, as yourself and not as root: it checks the kernel again and offers the copy."
 no_cp "summary, no kernel"
 
 new_run "rmdir \"\${R}/lib/modules/7.3.7\""
@@ -1298,7 +1307,7 @@ new_run "pkg_remove kernel-generic-7.3.7-x86_64-1"
 summary_of
 advice "summary, not installed any more" "${CONF} ${MUST}" "  slackpkg install kernel-generic
     installs the package again; so does installpkg with the file of the package" \
-	"Then run slack-update upgrade again: it checks again and offers the copy."
+	"Then, before you restart the machine, run slack-update upgrade again, as yourself and not as root: it checks the kernel again and offers the copy."
 no_cp "summary, not installed any more"
 
 new_run "pkg_add kernel-generic-7.3.8-x86_64-1 boot/vmlinuz-7.3.8 lib/modules/7.3.8/"
@@ -1652,12 +1661,14 @@ summary_of
 SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
 assert_equal "after the session, declined" \
 	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(by_hand)
+${AGAIN_USER}
 The summary of the run is in ${SAVED}" "$(after_session)"
 new_run 'rm "${R}/boot/initrd-7.3.7.img"'
 summary_of
 SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
 assert_equal "after the session, failed" \
 	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(by_hand)
+${AGAIN_USER}
 The summary of the run is in ${SAVED}" "$(after_session)"
 unfollowed
 summary_of
@@ -1670,6 +1681,136 @@ summary_of
 SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
 assert_equal "after the session, no file" \
 	"Do not restart the machine yet: the kernel and bootloader check failed.
+${AGAIN_USER}
 The summary of the run is in ${SAVED}" "$(after_session)"
+
+# --- what to do first, and what to do before the restart ---
+
+
+# line_of TEXT LINES - the number of the first line of LINES that has TEXT, else 0.
+line_of() {
+	local n
+	n=$(grep -n -F -m 1 -e "$1" <<<"$2" | cut -d : -f 1)
+	printf '%s\n' "${n:-0}"
+}
+
+# first_then NAME FIRST THEN LINES - LINES have FIRST, and THEN after it.
+first_then() {
+	local first then
+	first=$(line_of "$2" "$4")
+	then=$(line_of "$3" "$4")
+	if [ "${first}" -gt 0 ] && [ "${then}" -gt "${first}" ]; then
+		pass "$1"
+	else
+		fail "$1" "'$2' at line ${first}, '$3' at line ${then}"
+	fi
+}
+
+# Versions in the names: copying is not enough, and that comes first.
+new_run
+sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
+mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
+mv "${INITRD}" "${DIR}/initrd-7.3.4.img"
+sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"
+summary_of
+EDIT_FIRST="Copying is not enough here: after the copy, the default entry of ${CONF} must name the new files, vmlinuz-7.3.7 and initrd-7.3.7.img, or the machine starts the old kernel, whose modules are gone. So edit ${CONF} after the commands below."
+FILE=$(by_hand)
+for where in summary root file; do
+	case "${where}" in
+	summary) text=${ADVICE} ;;
+	root) text=${ERR} ;;
+	file) text=$(cat "${FILE}") ;;
+	esac
+	first_then "versions, ${where}: the edit before the first cp" "${EDIT_FIRST}" "cp ${R}/boot/vmlinuz-7.3.7" "${text}"
+	first_then "versions, ${where}: and after the last cmp" "cmp ${R}/boot/initrd-7.3.7.img" "Then edit ${CONF}: " "${text}"
+done
+assert_equal "versions: the edit first is the first thing to do" "  ${EDIT_FIRST}" \
+	"$(sed -n '/^To fix it by hand, as root:$/{n;p;q}' <<<"${SUMMARY}")"
+assert_equal "versions, file: the edit first, right after the heading" "# ${EDIT_FIRST}" \
+	"$(sed -n '/^# What to do:$/{n;p;q}' "${FILE}")"
+# What the next run says when it was all done (test E2 on the clone), and when the
+# edit was forgotten.
+for edit in yes no; do
+	new_run
+	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
+	mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
+	mv "${INITRD}" "${DIR}/initrd-7.3.4.img"
+	sed -i "s/vmlinuz/vmlinuz-7.3.4/" "${R}/proc/cmdline"
+	run_with $'y\ny\n'
+	FILE=$(by_hand)
+	paste_file "versions, the commands, edit ${edit}"
+	[ "${edit}" = no ] || sed -i -e "s/-7\.3\.4/-7.3.7/" "${CONF}"
+	next_run
+	run_with $'y\ny\n' --accepted=reboot-pending
+	printf '# versions, edit %s: %s; %s\n' "${edit}" "$(result)" "$(state_get reason_kernel)" | sed "s|${R}||g"
+	if [ "${edit}" = yes ]; then
+		assert_equal "versions, all done: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
+		assert_equal "versions, all done: why it cannot tell" \
+			"this system was not booted from the default entry of ${CONF}" "$(state_get reason_kernel)"
+	else
+		assert_equal "versions, the edit forgotten: the next run" "2 failed kernel failed 0" "$(result)"
+	fi
+done
+
+unfollowed
+sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" "${CONF}"
+mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
+summary_of
+assert_contains "versions, unchecked: the edit first" \
+	"  Copying is not enough here: after the copy, the default entry of ${CONF} must name the new files, vmlinuz-7.3.7 and initrd-7.3.7.img, or ELILO goes on starting what it starts now. So edit ${CONF} after the commands below." \
+	"${ADVICE}"
+first_then "versions, unchecked: before the first cp" "Copying is not enough here" "  cp " "${ADVICE}"
+
+# Check again before the restart: declined and failed, everywhere.
+for name in declined failed; do
+	if [ "${name}" = declined ]; then
+		new_run
+	else
+		new_run 'rm "${R}/boot/initrd-7.3.7.img"'
+	fi
+	summary_of
+	FILE=$(by_hand)
+	assert_equal "again, ${name}: the result" "${name}" "$(state_get result_kernel)"
+	assert_equal "again, ${name}: the end of the advice in the summary" "  ${AGAIN_USER}" \
+		"$(sed -n '/^To fix it by hand, as root:$/,/^These commands are also in/p' <<<"${SUMMARY}" | tail -n 2 | head -n 1)"
+	assert_equal "again, ${name}: the end of the root phase's advice" "  ${AGAIN_ROOT}" \
+		"$(grep -v '^slack-update: ' <<<"${ERR}" | tail -n 1)"
+	assert_equal "again, ${name}: the last line of the file" "# ${AGAIN_ROOT}" "$(tail -n 1 "${FILE}")"
+	assert_contains "again, ${name}: the head of the file" "# ${AGAIN_ROOT}" "$(head -n 7 "${FILE}")"
+	assert_contains "again, ${name}: after the session" $'\n'"${AGAIN_USER}"$'\n' "$(after_session)"
+	assert_equal "again, ${name}: every line of the file is a comment or a command" 0 "$(grep -c -v -e '^# ' -e '^[a-z]' "${FILE}")"
+	assert_equal "again, ${name}: slack-update is never a command of the file" 0 "$(grep -v '^#' "${FILE}" | grep -c -i 'slack-update upgrade')"
+done
+# Not with unchecked: the next run checks again only after a kernel change.
+unfollowed
+summary_of
+assert_equal "again, unchecked: not said" 0 "$(printf '%s\n' "${OUT}${ERR}" "$(cat "$(by_hand)")" | grep -c 'it checks the kernel again')"
+
+# A check that did not finish: running it again comes first.
+SIMPLEST="The simplest is to run slack-update upgrade again, as yourself and not as root (with --sudo when you use sudo): it checks the kernel again and offers the copy when it can be made."
+new_run
+run_background
+kill -TERM -- "-${BG}"
+run_end
+FILE=$(by_hand)
+first_then "did not finish, file: running it again first" "# ${SIMPLEST}" "# The default entry of" "$(cat "${FILE}")"
+assert_equal "did not finish, file: right after the heading" "# ${SIMPLEST}" "$(sed -n '/^# What to do:$/{n;p;q}' "${FILE}")"
+first_then "did not finish, root phase: running it again first" "  ${SIMPLEST}" "  The default entry of" "${ERR}"
+assert_equal "did not finish: said once in what to do" 1 \
+	"$(sed -n '/^# What to do:$/,$p' "${FILE}" | grep -c 'run slack-update upgrade again')"
+# What the summary says of it: the command as the run was started.
+VERDICT=failed
+OUT=$'failed\nthe kernel check did not finish'
+FILES=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz
+first_then "did not finish, the advice: running it again first" "  ${SIMPLEST}" "  The default entry of" "$(advice_lines)"
+ADVICE=$(
+	. "${tests_dir}/../src/elilo-common.sh"
+	# shellcheck disable=SC2034 # read by elilo_advice
+	ADVICE_UPGRADE="slack-update upgrade --sudo" RS_ELILO_PACKAGE=kernel-generic RS_ELILO_FILES="${FILES}" CY_BOOT="${R}/boot"
+	elilo_advice failed "the kernel check did not finish"
+)
+assert_contains "did not finish, with sudo" \
+	"  The simplest is to run slack-update upgrade --sudo again, as yourself and not as root: it checks the kernel again and offers the copy when it can be made." \
+	"${ADVICE}"
 
 finish

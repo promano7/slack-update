@@ -347,6 +347,18 @@ are accepted and said in the manual.
     after `failed`, `declined` and `unchecked`. The terminal that started the run prints from
     them, after the session, "Do not restart the machine yet" or "Before you restart the
     machine" with that file, and the path of the summary. So nothing of an earlier run is shown.
+- **[author] 2026-12-03**, from tests E2 and D2 on the clone. E2: the default entry had
+  versions in its names; the commands were pasted, but "Then edit elilo.conf", the last line,
+  was missed, and ELILO started the old kernel without its modules. So with versions in the
+  names the first line of what to do says that copying is not enough and that `elilo.conf`
+  must name the new files, before the commands, and the line after them stays. D2: after a
+  check that did not finish the file had only the rule; the simple way is to run
+  `slack-update upgrade` again, which checks again and offers the copy, and that comes first.
+  After `failed` and `declined` (GRUB too) the summary, the file and the line after the
+  session end with "run slack-update upgrade again before you restart: it checks the kernel
+  again", with `--sudo` when the front end knows that the run used it; in the file, for a
+  shell of root, it is a comment and says "as yourself". Not after `unchecked`, as that run
+  checks again only after a kernel change. Texts only.
 
 ## Tests
 

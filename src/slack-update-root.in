@@ -1874,6 +1874,7 @@ root_kernel_by_hand_text() {
 	if [ "${verdict}" = unchecked ]; then
 		advice_text "Before you restart the machine, check this:"
 	else
+		advice_check_again
 		advice_text "Do not restart the machine before this is fixed:"
 	fi
 	for point in "$@"; do
@@ -1975,6 +1976,8 @@ root_step_kernel() {
 			printf 'slack-update: Check by hand that the boot loader starts an installed kernel, with its modules and initrd.\n' >&2
 		else
 			printf 'slack-update: To fix it by hand: run update-grub when grub.cfg is out of date, reinstall the kernel package when its module directory is missing, and make the initrd again with geninitrd when it is missing.\n' >&2
+			advice_again
+			printf 'slack-update: %s\n' "${ADVICE_CHECK}" >&2
 		fi
 		root_kernel_by_hand "${verdict}" "${lines[@]}"
 		;;

@@ -639,6 +639,10 @@ assert_equal "tmux fails: a stale upgrade.lock is removed" no \
 
 # --- the saved summary, and what is printed after the session ---
 
+# What a failed or declined check says last: to check again before the restart.
+AGAIN_ROOT="When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root (with --sudo when you use sudo): it checks the kernel again."
+AGAIN_USER="When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root: it checks the kernel again."
+
 # saved_is NAME - the saved summary is what the summary printed, all of it.
 saved_is() {
 	SAVED="${USER_STATE}/upgrade-summary.txt"
@@ -689,10 +693,12 @@ assert_contains "GRUB, failed: the commands" "To fix it by hand, as root:
   update-grub   writes grub.cfg again for the installed kernels
   geninitrd     makes the missing initrd
   upgradepkg --reinstall with the kernel package brings back its modules
+  ${AGAIN_USER}
 These commands are also in ${FILE}
 Check the points above again after the fix, before you restart." "$(summary)"
 assert_contains "GRUB, failed: the root phase" \
 	"and make the initrd again with geninitrd when it is missing.
+slack-update: ${AGAIN_ROOT}
 slack-update: These commands are also in ${FILE}" "${ERR}"
 assert_equal "GRUB, failed: the file" "geninitrd
 update-grub" "$(grep -v '^# ' "${FILE}")"
@@ -702,7 +708,31 @@ assert_equal "GRUB, failed: the mode of the file" 644 "$(stat -c %a "${FILE}")"
 saved_is "GRUB, failed"
 assert_equal "GRUB, failed: the lines after the session" \
 	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in ${FILE}
+${AGAIN_USER}
 The summary of the run is in ${SAVED}" "$(after_session)"
+# Check again before the restart: the command is that of the run.
+AGAIN="When you are done, and before you restart the machine, run slack-update upgrade"
+assert_contains "GRUB, failed: check again, in the summary" "
+  ${AGAIN} again, as yourself and not as root: it checks the kernel again.
+These commands are also in ${FILE}" "$(summary)"
+assert_contains "GRUB, failed: check again, after the session" "
+${AGAIN} again, as yourself and not as root: it checks the kernel again." "$(after_session)"
+assert_contains "GRUB, failed: check again, in the root phase" \
+	"slack-update: ${AGAIN} again, as yourself and not as root (with --sudo when you use sudo): it checks the kernel again." "${ERR}"
+assert_equal "GRUB, failed: check again, at the end of the file" \
+	"# ${AGAIN} again, as yourself and not as root (with --sudo when you use sudo): it checks the kernel again." "$(tail -n 1 "${FILE}")"
+assert_equal "GRUB, failed: slack-update is never a command of the file" 0 "$(grep -v '^#' "${FILE}" | grep -c -i 'slack-update upgrade')"
+new_upgrade
+program upgrade-all run "$(kernel_script 7.4.0 0)
+rmdir '${R}/lib/modules/7.4.0'"
+run_with "${ANSWERS_OK}" upgrade --sudo
+assert_equal "GRUB, failed, sudo: the result" failed "$(state_get result_kernel)"
+assert_contains "GRUB, failed, sudo: check again, in the summary" \
+	"  ${AGAIN} --sudo again, as yourself and not as root: it checks the kernel again." "$(summary)"
+assert_contains "GRUB, failed, sudo: check again, after the session" \
+	"${AGAIN} --sudo again, as yourself and not as root: it checks the kernel again." "$(after_session)"
+assert_equal "GRUB, failed, sudo: the record" "format=1 exit=2 summary=1 kernel=failed sudo=1" \
+	"$(grep -v '^byhand=' "${USER_STATE}/upgrade-exit" | tr '\n' ' ' | sed 's/ $//')"
 new_upgrade
 program upgrade-all run "$(kernel_script 7.4.0 1)
 touch -d '2025-01-01 00:00:00' '${R}/boot/grub/grub.cfg'"
@@ -811,8 +841,8 @@ program upgrade-all run "$(kernel_script 7.4.0 0)"
 run_with "${ANSWERS_OK}" upgrade
 assert_equal "not saved, and a failed kernel check: exit 2" 2 "${STATUS}"
 assert_equal "not saved, and a failed kernel check: the line after the session" \
-	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(dirname "$(state_get journal)")/kernel-by-hand.txt" \
-	"$(after_session)"
+	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(dirname "$(state_get journal)")/kernel-by-hand.txt
+${AGAIN_USER}" "$(after_session)"
 # The root phase was killed before it had a run directory of its own.
 new_upgrade
 printf '#!/bin/bash\nprintf "format=1\\nstate=in-progress\\nstep=prepare\\nstarted=5\\nresult_kernel=failed\\nreason_kernel=x\\n" >%q\n' \
@@ -821,6 +851,7 @@ chmod 755 "${FIXTURE}/bin/su"
 SLACK_UPDATE_SU="${FIXTURE}/bin/su" run_with "${ANSWERS_OK}" upgrade
 assert_equal "killed at prepare: no file of commands" \
 	"Do not restart the machine yet: the kernel and bootloader check failed.
+${AGAIN_USER}
 The summary of the run is in ${USER_STATE}/upgrade-summary.txt" "$(after_session)"
 
 # recorded NAME EXPECTED LINE... - what is printed for a record of a session that
@@ -843,14 +874,19 @@ recorded() {
 	assert_equal "recorded, ${name}" "${expected}" "${STATUS}${OUT#*attaching to it.}"
 }
 NOT_YET="Do not restart the machine yet: the kernel and bootloader check failed."
+# What follows the line of a failure, and of a failure with a file.
+AND=$'\n'"${AGAIN_USER}"
 IN="The summary of the run is in @F@/state/slack-update/upgrade-summary.txt"
 recorded "no more keys" 1 format=1 exit=1
 recorded "a summary" $'1\n'"${IN}" format=1 exit=1 summary=1
-recorded "a failure" $'2\n'"${NOT_YET} What to do is in @F@/hand"$'\n'"${IN}" \
+recorded "a failure" $'2\n'"${NOT_YET} What to do is in @F@/hand${AND}"$'\n'"${IN}" \
 	format=1 exit=2 summary=1 kernel=failed byhand=@F@/hand
-recorded "a failure, a file that is gone" $'2\n'"${NOT_YET}" format=1 exit=2 kernel=failed byhand=@F@/gone
-recorded "a path that is not absolute" $'2\n'"${NOT_YET}" format=1 exit=2 kernel=failed byhand=hand
-recorded "a control character" $'2\n'"${NOT_YET}" format=1 exit=2 kernel=failed $'byhand=@F@/\033[2Jhand'
+recorded "a failure, a file that is gone" $'2\n'"${NOT_YET}${AND}" format=1 exit=2 kernel=failed byhand=@F@/gone
+recorded "a path that is not absolute" $'2\n'"${NOT_YET}${AND}" format=1 exit=2 kernel=failed byhand=hand
+recorded "a control character" $'2\n'"${NOT_YET}${AND}" format=1 exit=2 kernel=failed $'byhand=@F@/\033[2Jhand'
+recorded "a failure, with sudo" $'2\n'"${NOT_YET}${AND/upgrade again/upgrade --sudo again}" \
+	format=1 exit=2 kernel=failed sudo=1
+recorded "sudo of another value" 2 format=1 exit=2 kernel=failed sudo=yes
 recorded "another result" 2 format=1 exit=2 kernel=good
 recorded "an unknown key" 2 format=1 exit=0 other=1
 recorded "a key twice" 2 format=1 exit=0 summary=1 summary=1

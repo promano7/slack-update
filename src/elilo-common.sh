@@ -1300,6 +1300,29 @@ advice_about() {
 	fi
 }
 
+# ADVICE_UPGRADE is the command of the run, "slack-update upgrade" or "slack-update
+# upgrade --sudo", when it is known; the root phase does not know it.
+ADVICE_UPGRADE=""
+
+# advice_again - set ADVICE_AGAIN to the words that say how to run slack-update upgrade
+# again: as the user, which in kernel-by-hand.txt, for a shell of root, is text. And
+# ADVICE_CHECK to the sentence that says to do so before the restart: a run after
+# failed or declined checks the kernel whatever it upgrades (cycle_kernel_owed).
+advice_again() {
+	if [ -n "${ADVICE_UPGRADE}" ]; then
+		ADVICE_AGAIN="${ADVICE_UPGRADE} again, as yourself and not as root"
+	else
+		ADVICE_AGAIN="slack-update upgrade again, as yourself and not as root (with --sudo when you use sudo)"
+	fi
+	ADVICE_CHECK="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}: it checks the kernel again."
+}
+
+# advice_check_again - print ADVICE_CHECK as text.
+advice_check_again() {
+	advice_again
+	advice_text "${ADVICE_CHECK}"
+}
+
 # advice_where FILE - print the line that names kernel-by-hand.txt, FILE. Return 1
 # when it is not there or cannot be read.
 advice_where() {
@@ -1332,27 +1355,39 @@ grub_advice() {
 		fi
 		advice_text "update-grub writes grub.cfg again for the installed kernels"
 		advice_command update-grub
+		advice_check_again
 		return 0
 	fi
 	printf '  update-grub   writes grub.cfg again for the installed kernels\n'
 	[ "${initrd}" -eq 0 ] || printf '  geninitrd     makes the missing initrd\n'
 	[ "${modules}" -eq 0 ] ||
 		printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
+	advice_check_again
 }
 
 # elilo_advice RESULT POINT... - print what the user can do, as root, about the
 # POINTs of the check of ELILO whose result is RESULT (failed, declined or
-# unchecked). The texts are all that the front end has, so the points are told by
-# the words that root_elilo_check writes; the paths of those that are used here
-# are quoted, and cut out by those words, as they can have blanks. A copy is named
-# only where it makes a kernel and an initrd that fit: not when the kernel of the
-# package is not there, nor when it is not known.
+# unchecked), and after failed and declined that a run checks again
+# (advice_check_again). After unchecked the next run checks only after a kernel
+# change, so that is not said. The texts are all that the front end has, so the
+# points are told by the words that root_elilo_check writes; the paths of those
+# that are used here are quoted, and cut out by those words, as they can have
+# blanks. A copy is named only where it makes a kernel and an initrd that fit: not
+# when the kernel of the package is not there, nor when it is not known.
 elilo_advice() {
+	ADVICE_SAID=0
+	elilo_advice_text "$@"
+	[ "$1" = unchecked ] || [ "${ADVICE_SAID}" -eq 1 ] || advice_check_again
+}
+
+# elilo_advice_text RESULT POINT... - what elilo_advice prints before that. It sets
+# ADVICE_SAID to 1 when it says to run slack-update upgrade again itself.
+elilo_advice_text() {
 	local result=$1 point word conf="" name package=${RS_ELILO_PACKAGE:-kernel-generic}
 	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
 	local copy=1 version=0 space=0 unknown=0 i
 	local add="" dir
-	local -a sources=() dests=() links=() initrds=() plain=() notes=() new=() compare=()
+	local -a sources=() dests=() links=() initrds=() plain=() notes=() compare=()
 	shift
 	for point in "$@"; do
 		case "${point}" in
@@ -1435,6 +1470,23 @@ elilo_advice() {
 		dests+=("${EL_QUOTED}")
 	fi
 
+	# What a reader who stops after the commands has to know first.
+	if [ "${version}" -eq 1 ] && [ "${copy}" -eq 1 ] && [ "${#sources[@]}" -gt 0 ]; then
+		elilo_new_names
+		if [ "${result}" = unchecked ]; then
+			word="ELILO goes on starting what it starts now"
+		else
+			word="the machine starts the old kernel, whose modules are gone"
+		fi
+		advice_text "Copying is not enough here: after the copy, the default entry of ${conf} must name the new files, ${EL_TEXT}, or ${word}. So edit ${conf} after the commands below."
+	fi
+	# Of a check that did not finish nothing is known: the run is the simple way.
+	if [ "${unknown}" -eq "$#" ] && [ "${result}" != unchecked ]; then
+		advice_again
+		advice_text "The simplest is to run ${ADVICE_AGAIN}: it checks the kernel again and offers the copy when it can be made."
+		advice_text "To do it by hand instead:"
+		ADVICE_SAID=1
+	fi
 	if [ "${mount}" -eq 1 ]; then
 		advice_command 'mount /boot/efi'
 		advice_about 'when it is not mounted; "efibootmgr -v" shows the boot entries, where that of ELILO has to be in BootOrder'
@@ -1474,7 +1526,9 @@ elilo_advice() {
 		advice_about "makes ${name}"
 	done
 	if [ "${copy}" -eq 0 ]; then
-		advice_text 'Then run slack-update upgrade again: it checks again and offers the copy.'
+		advice_again
+		advice_text "Then, before you restart the machine, run ${ADVICE_AGAIN}: it checks the kernel again and offers the copy."
+		ADVICE_SAID=1
 		return 0
 	fi
 	[ "${#sources[@]}" -gt 0 ] || return 0
@@ -1496,7 +1550,6 @@ elilo_advice() {
 	if [ "${result}" = unchecked ] && [ "${version}" -eq 0 ]; then
 		advice_text "These commands replace files that can be your own, such as a kernel or an initrd that you put there yourself: keep them under other names first when you need them."
 	fi
-	new=()
 	for i in "${!sources[@]}"; do
 		if [ "${version}" -eq 1 ]; then
 			elilo_quoted_dir "${dests[i]}"
@@ -1504,7 +1557,6 @@ elilo_advice() {
 			advice_command "cp ${sources[i]} ${dir}/"
 			elilo_quoted_base "${sources[i]}"
 			compare+=("cmp ${sources[i]} ${dir}/${EL_QUOTED}")
-			new+=("${sources[i]##*/}")
 		else
 			advice_command "cp ${sources[i]} ${dests[i]}"
 			compare+=("cmp ${sources[i]} ${dests[i]}")
@@ -1528,8 +1580,17 @@ elilo_advice() {
 	done
 	advice_text 'cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again.'
 	if [ "${version}" -eq 1 ]; then
-		word=${new[0]}
-		[ "${#new[@]}" -eq 1 ] || word+=" and ${new[1]}"
-		advice_text "Then edit ${conf}: its default entry must name the new files, ${word}."
+		elilo_new_names
+		advice_text "Then edit ${conf}: its default entry must name the new files, ${EL_TEXT}."
 	fi
+}
+
+# elilo_new_names - set EL_TEXT to the names of the files that elilo_advice_text copies
+# under their new names (its array sources), joined with "and".
+elilo_new_names() {
+	local name
+	EL_TEXT=""
+	for name in "${sources[@]}"; do
+		EL_TEXT+="${EL_TEXT:+ and }${name##*/}"
+	done
 }

@@ -2855,29 +2855,31 @@ upgrade_user_unlock() {
 
 # upgrade_exit_read FILE - set END_CODE to the exit code recorded in FILE, END_SUMMARY
 # to 1 when the run saved its summary, END_KERNEL to failed, declined or unchecked when
-# that was the result of its kernel check, and END_BY_HAND to its file with the
-# commands; they are empty when that is not recorded. Return 1 when the file is missing
-# or is not a record of this format. It is read line by line, never sourced.
+# that was the result of its kernel check, END_BY_HAND to its file with the
+# commands, and END_SUDO to 1 when the run was started with --sudo; they are empty
+# when that is not recorded. Return 1 when the file is missing or is not a record of
+# this format. It is read line by line, never sourced.
 upgrade_exit_read() {
 	local line key
 	local -A value=()
-	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND=""
+	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND="" END_SUDO=""
 	[ -f "$1" ] && [ -r "$1" ] || return 1
 	while IFS= read -r line || [ -n "${line}" ]; do
 		key=${line%%=*}
 		case "${line}" in
-		format=* | exit=* | summary=* | kernel=* | byhand=*) ;;
+		format=* | exit=* | summary=* | kernel=* | byhand=* | sudo=*) ;;
 		*) return 1 ;;
 		esac
 		[ -z "${value[${key}]+x}" ] || return 1
 		value[${key}]=${line#*=}
 	done <"$1"
 	[ "${value[format]:-}" = 1 ] || return 1
-	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}" in
-	[0123]:1:failed | [0123]:1:declined | [0123]:1:unchecked) ;;
+	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}:${value[sudo]:-1}" in
+	[0123]:1:failed:1 | [0123]:1:declined:1 | [0123]:1:unchecked:1) ;;
 	*) return 1 ;;
 	esac
 	END_CODE=${value[exit]} END_SUMMARY=${value[summary]:-} END_KERNEL=${value[kernel]:-}
+	END_SUDO=${value[sudo]:-}
 	case "${value[byhand]:-}" in
 	*[[:cntrl:]]*) ;;
 	/*) END_BY_HAND=${value[byhand]} ;;
@@ -2894,6 +2896,9 @@ upgrade_end_lines() {
 	failed | declined)
 		printf 'Do not restart the machine yet: the kernel and bootloader check failed.%s\n' \
 			"${where:+ What to do is in ${where}}"
+		ADVICE_UPGRADE="${PROGRAM_NAME} upgrade${END_SUDO:+ --sudo}"
+		advice_again
+		printf '%s\n' "${ADVICE_CHECK}"
 		;;
 	unchecked)
 		printf 'Before you restart the machine, check what ELILO boots.%s\n' \
@@ -4012,6 +4017,9 @@ upgrade_in_session() {
 		esac
 	done
 	cycle_config
+	# The command that the summary names, to check again.
+	ADVICE_UPGRADE="${PROGRAM_NAME} upgrade"
+	[ "${sudo}" -eq 0 ] || ADVICE_UPGRADE+=" --sudo"
 	trap ':' INT
 	if ! dir=$(update_state_dir) || ! mkdir -p -m 700 "${dir}" 2>/dev/null; then
 		printf '%s: no state directory can be used; the run was not started\n' "${PROGRAM_NAME}" >&2
@@ -4023,6 +4031,7 @@ upgrade_in_session() {
 		[ "${UPGRADE_SAVED}" -eq 0 ] || record+=(summary=1)
 		[ -z "${UPGRADE_KERNEL}" ] || record+=("kernel=${UPGRADE_KERNEL}")
 		[ -z "${UPGRADE_BY_HAND}" ] || record+=("byhand=${UPGRADE_BY_HAND}")
+		[ "${sudo}" -eq 0 ] || record+=(sudo=1)
 		upgrade_exit_write "${dir}/upgrade-exit" "${code}" "${record[@]}" ||
 			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
 				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2

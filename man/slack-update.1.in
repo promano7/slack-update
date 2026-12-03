@@ -65,6 +65,9 @@ slackpkg, sbopkg and Flatpak keep their own dialogs.
 With ELILO, the new kernel and the initrd are copied to the EFI partition only
 after a yes to a question; after a no, do not restart the machine before the copy
 is made.
+After a kernel check that failed or was declined, do what the summary says, then run
+.B upgrade
+again before you restart the machine: it checks the kernel again.
 A breakage check runs before and after, and a summary ends the run.
 The summary is saved, and after a kernel check that needs something from you the
 commands are in a file that can be copied from (see

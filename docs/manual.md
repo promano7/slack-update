@@ -957,6 +957,12 @@ no kernel package changes in it, offers `update-grub` in the same way, and
 fails at step `kernel` in the same way. A restart is then counted only when a
 kernel changed in that run or the running kernel is not an installed one.
 
+So when you have fixed it by hand, **run `slack-update upgrade` again before you restart**
+(with `--sudo` when you use sudo), as yourself and not as root: it checks the kernel again
+even when you deselect every package or nothing is left to upgrade, and says `ok` when
+it is right. The texts of the run say so at the end of what to do, in the file of the
+commands and in the line after the session.
+
 Before that run asks anything, a `Note:` says so, in both parts: "do not restart the
 machine before this run has checked the kernel and the boot loader again", with why, and
 what that run said when it is short (which can be put right since). When a warning then asks whether to go on although a
@@ -1047,7 +1053,11 @@ With `declined` and `failed` the run fails at step `kernel`, and the summary and
 lines of the root phase say what to do, with the real paths, and give the commands when
 they are known, with `sync` and one `cmp` for each copy, which shows that it is right. They
 are also in a file (see "The file with the commands"). The next run checks again,
-also without a kernel change, and offers the copy again when it can be made. When
+also without a kernel change, and offers the copy again when it can be made: so, when
+you have done it by hand, run `slack-update upgrade` again **before you restart**, as the
+texts say; it ends `ok` when the files are right. After a check that did not finish (a
+Ctrl+C at the question, for example) that is also the simplest way, and the texts say it
+first. When
 `elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
 right; the copy is offered after that. `unchecked` is not checked again until a kernel
 changes.
@@ -1104,8 +1114,12 @@ The copy is **not** offered, and the result is `failed`, when for example
 - one of the files on the EFI partition is not the one that the tool saw at the start of
   the run, or is not a regular file;
 - `/boot/efi` is mounted read-only, or is not mounted any more;
-- one of the names has a version in it (`vmlinuz-7.3.6`): then `elilo.conf` has to be
-  edited too, and the summary says what to copy and what to write;
+- one of the names has a version in it (`vmlinuz-7.3.6`): then copying is not enough,
+  and `elilo.conf` has to be edited too. The first line of what to do says so, with the
+  new names, before the commands: without the edit ELILO starts the old kernel, whose
+  modules are gone, and the machine may not start properly. A run after the edit ends
+  `unchecked`, with "this system was not booted from the default entry", until the
+  machine has been restarted from it once; the next run after that follows it again;
 - another entry of `elilo.conf` names one of the files together with a different one;
 - `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
 - the package that it follows is not installed any more, is installed twice, or its
@@ -1397,6 +1411,7 @@ line at a time. What has to be known before a file is replaced is right above th
 # Its kernel and bootloader check: declined
 # Read all of this before you use it. The commands need root: they are for a shell of root.
 # A line that begins with # is text, which a shell passes over. Every other line is a command.
+# When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root (with --sudo when you use sudo): it checks the kernel again.
 # Do not restart the machine before this is fixed:
 # - /boot/efi/EFI/Slackware/vmlinuz is not a copy of /boot/vmlinuz-7.3.7
 # - /boot/efi/EFI/Slackware/initrd.gz is not a copy of /boot/initrd-7.3.7.img
@@ -1407,11 +1422,16 @@ sync
 cmp /boot/vmlinuz-7.3.7 /boot/efi/EFI/Slackware/vmlinuz
 cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
 # cmp prints nothing when the files are the same. When it prints something, do not restart the machine: copy again.
+# When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root (with --sudo when you use sudo): it checks the kernel again.
 ```
 
-With a version in the names of the files, the commands copy the new files under their new
-names, and a comment says what `elilo.conf` has to name. Where no command is known there are
-only comments. When the file cannot be written, the root phase says so, and nothing else
+`slack-update upgrade` is never a command there: run it as yourself. With a version in
+the names of the files, the first line of what to do says that `elilo.conf` has to be
+edited, with the new names, then the commands copy the new files under their new names,
+and the last line says the edit again. After a check that did not finish, the first line
+says that the simplest is to run `slack-update upgrade` again, and the rule for a copy by
+hand follows. After `unchecked` nothing says to run it again: that run checks again only
+after a kernel change. Where no command is known there are only comments. When the file cannot be written, the root phase says so, and nothing else
 changes.
 
 **SBo kernel modules after a restart.** A package such as `virtualbox-kernel`
