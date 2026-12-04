@@ -1062,7 +1062,9 @@ the restart cannot end `ok`, as the entry has new names and this system was not 
 from it. When the copy and the edit are right it ends `unchecked` because "this system was
 not booted from the default entry": that point names the files of the entry and the
 installed kernel that they are the same as, and the texts give the `cmp` commands that show
-it, so only the restart is left. When the copy or the edit is missing, or the edit is half
+it, so only the restart is left (when one of these paths has a blank, the point is the
+short one, "this system was not booted from the default entry of FILE", with the general
+rule and no `cmp` commands). When the copy or the edit is missing, or the edit is half
 done, it ends `failed`, or `unchecked` for another reason ("what the default entry of ...
 boots is not the kernel of an installed package ..."): then, as the texts say, run the
 `cmp` commands again (they must print nothing) and look that the `image=` and `initrd=`
@@ -1375,10 +1377,12 @@ with ELILO `unchecked` (see "ELILO").
 After the steps come, when they apply: the points of a failed kernel check and
 the commands to fix it, with "Do not restart the machine"; for an `unchecked` one,
 "slack-update does not know the kernel that ELILO boots", what to look at before
-you restart and, when they are known, the commands of a copy (when the files of the
+you restart and, when they are known, the commands of a copy. When the files of the
 default entry are those of an installed kernel and this system was only not booted from
-it: what was found, the `cmp` commands that show it, and in "Next" to restart from that
-entry); after a Cancel in
+it, the heading is "What slack-update found about the kernel that ELILO boots:", with what
+was found and the `cmp` commands that show it, and "Next" says to restart from that entry
+(or, when the kernel of Slackware differs, to copy it there first, as the commands show).
+After a Cancel in
 slackpkg's dialog, the hint to skip a step instead of cancelling; the blacklist
 lines lost during the run; the number
 of `.new` files left in `/etc`; "A restart is needed to use the new kernel";
@@ -1409,8 +1413,9 @@ builds them.
 and what was on its screen are gone after "Press Enter to close.". Once the session has
 closed, `upgrade` prints the path in your terminal. Before it, after a kernel check that
 `failed` or was `declined`, it prints "Do not restart the machine yet", and after an
-`unchecked` one "Before you restart the machine, check what ELILO boots", with the path of the
-file below. A summary that cannot be saved is a warning, and changes nothing else.
+`unchecked` one "Before you restart the machine, check what ELILO boots", or, when only the
+restart from the default entry is left, "Restart the machine from the default entry of
+ELILO: its files are those of an installed kernel", with the path of the file below. A summary that cannot be saved is a warning, and changes nothing else.
 
 **The file with the commands.** After a kernel check that `failed`, was `declined` or ended
 `unchecked`, with GRUB or ELILO, what to do by hand is also in `kernel-by-hand.txt` in the
@@ -1448,9 +1453,10 @@ then the commands copy the new files under their new names, a line says the edit
 the last one says what the next run can tell: `unchecked` because this system was not
 booted from the default entry when both are right, so that only the restart is left, and
 `failed`, or `unchecked` for another reason, when the copy or the edit is missing. The
-sentence to run it again is then only at the end. After that `unchecked`, the file says what
-was found, as comments, and has the two `cmp` commands that show it as commands; they
-must print nothing. After a check that did not finish, the
+sentence to run it again is then only at the end. After that `unchecked`, the file has "The
+kernel check says:" over the point and "What slack-update found about the kernel that ELILO
+boots:" over what was found, as comments, and the two `cmp` commands that show it as
+commands; they must print nothing. After a check that did not finish, the
 first line after the points says that the simplest is to run `slack-update upgrade` again,
 and the rule for a copy by hand follows. After `unchecked` nothing says to run it again: that run checks again only
 after a kernel change. Where no command is known there are only comments. When the file cannot be written, the root phase says so, and nothing else
@@ -1496,7 +1502,7 @@ example, is not covered.
 | `/var/lib/slack-update/run-state` | root, 0644 | The state of the last run, `key=value` lines. |
 | `/var/log/slack-update/run-<time>/` | root, 0755 | One directory per run, named like `run-2026-11-14T18-30-05`. The last 50 are kept. |
 | `~/.local/state/slack-update/upgrade-summary.txt` | you, 0600 | The summary of your last run that had one, as it was printed. The next summary replaces it. |
-| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, whether its summary was saved, the result of its kernel check with the path of `kernel-by-hand.txt` when that check `failed`, was `declined` or ended `unchecked`, `sudo=1` when the run used `--sudo`, and `edit=1` when what to do was about an edit of `elilo.conf`, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
+| `~/.local/state/slack-update/upgrade-exit` | you | The exit code of your last run, whether its summary was saved, the result of its kernel check with the path of `kernel-by-hand.txt` when that check `failed`, was `declined` or ended `unchecked`, `sudo=1` when the run used `--sudo`, `edit=1` when what to do was about an edit of `elilo.conf`, and `found=1` after `unchecked` when only the restart from the default entry is left, read by the command that started the session and by the tray, which watches it and `upgrade.lock` to show the whole run as in progress. |
 | `~/.local/state/slack-update/upgrade.lock` | you | Held by your run in its tmux session from the breakage check before the upgrade until the summary is printed; the tray reads it. |
 | `~/.local/state/slack-update/flatpak-journal` | you, 0600 | One line per run for `flatpak-user`: the seven fields of the root journal and the name of the run directory. The last 200 lines are kept. |
 | `~/.local/state/slack-update/flatpak-user.log` | you | What `flatpak update --user` printed in the last run. |

@@ -1881,7 +1881,10 @@ root_kernel_by_hand_text() {
 	*) root_unknown_advice >/dev/null ;;
 	esac
 	if [ "${verdict}" = unchecked ]; then
-		advice_text "Before you restart the machine, check this:"
+		case "${ADVICE_KIND}" in
+		booted*) advice_text "The kernel check says:" ;;
+		*) advice_text "Before you restart the machine, check this:" ;;
+		esac
 	else
 		[ "${ADVICE_KIND}" != plain ] || advice_text "${ADVICE_CHECK}"
 		advice_text "Do not restart the machine before this is fixed:"
@@ -1902,7 +1905,7 @@ root_kernel_by_hand_text() {
 root_unknown_advice() {
 	advice_text "Check by hand that the boot loader starts an installed kernel, with its modules and initrd."
 	advice_again
-	ADVICE_BEFORE="" ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain
+	ADVICE_BEFORE="" ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain ADVICE_HEADING=""
 }
 
 # root_step_kernel - the kernel and bootloader check (D14). It runs after

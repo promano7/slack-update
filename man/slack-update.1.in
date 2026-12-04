@@ -74,7 +74,8 @@ before the restart also when the copy and the edit are right; it then says that 
 system was not booted from the default entry, names the installed kernel whose files
 that entry boots, and gives the
 .B cmp
-commands that show it.
+commands that show it (when one of those paths has a blank, it says only that this
+system was not booted from the default entry, with the general rule).
 A breakage check runs before and after, and a summary ends the run.
 The summary is saved, and after a kernel check that needs something from you the
 commands are in a file that can be copied from (see

@@ -379,6 +379,14 @@ are accepted and said in the manual.
   from the entry. The texts of the versions case tell the two `unchecked` apart: because
   this system was not booted from the default entry, both are right; for another reason,
   or `failed`, one is missing. The verdict stays `unchecked` (Ruling 29). Texts only.
+  Review of the same day: the heading of that case is "What slack-update found about the
+  kernel that ELILO boots:" (the advice sets ADVICE_HEADING; the file says "The kernel check
+  says:" over the points); the advice says what a run after the restart does not say any
+  more, not what it says, as that depends on an owed check and a kernel change; root= can be
+  a line of its own; when the kernel of Slackware differs too, "So restart" is left out and
+  Next gives both ways. `upgrade-exit` gets `found=1` (only after `unchecked`) when only the
+  restart is left, and the line after the session then says to restart from the default
+  entry.
 
 ## Tests
 

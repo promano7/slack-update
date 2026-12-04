@@ -892,6 +892,12 @@ recorded "sudo of another value" 2 format=1 exit=2 kernel=failed sudo=yes
 recorded "an edit of elilo.conf" $'2\n'"${NOT_YET}"$'\n'"When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: check both, as the summary says." \
 	format=1 exit=2 kernel=failed edit=1
 recorded "edit of another value" 2 format=1 exit=2 kernel=failed edit=2
+recorded "unchecked, the files found" $'1\n'"Restart the machine from the default entry of ELILO: its files are those of an installed kernel. What slack-update found is in @F@/hand" \
+	format=1 exit=1 kernel=unchecked found=1 byhand=@F@/hand
+recorded "unchecked, the files found, no file" $'1\n'"Restart the machine from the default entry of ELILO: its files are those of an installed kernel." \
+	format=1 exit=1 kernel=unchecked found=1
+recorded "found of another value" 2 format=1 exit=1 kernel=unchecked found=2
+recorded "found after failed" 2 format=1 exit=2 kernel=failed found=1
 recorded "another result" 2 format=1 exit=2 kernel=good
 recorded "an unknown key" 2 format=1 exit=0 other=1
 recorded "a key twice" 2 format=1 exit=0 summary=1 summary=1

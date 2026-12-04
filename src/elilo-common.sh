@@ -1358,11 +1358,14 @@ advice_again() {
 # when ADVICE_AFTER is ADVICE_CHECK, edit when it is about an edit of elilo.conf, said
 # when the advice says it otherwise, empty after unchecked; but booted when the files
 # of the default entry are those of an installed kernel, and only a restart from it is
-# left. ADVICE_FOUND is then the version of that kernel.
+# left, and booted-or-copy when the copy of the kernel of Slackware is the other way.
+# ADVICE_FOUND is then the version of that kernel. ADVICE_HEADING, when it is not
+# empty, takes the place of the heading that the caller gives (advice_block).
 ADVICE_BEFORE=""
 ADVICE_AFTER=""
 ADVICE_KIND=""
 ADVICE_FOUND=""
+ADVICE_HEADING=""
 
 # advice_line PREFIX TEXT - print a line of text for the user: in the file a comment,
 # else with PREFIX before it.
@@ -1376,12 +1379,13 @@ advice_line() {
 
 # advice_block PREFIX HEADING FUNCTION ARGS... - print what FUNCTION (elilo_advice or
 # grub_advice) prints, after ADVICE_BEFORE and HEADING and before ADVICE_AFTER, which
-# a first call, that prints nothing, finds out. PREFIX is put before the lines of
-# text, HEADING too, as the root phase does on the screen.
+# a first call, that prints nothing, finds out, with ADVICE_HEADING. PREFIX is put
+# before the lines of text, HEADING too, as the root phase does on the screen.
 advice_block() {
 	local prefix=$1 heading=$2
 	shift 2
 	"$@" >/dev/null
+	[ -z "${heading}" ] || [ -z "${ADVICE_HEADING}" ] || heading=${ADVICE_HEADING}
 	[ -z "${ADVICE_BEFORE}" ] || advice_line "${prefix}" "${ADVICE_BEFORE}"
 	[ -z "${heading}" ] || advice_line "${prefix}" "${heading}"
 	"$@"
@@ -1427,7 +1431,7 @@ grub_advice() {
 			printf '  upgradepkg --reinstall with the kernel package brings back its modules\n'
 	fi
 	advice_again
-	ADVICE_BEFORE="" ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain
+	ADVICE_BEFORE="" ADVICE_AFTER=${ADVICE_CHECK} ADVICE_KIND=plain ADVICE_HEADING=""
 }
 
 # elilo_advice RESULT POINT... - print what the user can do, as root, about the
@@ -1440,7 +1444,7 @@ grub_advice() {
 # blanks. A copy is named only where it makes a kernel and an initrd that fit: not
 # when the kernel of the package is not there, nor when it is not known.
 elilo_advice() {
-	ADVICE_BEFORE="" ADVICE_AFTER="" ADVICE_KIND="" ADVICE_FOUND=""
+	ADVICE_BEFORE="" ADVICE_AFTER="" ADVICE_KIND="" ADVICE_FOUND="" ADVICE_HEADING=""
 	elilo_advice_text "$@"
 	if [ "$1" != unchecked ] && [ -z "${ADVICE_KIND}" ]; then
 		advice_again
@@ -1595,14 +1599,24 @@ elilo_advice_text() {
 		else
 			advice_text "slack-update compared the kernel of the default entry of ${conf}, which names no initrd, with the installed kernel ${f_version}: it is the same, and /lib/modules/${f_version} is there."
 		fi
-		advice_text "What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in the append= line) must be the root file system of this system."
-		# The image is followed from the run after that restart (elilo_candidate).
-		advice_text "So restart the machine. After a restart from that entry, the next run of slack-update upgrade says none for the kernel while no kernel package changed, and checks the new kernel when one did."
+		advice_text "What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in its append= line, or on a line of its own) must be the root file system of this system."
+		# Then elilo_booted succeeds, so no run makes this point; what a run says
+		# then depends on whether its check is owed and on a kernel change.
+		word="After a restart from that entry, slack-update sees that this system was booted from it, and its runs do not say unchecked for this again."
+		ADVICE_KIND=booted
+		# With a copy below, the restart is not the one thing left.
+		if [ "${copy}" -eq 1 ] && [ "${#sources[@]}" -gt 0 ]; then
+			ADVICE_KIND=booted-or-copy
+		else
+			word="So restart the machine. ${word}"
+		fi
+		advice_text "${word}"
 		advice_text "To see for yourself that the files are the same:"
 		advice_command "cmp ${f_image} ${f_kernel}"
 		[ -z "${f_initrd}" ] || advice_command "cmp ${f_initrd} ${f_boot}"
 		advice_about "these must print nothing: cmp prints nothing when two files are the same"
-		ADVICE_KIND=booted ADVICE_FOUND=${f_version}
+		ADVICE_FOUND=${f_version}
+		ADVICE_HEADING="What slack-update found about the kernel that ELILO boots:"
 	fi
 	[ "${writable}" -eq 0 ] || advice_command 'mount -o remount,rw /boot/efi'
 	if [ "${space}" -eq 1 ]; then

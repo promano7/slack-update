@@ -2810,6 +2810,8 @@ UPGRADE_SAVED=0
 UPGRADE_KERNEL=""
 UPGRADE_BY_HAND=""
 UPGRADE_EDIT=0
+UPGRADE_FOUND=""
+UPGRADE_FOUND_KIND=""
 
 # upgrade_user_lock DIR - hold an exclusive lock on DIR/upgrade.lock until
 # upgrade_user_unlock, so that the tray shows the whole run in the tmux
@@ -2857,31 +2859,33 @@ upgrade_user_unlock() {
 # upgrade_exit_read FILE - set END_CODE to the exit code recorded in FILE, END_SUMMARY
 # to 1 when the run saved its summary, END_KERNEL to failed, declined or unchecked when
 # that was the result of its kernel check, END_BY_HAND to its file with the
-# commands, END_SUDO to 1 when the run was started with --sudo, and END_EDIT to 1 when
-# the advice of its check was about an edit of elilo.conf; they are empty
+# commands, END_SUDO to 1 when the run was started with --sudo, END_EDIT to 1 when
+# the advice of its check was about an edit of elilo.conf, and END_FOUND to 1 when it
+# was unchecked with only the restart from the default entry left; they are empty
 # when that is not recorded. Return 1 when the file is missing or is not a record of
 # this format. It is read line by line, never sourced.
 upgrade_exit_read() {
 	local line key
 	local -A value=()
-	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND="" END_SUDO="" END_EDIT=""
+	END_CODE="" END_SUMMARY="" END_KERNEL="" END_BY_HAND="" END_SUDO="" END_EDIT="" END_FOUND=""
 	[ -f "$1" ] && [ -r "$1" ] || return 1
 	while IFS= read -r line || [ -n "${line}" ]; do
 		key=${line%%=*}
 		case "${line}" in
-		format=* | exit=* | summary=* | kernel=* | byhand=* | sudo=* | edit=*) ;;
+		format=* | exit=* | summary=* | kernel=* | byhand=* | sudo=* | edit=* | found=*) ;;
 		*) return 1 ;;
 		esac
 		[ -z "${value[${key}]+x}" ] || return 1
 		value[${key}]=${line#*=}
 	done <"$1"
 	[ "${value[format]:-}" = 1 ] || return 1
-	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}:${value[sudo]:-1}:${value[edit]:-1}" in
-	[0123]:1:failed:1:1 | [0123]:1:declined:1:1 | [0123]:1:unchecked:1:1) ;;
+	# found only after unchecked.
+	case "${value[exit]:-}:${value[summary]:-1}:${value[kernel]:-failed}:${value[sudo]:-1}:${value[edit]:-1}:${value[found]:--}" in
+	[0123]:1:failed:1:1:- | [0123]:1:declined:1:1:- | [0123]:1:unchecked:1:1:[1-]) ;;
 	*) return 1 ;;
 	esac
 	END_CODE=${value[exit]} END_SUMMARY=${value[summary]:-} END_KERNEL=${value[kernel]:-}
-	END_SUDO=${value[sudo]:-} END_EDIT=${value[edit]:-}
+	END_SUDO=${value[sudo]:-} END_EDIT=${value[edit]:-} END_FOUND=${value[found]:-}
 	case "${value[byhand]:-}" in
 	*[[:cntrl:]]*) ;;
 	/*) END_BY_HAND=${value[byhand]} ;;
@@ -2910,8 +2914,13 @@ upgrade_end_lines() {
 		fi
 		;;
 	unchecked)
-		printf 'Before you restart the machine, check what ELILO boots.%s\n' \
-			"${where:+ What to look at is in ${where}}"
+		if [ "${END_FOUND}" = 1 ]; then
+			printf 'Restart the machine from the default entry of ELILO: its files are those of an installed kernel.%s\n' \
+				"${where:+ What slack-update found is in ${where}}"
+		else
+			printf 'Before you restart the machine, check what ELILO boots.%s\n' \
+				"${where:+ What to look at is in ${where}}"
+		fi
 		;;
 	esac
 	if [ "${END_SUMMARY}" = 1 ] && [ -f "${file}" ]; then
@@ -3063,7 +3072,8 @@ upgrade_result_line() {
 # UPGRADE_KERNEL to that result, empty for any other, and UPGRADE_BY_HAND to the file
 # of the run that has the commands too, empty when there is none. UPGRADE_FOUND is the
 # version of the installed kernel whose files the default entry boots, after
-# unchecked when only the restart from it is left (ADVICE_KIND booted), else empty.
+# unchecked when this system was only not booted from it, else empty, and
+# UPGRADE_FOUND_KIND the ADVICE_KIND of that case (booted or booted-or-copy).
 upgrade_summary_kernel() {
 	local rest point elilo=0
 	local -a points=()
@@ -3071,6 +3081,7 @@ upgrade_summary_kernel() {
 	UPGRADE_KERNEL=""
 	UPGRADE_EDIT=0
 	UPGRADE_FOUND=""
+	UPGRADE_FOUND_KIND=""
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined | unchecked) ;;
 	*) return 0 ;;
@@ -3106,7 +3117,9 @@ upgrade_summary_kernel() {
 		done
 		advice_block "" "Before you restart the machine, check this, as root:" \
 			elilo_advice unchecked "${points[@]}"
-		[ "${ADVICE_KIND}" != booted ] || UPGRADE_FOUND=${ADVICE_FOUND}
+		case "${ADVICE_KIND}" in
+		booted*) UPGRADE_FOUND=${ADVICE_FOUND} UPGRADE_FOUND_KIND=${ADVICE_KIND} ;;
+		esac
 		[ -z "${UPGRADE_BY_HAND}" ] || advice_where "${UPGRADE_BY_HAND}"
 		return 0
 	fi
@@ -3588,7 +3601,9 @@ upgrade_summary_next() {
 	restart) next+=("after the restart, rebuild the SBo kernel-module packages as shown above") ;;
 	after) next+=("rebuild the SBo kernel-module packages as shown above") ;;
 	esac
-	if [ "${RS_RESULT_KERNEL}" = unchecked ] && [ -n "${UPGRADE_FOUND:-}" ]; then
+	if [ "${RS_RESULT_KERNEL}" = unchecked ] && [ "${UPGRADE_FOUND_KIND:-}" = booted-or-copy ]; then
+		next+=("restart the machine from the default entry of ELILO, whose files are those of the installed kernel ${UPGRADE_FOUND}, or first copy the kernel of Slackware there, as shown above")
+	elif [ "${RS_RESULT_KERNEL}" = unchecked ] && [ -n "${UPGRADE_FOUND:-}" ]; then
 		next+=("restart the machine from the default entry of ELILO: its files are those of the installed kernel ${UPGRADE_FOUND}, as shown above")
 	elif [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${RS_RESULT_KERNEL}" = unchecked ]; then
 		next+=("after that check, restart the machine")
@@ -4049,6 +4064,7 @@ upgrade_in_session() {
 		[ -z "${UPGRADE_BY_HAND}" ] || record+=("byhand=${UPGRADE_BY_HAND}")
 		[ "${sudo}" -eq 0 ] || record+=(sudo=1)
 		[ "${UPGRADE_EDIT}" -eq 0 ] || record+=(edit=1)
+		[ "${UPGRADE_FOUND_KIND}" != booted ] || record+=(found=1)
 		upgrade_exit_write "${dir}/upgrade-exit" "${code}" "${record[@]}" ||
 			printf '%s: warning: the result of the run cannot be recorded in %s\n' \
 				"${PROGRAM_NAME}" "${dir}/upgrade-exit" >&2

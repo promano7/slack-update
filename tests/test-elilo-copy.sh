@@ -1212,7 +1212,7 @@ summary_of() {
 	run_cycle upgrade <"${FIXTURE}/answers"
 	SUMMARY=$(printf '%s\n' "${OUT}" | sed -n '/^==> Summary of the run$/,$p')
 	# From the first line about the kernel to the breakage check.
-	ADVICE=$(printf '%s\n' "${SUMMARY}" | sed -n '/^To fix it by hand\|^Before you restart/,/^Check the points\|^$/p')
+	ADVICE=$(printf '%s\n' "${SUMMARY}" | sed -n '/^To fix it by hand\|^Before you restart\|^What slack-update found/,/^Check the points\|^$/p')
 }
 
 # advice NAME TEXT... - the advice of the summary has each TEXT, with @R@ for the
@@ -1654,6 +1654,40 @@ if [ -e /dev/full ] && [ "${EUID}" -ne 0 ]; then
 	assert_equal "no room for the file: nothing is left" no "$([ -e "$(by_hand)" ] && echo yes || echo no)"
 fi
 
+# --- after the tmux session ---
+
+# after_session - what is printed after the session has closed.
+after_session() {
+	printf '%s\n' "${OUT##*Press Enter to close.}"
+}
+new_run
+summary_of
+SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
+assert_equal "after the session, declined" \
+	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(by_hand)
+${AGAIN_USER}
+The summary of the run is in ${SAVED}" "$(after_session)"
+new_run 'rm "${R}/boot/initrd-7.3.7.img"'
+summary_of
+SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
+assert_equal "after the session, failed" \
+	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(by_hand)
+${AGAIN_USER}
+The summary of the run is in ${SAVED}" "$(after_session)"
+unfollowed
+summary_of
+SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
+assert_equal "after the session, unchecked" \
+	"Before you restart the machine, check what ELILO boots. What to look at is in $(by_hand)
+The summary of the run is in ${SAVED}" "$(after_session)"
+new_run 'mkdir "$(ls -d "${R}"/var/log/slack-update/run-* | tail -n 1)/kernel-by-hand.txt"'
+summary_of
+SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
+assert_equal "after the session, no file" \
+	"Do not restart the machine yet: the kernel and bootloader check failed.
+${AGAIN_USER}
+The summary of the run is in ${SAVED}" "$(after_session)"
+
 # --- unchecked, with the files found ---
 
 # found_run [SCRIPT] - a run that follows no package, as this system was not booted
@@ -1669,8 +1703,10 @@ cp "${R}/boot/initrd-7.3.7.img" "${R}/boot/efi/EFI/Slackware/initrd.gz"'
 }
 FOUND="the default entry of @R@/boot/efi/EFI/Slackware/elilo.conf boots @R@/boot/efi/EFI/Slackware/vmlinuz and @R@/boot/efi/EFI/Slackware/initrd.gz, the same as @R@/boot/vmlinuz-7.3.7 and @R@/boot/initrd-7.3.7.img of the installed kernel 7.3.7 with its modules, but this system was not booted from the default entry"
 COMPARED="  slack-update compared the files of the default entry of @R@/boot/efi/EFI/Slackware/elilo.conf with the installed kernel 7.3.7: they are the same, and /lib/modules/7.3.7 is there."
-CANNOT_KNOW="  What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in the append= line) must be the root file system of this system."
-RESTART="  So restart the machine. After a restart from that entry, the next run of slack-update upgrade says none for the kernel while no kernel package changed, and checks the new kernel when one did."
+CANNOT_KNOW="  What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in its append= line, or on a line of its own) must be the root file system of this system."
+AFTER_RESTART="After a restart from that entry, slack-update sees that this system was booted from it, and its runs do not say unchecked for this again."
+RESTART="  So restart the machine. ${AFTER_RESTART}"
+HEADING_FOUND="What slack-update found about the kernel that ELILO boots:"
 SEE="  To see for yourself that the files are the same:"
 CMP_FOUND="  cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-7.3.7
   cmp @R@/boot/efi/EFI/Slackware/initrd.gz @R@/boot/initrd-7.3.7.img
@@ -1685,8 +1721,19 @@ assert_equal "found: the step" 1 "$(grep -c -E '^  kernel +unchecked \(the defau
 assert_contains "found: the step, the point" "unchecked (${FOUND//@R@/"${R}"})" "${SUMMARY}"
 assert_contains "found: the summary" "${WARNING}:
   - ${FOUND//@R@/"${R}"}
-Before you restart the machine, check this, as root:
+${HEADING_FOUND}
 ${COMPARED//@R@/"${R}"}" "${SUMMARY}"
+assert_contains "found: the heading of the root phase" "slack-update: ${HEADING_FOUND}
+${COMPARED//@R@/"${R}"}" "${ERR}"
+assert_contains "found: the heading of the file" "# The kernel check says:
+# - ${FOUND//@R@/"${R}"}
+# ${HEADING_FOUND}
+# $(sed 's/^  //' <<<"${COMPARED//@R@/"${R}"}")" "$(cat "${FILE}")"
+assert_equal "found: no heading to check" 0 \
+	"$(printf '%s\n' "${SUMMARY}" "${ERR}" "$(cat "${FILE}")" | grep -c -e 'check this' -e 'What to do:')"
+assert_equal "found: after the session" \
+	"Restart the machine from the default entry of ELILO: its files are those of an installed kernel. What slack-update found is in ${FILE}
+The summary of the run is in ${XDG_STATE_HOME}/slack-update/upgrade-summary.txt" "$(after_session)"
 advice "found" "${COMPARED}
 ${CANNOT_KNOW}
 ${RESTART}
@@ -1728,6 +1775,39 @@ ${SEE}
 file_ok "the file, found, no initrd" "cmp"
 paste_file "the file, found, no initrd"
 
+# The entry boots another installed kernel, and that of Slackware differs: the
+# restart is one way, the copy of the kernel of Slackware first the other.
+new_run 'cp "${R}/boot/vmlinuz-6.1" "${R}/boot/efi/EFI/Slackware/vmlinuz"
+cp "${R}/boot/initrd-6.1.img" "${R}/boot/efi/EFI/Slackware/initrd.gz"'
+pkg_add kernel-other-6.1-x86_64-1 boot/vmlinuz-6.1 lib/modules/6.1/
+mkdir -p "${R}/lib/modules/6.1"
+printf 'kernel 6.1\n' >"${R}/boot/vmlinuz-6.1"
+printf 'initrd 6.1\n' >"${R}/boot/initrd-6.1.img"
+printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\other root=/dev/sda2' >"${R}/proc/cmdline"
+summary_of
+FILE=$(by_hand)
+assert_equal "found, another kernel: the reason" \
+	"the default entry of ${CONF} boots ${IMAGE} and ${INITRD}, the same as ${R}/boot/vmlinuz-6.1 and ${R}/boot/initrd-6.1.img of the installed kernel 6.1 with its modules, but this system was not booted from the default entry; ${IMAGE} is not a copy of ${KERNEL_NEW}; ${INITRD} is not a copy of ${INITRD_NEW}" \
+	"$(state_get reason_kernel)"
+advice "found, another kernel" "  slack-update compared the files of the default entry of @R@/boot/efi/EFI/Slackware/elilo.conf with the installed kernel 6.1: they are the same, and /lib/modules/6.1 is there.
+${CANNOT_KNOW}
+  ${AFTER_RESTART}
+${SEE}
+  cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-6.1
+  cmp @R@/boot/efi/EFI/Slackware/initrd.gz @R@/boot/initrd-6.1.img" "${CASE}" "${CP_KERNEL}
+${CP_INITRD}"
+assert_equal "found, another kernel: no restart before the case of a copy" 0 \
+	"$(printf '%s\n' "${SUMMARY}" "${ERR}" "$(cat "${FILE}")" | grep -c 'So restart the machine')"
+assert_contains "found, another kernel: next" \
+	"  - restart the machine from the default entry of ELILO, whose files are those of the installed kernel 6.1, or first copy the kernel of Slackware there, as shown above" "${SUMMARY}"
+assert_equal "found, another kernel: next, nothing else about it" 0 \
+	"$(grep -c -e 'check what ELILO boots' -e 'after that check' -e 'its files are those of the installed kernel 6.1, as shown' <<<"${SUMMARY%%Press Enter*}")"
+assert_contains "found, another kernel: after the session" \
+	"Before you restart the machine, check what ELILO boots. What to look at is in ${FILE}" "$(after_session)"
+file_ok "the file, found, another kernel" "cmp cmp cp cp sync cmp cmp"
+paste_file "the file, found, another kernel"
+assert_equal "the file, found, another kernel: the files" "kernel 7.3.7 initrd 7.3.7" "$(cat "${IMAGE}") $(cat "${INITRD}")"
+
 # Names that are not plain, without a blank, are quoted, in the point and in the
 # commands, which can be pasted.
 for name in "it's;\$(touch_x)" "a!b&c|d"; do
@@ -1762,40 +1842,6 @@ ADVICE=$(advice_lines)
 assert_contains "the point of before: the rule" "  The default entry of ${CONF} ${MUST}." "${ADVICE}"
 assert_contains "the point of before: what cmp does" "  ${CMP_RULE} prints nothing when two files are the same." "${ADVICE}"
 assert_equal "the point of before: nothing found" 0 "$(grep -c -e compared -e '^  cmp ' <<<"${ADVICE}")"
-
-# --- after the tmux session ---
-
-# after_session - what is printed after the session has closed.
-after_session() {
-	printf '%s\n' "${OUT##*Press Enter to close.}"
-}
-new_run
-summary_of
-SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
-assert_equal "after the session, declined" \
-	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(by_hand)
-${AGAIN_USER}
-The summary of the run is in ${SAVED}" "$(after_session)"
-new_run 'rm "${R}/boot/initrd-7.3.7.img"'
-summary_of
-SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
-assert_equal "after the session, failed" \
-	"Do not restart the machine yet: the kernel and bootloader check failed. What to do is in $(by_hand)
-${AGAIN_USER}
-The summary of the run is in ${SAVED}" "$(after_session)"
-unfollowed
-summary_of
-SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
-assert_equal "after the session, unchecked" \
-	"Before you restart the machine, check what ELILO boots. What to look at is in $(by_hand)
-The summary of the run is in ${SAVED}" "$(after_session)"
-new_run 'mkdir "$(ls -d "${R}"/var/log/slack-update/run-* | tail -n 1)/kernel-by-hand.txt"'
-summary_of
-SAVED="${XDG_STATE_HOME}/slack-update/upgrade-summary.txt"
-assert_equal "after the session, no file" \
-	"Do not restart the machine yet: the kernel and bootloader check failed.
-${AGAIN_USER}
-The summary of the run is in ${SAVED}" "$(after_session)"
 
 # --- what to do first, and what to do before the restart ---
 
