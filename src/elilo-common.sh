@@ -828,6 +828,7 @@ elilo_same() {
 #               modules are there, and its initrd is the one of that version or
 #               it names none; else other
 #   EI_VERSION  the version of that record, only with complete
+#   EI_KERNEL   its kernel (a real path), only with complete
 #   EI_RECORDS  the records whose kernel has its content, also with other; with
 #               complete some can be of another version, so a caller that
 #               chooses one takes those of EI_VERSION only
@@ -836,7 +837,7 @@ elilo_same() {
 elilo_image() {
 	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
 	local record version file several=0
-	EI_STATE=other EI_VERSION="" EI_RECORDS=() EI_VERSIONS=()
+	EI_STATE=other EI_VERSION="" EI_KERNEL="" EI_RECORDS=() EI_VERSIONS=()
 	while IFS=$'\t' read -r record version file; do
 		elilo_same "${image}" "${file}" || continue
 		EI_RECORDS+=("${record}")
@@ -845,10 +846,10 @@ elilo_image() {
 		[ -z "${initrd}" ] ||
 			elilo_same "${initrd}" "${CY_BOOT}/initrd-${version}.img" || continue
 		[ "${EI_VERSION:-${version}}" = "${version}" ] || several=1
-		EI_VERSION=${version}
+		EI_VERSION=${version} EI_KERNEL=${file}
 	done < <(elilo_kernels)
 	if [ "${several}" -eq 1 ]; then
-		EI_VERSION=""
+		EI_VERSION="" EI_KERNEL=""
 	elif [ -n "${EI_VERSION}" ]; then
 		EI_STATE=complete
 	fi
@@ -1117,9 +1118,43 @@ elilo_candidate() {
 		EF_WHY="the name of its package has a character that is not known"
 		return 1
 	elif [ "${EL_TEXT}" != "$1" ] && ! elilo_booted; then
-		EF_WHY="this system was not booted from the default entry of elilo.conf"
+		elilo_quote "${EC_FILE}"
+		elilo_not_booted "${EL_QUOTED}"
+		EF_WHY=${EL_TEXT}
 		return 1
 	fi
+}
+
+# elilo_not_booted CONF - after elilo_image with EI_STATE complete, when this
+# system was not booted from the default entry: set EL_TEXT to that point, for
+# CONF, elilo.conf as the point names it. It says what was found too: the files of
+# the entry, quoted, and that they are those of the installed kernel EI_VERSION,
+# with its modules, so that the advice can name them. Only words without a blank
+# can be cut out of it again, so a word with one, or a version that is not plain,
+# gives the short point that runs before had, which the advice still knows.
+elilo_not_booted() {
+	local conf=$1 initrd=${EC_INITRD[EC_DEFAULT]} image kernel found="" boot="" word
+	EL_TEXT="this system was not booted from the default entry of ${conf}"
+	[ -n "${EI_KERNEL}" ] && [[ ${EI_VERSION} =~ ^[[:alnum:]._+~-]+$ ]] || return 0
+	elilo_quote "${EC_IMAGE[EC_DEFAULT]}"
+	image=${EL_QUOTED}
+	elilo_quote "${EI_KERNEL}"
+	kernel=${EL_QUOTED}
+	if [ -n "${initrd}" ]; then
+		elilo_quote "${initrd}"
+		found=${EL_QUOTED}
+		elilo_quote "${CY_BOOT}/initrd-${EI_VERSION}.img"
+		boot=${EL_QUOTED}
+	fi
+	for word in "${conf}" "${image}" "${kernel}" "${found}" "${boot}"; do
+		[[ ${word} != *" "* ]] || return 0
+	done
+	if [ -n "${initrd}" ]; then
+		EL_TEXT="the default entry of ${conf} boots ${image} and ${found}, the same as ${kernel} and ${boot}"
+	else
+		EL_TEXT="the default entry of ${conf} boots ${image} without an initrd, the same as ${kernel}"
+	fi
+	EL_TEXT+=" of the installed kernel ${EI_VERSION} with its modules, but this system was not booted from the default entry"
 }
 
 # elilo_known PACKAGE SUMS PRESENT - succeed when each file of the default image,
@@ -1321,10 +1356,13 @@ advice_again() {
 # said to the user outside of it, as it is not done as root: ADVICE_BEFORE before the
 # heading, ADVICE_AFTER after the commands; empty for nothing. ADVICE_KIND is plain
 # when ADVICE_AFTER is ADVICE_CHECK, edit when it is about an edit of elilo.conf, said
-# when the advice says it otherwise, empty after unchecked.
+# when the advice says it otherwise, empty after unchecked; but booted when the files
+# of the default entry are those of an installed kernel, and only a restart from it is
+# left. ADVICE_FOUND is then the version of that kernel.
 ADVICE_BEFORE=""
 ADVICE_AFTER=""
 ADVICE_KIND=""
+ADVICE_FOUND=""
 
 # advice_line PREFIX TEXT - print a line of text for the user: in the file a comment,
 # else with PREFIX before it.
@@ -1402,7 +1440,7 @@ grub_advice() {
 # blanks. A copy is named only where it makes a kernel and an initrd that fit: not
 # when the kernel of the package is not there, nor when it is not known.
 elilo_advice() {
-	ADVICE_BEFORE="" ADVICE_AFTER="" ADVICE_KIND=""
+	ADVICE_BEFORE="" ADVICE_AFTER="" ADVICE_KIND="" ADVICE_FOUND=""
 	elilo_advice_text "$@"
 	if [ "$1" != unchecked ] && [ -z "${ADVICE_KIND}" ]; then
 		advice_again
@@ -1416,7 +1454,8 @@ elilo_advice_text() {
 	local result=$1 point word conf="" name package=${RS_ELILO_PACKAGE:-kernel-generic}
 	local must=0 system=0 names=0 mount=0 writable=0 gone=0 several=0 reinstall=0
 	local copy=1 version=0 space=0 unknown=0 i
-	local add="" dir
+	local add="" dir found=0 f_image f_initrd f_kernel f_boot f_version
+	local booted='^the default entry of ([^ ]+) boots ([^ ]+)( and ([^ ]+)| without an initrd), the same as ([^ ]+)( and ([^ ]+))? of the installed kernel ([^ ]+) with its modules, but this system was not booted from the default entry$'
 	local -a sources=() dests=() links=() initrds=() plain=() notes=() compare=()
 	shift
 	for point in "$@"; do
@@ -1440,6 +1479,19 @@ elilo_advice_text() {
 			;;
 		"this system was not booted from the default entry of "*)
 			conf=${point#this system was not booted from the default entry of } must=1
+			;;
+		# With what was found (elilo_not_booted), in words without a blank.
+		"the default entry of "*", but this system was not booted from the default entry")
+			if [[ ${point} =~ ${booted} ]] &&
+				{ [ -n "${BASH_REMATCH[4]}" ] || [ -z "${BASH_REMATCH[7]}" ]; } &&
+				{ [ -n "${BASH_REMATCH[7]}" ] || [ -z "${BASH_REMATCH[4]}" ]; }; then
+				conf=${BASH_REMATCH[1]} f_image=${BASH_REMATCH[2]} f_initrd=${BASH_REMATCH[4]}
+				f_kernel=${BASH_REMATCH[5]} f_boot=${BASH_REMATCH[7]} f_version=${BASH_REMATCH[8]}
+				found=1
+			else
+				conf=${point#the default entry of }
+				conf=${conf%% boots *} must=1
+			fi
 			;;
 		"the default entry of "*" names no initrd, and there is "*)
 			add=${point#* names no initrd, and there is }
@@ -1512,7 +1564,10 @@ elilo_advice_text() {
 		fi
 		advice_text "Edit ${conf} too, after the commands below: in its default entry, ${EL_EDITS}. Copying alone is not enough: ${word}."
 		advice_again
-		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: run the cmp commands above again, which must print nothing, and look that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
+		# The next run says unchecked, as the image follows no package before the
+		# restart: with the point of elilo_not_booted when the copy and the edit are
+		# right, and with another one when one of them is wrong.
+		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and look that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
 		ADVICE_KIND=edit
 	fi
 	# Of a check that did not finish nothing is known: the run is the simple way.
@@ -1532,6 +1587,22 @@ elilo_advice_text() {
 		[ "${system}" -eq 0 ] ||
 			advice_text 'And its root= must be the root file system of this system.'
 		advice_text 'The command "cmp FILE1 FILE2" prints nothing when two files are the same.'
+	fi
+	# What was found, what the restart does, and the commands that show it.
+	if [ "${found}" -eq 1 ]; then
+		if [ -n "${f_initrd}" ]; then
+			advice_text "slack-update compared the files of the default entry of ${conf} with the installed kernel ${f_version}: they are the same, and /lib/modules/${f_version} is there."
+		else
+			advice_text "slack-update compared the kernel of the default entry of ${conf}, which names no initrd, with the installed kernel ${f_version}: it is the same, and /lib/modules/${f_version} is there."
+		fi
+		advice_text "What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in the append= line) must be the root file system of this system."
+		# The image is followed from the run after that restart (elilo_candidate).
+		advice_text "So restart the machine. After a restart from that entry, the next run of slack-update upgrade says none for the kernel while no kernel package changed, and checks the new kernel when one did."
+		advice_text "To see for yourself that the files are the same:"
+		advice_command "cmp ${f_image} ${f_kernel}"
+		[ -z "${f_initrd}" ] || advice_command "cmp ${f_initrd} ${f_boot}"
+		advice_about "these must print nothing: cmp prints nothing when two files are the same"
+		ADVICE_KIND=booted ADVICE_FOUND=${f_version}
 	fi
 	[ "${writable}" -eq 0 ] || advice_command 'mount -o remount,rw /boot/efi'
 	if [ "${space}" -eq 1 ]; then

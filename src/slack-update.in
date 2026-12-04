@@ -2901,9 +2901,9 @@ upgrade_end_lines() {
 		ADVICE_UPGRADE="${PROGRAM_NAME} upgrade${END_SUDO:+ --sudo}"
 		advice_again
 		if [ "${END_EDIT}" = 1 ]; then
-			# The names are in the summary. The next run cannot confirm an edit, and
-			# not the copy then either.
-			printf 'When you are done, and before you restart the machine, run %s. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: check both, as the summary says.\n' \
+			# The names are in the summary. Before the restart the next run says
+			# unchecked also when both are right, with its own point (elilo_advice_text).
+			printf 'When you are done, and before you restart the machine, run %s. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: check both, as the summary says.\n' \
 				"${ADVICE_AGAIN}"
 		else
 			printf '%s\n' "${ADVICE_CHECK}"
@@ -3061,13 +3061,16 @@ upgrade_result_line() {
 # restart, what is missing, and how to fix it by hand. With ELILO, what is wrong
 # and the commands (elilo_advice), also after unchecked, which is no failure. Set
 # UPGRADE_KERNEL to that result, empty for any other, and UPGRADE_BY_HAND to the file
-# of the run that has the commands too, empty when there is none.
+# of the run that has the commands too, empty when there is none. UPGRADE_FOUND is the
+# version of the installed kernel whose files the default entry boots, after
+# unchecked when only the restart from it is left (ADVICE_KIND booted), else empty.
 upgrade_summary_kernel() {
 	local rest point elilo=0
 	local -a points=()
 	UPGRADE_BY_HAND=""
 	UPGRADE_KERNEL=""
 	UPGRADE_EDIT=0
+	UPGRADE_FOUND=""
 	case "${RS_RESULT_KERNEL}" in
 	failed | declined | unchecked) ;;
 	*) return 0 ;;
@@ -3103,6 +3106,7 @@ upgrade_summary_kernel() {
 		done
 		advice_block "" "Before you restart the machine, check this, as root:" \
 			elilo_advice unchecked "${points[@]}"
+		[ "${ADVICE_KIND}" != booted ] || UPGRADE_FOUND=${ADVICE_FOUND}
 		[ -z "${UPGRADE_BY_HAND}" ] || advice_where "${UPGRADE_BY_HAND}"
 		return 0
 	fi
@@ -3519,7 +3523,9 @@ upgrade_summary_next() {
 		next+=("fix the kernel and bootloader as shown above before you restart the machine")
 		;;
 	unchecked)
-		next+=("before you restart the machine, check what ELILO boots: ${PROGRAM_NAME} does not know it")
+		# When the files were found, the restart is what is left (the last item).
+		[ -n "${UPGRADE_FOUND:-}" ] ||
+			next+=("before you restart the machine, check what ELILO boots: ${PROGRAM_NAME} does not know it")
 		;;
 	esac
 	case "$1" in
@@ -3582,7 +3588,9 @@ upgrade_summary_next() {
 	restart) next+=("after the restart, rebuild the SBo kernel-module packages as shown above") ;;
 	after) next+=("rebuild the SBo kernel-module packages as shown above") ;;
 	esac
-	if [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${RS_RESULT_KERNEL}" = unchecked ]; then
+	if [ "${RS_RESULT_KERNEL}" = unchecked ] && [ -n "${UPGRADE_FOUND:-}" ]; then
+		next+=("restart the machine from the default entry of ELILO: its files are those of the installed kernel ${UPGRADE_FOUND}, as shown above")
+	elif [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${RS_RESULT_KERNEL}" = unchecked ]; then
 		next+=("after that check, restart the machine")
 	elif [ "${RS_RESTART_NEEDED}" = 1 ] && [ "${kernel_failed}" -eq 0 ]; then
 		next+=("restart the machine to use the new kernel")

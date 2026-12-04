@@ -368,6 +368,17 @@ are accepted and said in the manual.
   line. What is said to the user (run it again) stands outside of what is done as root. A
   change that would compare the files of an edited entry before a restart is for the
   author to decide later (Ruling 29).
+- **[author] 2026-12-04**, from test E2b on the clone: after a right copy and edit, the run
+  before the restart said only `unchecked` ("this system was not booted from the default
+  entry") with the general rule and no command, although the check had found the files of
+  the entry to be those of the installed kernel, with its modules and initrd. So that point
+  now says what was found, with the files and the version (`elilo_not_booted`; the short
+  point stays when a word has a blank, and the advice still knows it from older
+  `run-state`), and the advice says it in plain words, what the restart leaves, and the `cmp`
+  commands that show it (commands for root in `kernel-by-hand.txt`); "Next" says to restart
+  from the entry. The texts of the versions case tell the two `unchecked` apart: because
+  this system was not booted from the default entry, both are right; for another reason,
+  or `failed`, one is missing. The verdict stays `unchecked` (Ruling 29). Texts only.
 
 ## Tests
 

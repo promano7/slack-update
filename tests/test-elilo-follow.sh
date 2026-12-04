@@ -609,6 +609,9 @@ fresh_follow
 other_booted
 follow "another image booted, run-state without the keys" ""
 assert_contains "follow, the reason of that image" "not booted from the default entry" "${EF_WHY}"
+assert_equal "follow, the reason of that image: what was found" \
+	"the default entry of ${CONF} boots ${ESP}/EFI/Slackware/vmlinuz and ${ESP}/EFI/Slackware/initrd.gz, the same as ${R}/boot/vmlinuz-7.3.4 and ${R}/boot/initrd-7.3.4.img of the installed kernel 7.3.4 with its modules, but this system was not booted from the default entry" \
+	"${EF_WHY}"
 RS_ELILO_PACKAGE=kernel-custom RS_ELILO_SUMS=${SUMS} RS_ELILO_FILES=${FILES}
 follow "another image booted, another package in run-state" ""
 RS_ELILO_PACKAGE=kernel-generic RS_ELILO_SUMS="${SUM_I}:${SUM_K}"

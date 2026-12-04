@@ -722,8 +722,11 @@ odd_advice "no initrd" 'rm "${INITRD_NEW}"' " @D@/vmlinuz" "/boot/initrd-7.3.7.i
 NONE="sed -i '/^elilo_/d' \"\${STATE}\""
 odd_advice "unchecked, not understood" "${NONE}; printf 'surprise\\n' >>\"\${CONF}\"" "${MUST_NAME}"
 odd_advice "unchecked, another kernel" "${NONE}" "${MUST_NAME}"
+# A blank cannot be carried in a word of the point, so it is the point of before,
+# with the text of before.
 odd_advice "unchecked, not booted" \
-	"${NONE}; cp \"\${KERNEL_NEW}\" \"\${IMAGE}\"; cp \"\${INITRD_NEW}\" \"\${INITRD}\"" "${MUST_NAME}"
+	"${NONE}; cp \"\${KERNEL_NEW}\" \"\${IMAGE}\"; cp \"\${INITRD_NEW}\" \"\${INITRD}\"" "${MUST_NAME}" \
+	'  The command "cmp FILE1 FILE2" prints nothing when two files are the same.'
 
 # A point of a failed copy ends with what could not be removed; the advice is the
 # one of the point without it. The names have blanks and parentheses.
@@ -1651,6 +1654,115 @@ if [ -e /dev/full ] && [ "${EUID}" -ne 0 ]; then
 	assert_equal "no room for the file: nothing is left" no "$([ -e "$(by_hand)" ] && echo yes || echo no)"
 fi
 
+# --- unchecked, with the files found ---
+
+# found_run [SCRIPT] - a run that follows no package, as this system was not booted
+# from the default entry, and whose upgrade copied the new kernel there, as a copy
+# and an edit by hand do; SCRIPT is run before the front end.
+found_run() {
+	new_run 'cp "${R}/boot/vmlinuz-7.3.7" "${R}/boot/efi/EFI/Slackware/vmlinuz"
+cp "${R}/boot/initrd-7.3.7.img" "${R}/boot/efi/EFI/Slackware/initrd.gz"'
+	printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\other root=/dev/sda2' >"${R}/proc/cmdline"
+	eval "${1:-}"
+	summary_of
+	FILE=$(by_hand)
+}
+FOUND="the default entry of @R@/boot/efi/EFI/Slackware/elilo.conf boots @R@/boot/efi/EFI/Slackware/vmlinuz and @R@/boot/efi/EFI/Slackware/initrd.gz, the same as @R@/boot/vmlinuz-7.3.7 and @R@/boot/initrd-7.3.7.img of the installed kernel 7.3.7 with its modules, but this system was not booted from the default entry"
+COMPARED="  slack-update compared the files of the default entry of @R@/boot/efi/EFI/Slackware/elilo.conf with the installed kernel 7.3.7: they are the same, and /lib/modules/7.3.7 is there."
+CANNOT_KNOW="  What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in the append= line) must be the root file system of this system."
+RESTART="  So restart the machine. After a restart from that entry, the next run of slack-update upgrade says none for the kernel while no kernel package changed, and checks the new kernel when one did."
+SEE="  To see for yourself that the files are the same:"
+CMP_FOUND="  cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-7.3.7
+  cmp @R@/boot/efi/EFI/Slackware/initrd.gz @R@/boot/initrd-7.3.7.img
+    these must print nothing: cmp prints nothing when two files are the same"
+NEXT_FOUND="  - restart the machine from the default entry of ELILO: its files are those of the installed kernel 7.3.7, as shown above"
+CMP_RULE='The command "cmp FILE1 FILE2"'
+
+found_run
+assert_equal "found: a warning" "1 unchecked" "${STATUS} $(state_get result_kernel)"
+assert_equal "found: the reason" "${FOUND//@R@/"${R}"}" "$(state_get reason_kernel)"
+assert_equal "found: the step" 1 "$(grep -c -E '^  kernel +unchecked \(the default entry of ' <<<"${SUMMARY}")"
+assert_contains "found: the step, the point" "unchecked (${FOUND//@R@/"${R}"})" "${SUMMARY}"
+assert_contains "found: the summary" "${WARNING}:
+  - ${FOUND//@R@/"${R}"}
+Before you restart the machine, check this, as root:
+${COMPARED//@R@/"${R}"}" "${SUMMARY}"
+advice "found" "${COMPARED}
+${CANNOT_KNOW}
+${RESTART}
+${SEE}
+${CMP_FOUND}"
+no_cp "found"
+for where in summary root file; do
+	case "${where}" in
+	summary) text=${SUMMARY} ;;
+	root) text=${ERR} ;;
+	file) text=$(cat "${FILE}") ;;
+	esac
+	assert_equal "found, ${where}: not the rule, nor what cmp does in general" 0 \
+		"$(grep -c -F -e "${MUST}" -e "${CMP_RULE}" -e 'In case' <<<"${text}")"
+	assert_equal "found, ${where}: no failure" 0 "$(grep -c -i -e 'do not restart' -e failed <<<"${text}")"
+done
+assert_contains "found: next" "${NEXT_FOUND}" "${SUMMARY}"
+assert_equal "found: next, nothing to check first" 0 \
+	"$(grep -c -e 'check what ELILO boots' -e 'after that check' <<<"${SUMMARY%%Press Enter*}")"
+file_ok "the file, found" "cmp cmp"
+paste_file "the file, found"
+text=${COMPARED#  }
+assert_contains "the file, found: what was found, as a comment" "# ${text//@R@/"${R}"}" "$(cat "${FILE}")"
+assert_contains "the file, found: what to do, as a comment" "# ${RESTART#  }" "$(cat "${FILE}")"
+assert_equal "the file, found: every line is a comment or a command" 0 "$(grep -c -v -e '^# ' -e '^[a-z]' "${FILE}")"
+assert_equal "the file, found: slack-update is never a command" 0 "$(grep -v '^#' "${FILE}" | grep -c -i 'slack-update')"
+
+# With no initrd: one file, said the short way.
+found_run 'sed -i "/initrd=/d" "${CONF}"'
+assert_equal "found, no initrd: the reason" \
+	"the default entry of ${CONF} boots ${IMAGE} without an initrd, the same as ${KERNEL_NEW} of the installed kernel 7.3.7 with its modules, but this system was not booted from the default entry" \
+	"$(state_get reason_kernel)"
+advice "found, no initrd" "  slack-update compared the kernel of the default entry of @R@/boot/efi/EFI/Slackware/elilo.conf, which names no initrd, with the installed kernel 7.3.7: it is the same, and /lib/modules/7.3.7 is there.
+${CANNOT_KNOW}
+${RESTART}
+${SEE}
+  cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-7.3.7
+    these must print nothing: cmp prints nothing when two files are the same"
+file_ok "the file, found, no initrd" "cmp"
+paste_file "the file, found, no initrd"
+
+# Names that are not plain, without a blank, are quoted, in the point and in the
+# commands, which can be pasted.
+for name in "it's;\$(touch_x)" "a!b&c|d"; do
+	new_run
+	odd_names "${name}"
+	printf 'slackware64 slackpkg 16.0.1 noarch 1 slackpkg-16.0.1-noarch-1 ./slackware64/ap txz\n' \
+		>>"${R}/var/lib/slackpkg/pkglist"
+	next_run
+	sed -i -e 's/^state=.*/state=failed/' -e '$a result_kernel=failed' "${STATE}"
+	sed -i '/^elilo_/d' "${STATE}"
+	cp "${KERNEL_NEW}" "${IMAGE}"
+	cp "${INITRD_NEW}" "${INITRD}"
+	export FAKE_UNAME_R=7.3.7
+	summary_of
+	export FAKE_UNAME_R=7.3.4
+	FILE=$(by_hand)
+	printf -v quoted '%q' "${DIR}"
+	assert_equal "found, directory '${name}': the reason" \
+		"the default entry of ${quoted}/elilo.conf boots ${quoted}/vmlinuz and ${quoted}/initrd.gz, the same as ${KERNEL_NEW} and ${INITRD_NEW} of the installed kernel 7.3.7 with its modules, but this system was not booted from the default entry" \
+		"$(state_get reason_kernel)"
+	file_ok "the file, found, directory '${name}'" "cmp cmp"
+	assert_equal "the file, found, directory '${name}': the commands" \
+		"cmp ${quoted}/vmlinuz ${KERNEL_NEW}
+cmp ${quoted}/initrd.gz ${INITRD_NEW}" "$(grep -v '^#' "${FILE}")"
+	paste_file "the file, found, directory '${name}'"
+done
+
+# The point as a run-state of before has it, with no paths: the text of before.
+VERDICT=unchecked FILES=""
+OUT=$'unchecked\nthis system was not booted from the default entry of '"${CONF}"
+ADVICE=$(advice_lines)
+assert_contains "the point of before: the rule" "  The default entry of ${CONF} ${MUST}." "${ADVICE}"
+assert_contains "the point of before: what cmp does" "  ${CMP_RULE} prints nothing when two files are the same." "${ADVICE}"
+assert_equal "the point of before: nothing found" 0 "$(grep -c -e compared -e '^  cmp ' <<<"${ADVICE}")"
+
 # --- after the tmux session ---
 
 # after_session - what is printed after the session has closed.
@@ -1720,7 +1832,7 @@ versioned_run() {
 }
 versioned_run
 EDIT_FIRST="Edit ${CONF} too, after the commands below: in its default entry, replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line) and initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start the old kernel, whose modules are gone."
-TELL="If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: run the cmp commands above again, which must print nothing, and look that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
+TELL="If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and look that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
 TELL_USER="${AGAIN}. ${TELL}"
 TELL_ROOT="${AGAIN} (with --sudo when you use sudo). ${TELL}"
 for where in summary root file; do
@@ -1745,7 +1857,7 @@ assert_contains "versions, root phase: what the next run can tell" "slack-update
 assert_equal "versions, file: what the next run can tell, last" "# ${TELL_ROOT}" "$(tail -n 1 "${FILE}")"
 assert_equal "versions, file: said once" 1 "$(grep -c 'upgrade again' "${FILE}")"
 assert_equal "versions, after the session" \
-	"${AGAIN}. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: check both, as the summary says." \
+	"${AGAIN}. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: check both, as the summary says." \
 	"$(after_session | sed -n 2p)"
 assert_equal "versions, after the session: no promise that it checks" 0 "$(after_session | grep -c 'it checks the kernel again')"
 # Only the kernel is new.
@@ -1764,8 +1876,10 @@ assert_contains "versions, only the initrd: what the next run can tell" \
 	"and look that the initrd= line of the default entry of ${CONF} names initrd-7.3.7.img." "${SUMMARY}"
 
 # What the next run says when it was all done (test E2 on the clone), when the edit
-# was forgotten, and when the copy was.
-for edit in yes no copy-no; do
+# was forgotten, when the copy was, and when only the image= line was edited. The
+# texts before tell them apart: unchecked because this system was not booted from
+# the default entry is the first, and only that one.
+for edit in yes no copy-no half; do
 	new_run
 	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
 	mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
@@ -1774,22 +1888,47 @@ for edit in yes no copy-no; do
 	run_with $'y\ny\n'
 	FILE=$(by_hand)
 	[ "${edit}" = copy-no ] || paste_file "versions, the commands, edit ${edit}"
-	[ "${edit}" = no ] || sed -i -e "s/-7\.3\.4/-7.3.7/" "${CONF}"
+	case "${edit}" in
+	yes | copy-no) sed -i -e "s/-7\.3\.4/-7.3.7/" "${CONF}" ;;
+	half) sed -i -e "s/=vmlinuz-7\.3\.4/=vmlinuz-7.3.7/" "${CONF}" ;;
+	esac
 	next_run
 	run_with $'y\ny\n' --accepted=reboot-pending
 	printf '# versions, edit %s: %s; %s\n' "${edit}" "$(result)" "$(state_get reason_kernel)" | sed "s|${R}||g"
 	if [ "${edit}" = yes ]; then
 		assert_equal "versions, all done: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
-		assert_equal "versions, all done: why it cannot tell" \
-			"this system was not booted from the default entry of ${CONF}" "$(state_get reason_kernel)"
+		assert_equal "versions, all done: why it cannot tell, and what it found" \
+			"the default entry of ${CONF} boots ${DIR}/vmlinuz-7.3.7 and ${DIR}/initrd-7.3.7.img, the same as ${KERNEL_NEW} and ${INITRD_NEW} of the installed kernel 7.3.7 with its modules, but this system was not booted from the default entry" \
+			"$(state_get reason_kernel)"
+		# The restart from that entry: then the image is followed, and the next
+		# runs say none, or check a new kernel.
+		sed -i "s/vmlinuz-7\.3\.4/vmlinuz-7.3.7/" "${R}/proc/cmdline"
+		export FAKE_UNAME_R=7.3.7
+		next_run
+		run_with $'y\n' --accepted=reboot-pending
+		assert_equal "versions, all done, after the restart: none" "0 completed  none 0 kernel-generic" \
+			"$(result) $(state_get elilo_package)"
+		next_run
+		program upgrade-all run "R='${R}'; GENERIC=kernel-generic-7.3.7-x86_64-1
+$(declare -f pkg_add pkg_remove upgrade_kernel)
+upgrade_kernel 7.3.8"
+		run_with $'y\ny\n'
+		assert_equal "versions, all done, after the restart, a new kernel: checked" "2 failed kernel failed 0" "$(result)"
+		assert_contains "versions, all done, after the restart, a new kernel: the point" \
+			"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.8" "$(state_get reason_kernel)"
+		export FAKE_UNAME_R=7.3.4
 	elif [ "${edit}" = no ]; then
 		assert_equal "versions, the edit forgotten: the next run" "2 failed kernel failed 0" "$(result)"
 	else
-		# Unchecked as well: the texts before say that it confirms neither.
-		assert_equal "versions, the copy forgotten: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
-		assert_contains "versions, the copy forgotten: what it says" \
-			"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.7" "$(state_get reason_kernel)"
+		# Unchecked as well, for another reason.
+		assert_equal "versions, ${edit}: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
+		assert_contains "versions, ${edit}: why" \
+			"what the default entry of ${CONF} boots is not the kernel of an installed package" "$(state_get reason_kernel)"
+		assert_equal "versions, ${edit}: not that it was not booted" 0 \
+			"$(state_get reason_kernel | grep -c 'this system was not booted from the default entry')"
 	fi
+	[ "${edit}" != copy-no ] || assert_contains "versions, the copy forgotten: what it says" \
+		"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.7" "$(state_get reason_kernel)"
 done
 
 unfollowed

@@ -961,7 +961,7 @@ So when you have fixed it by hand, **run `slack-update upgrade` again before you
 (with `--sudo` when you use sudo), as yourself and not as root: it checks the kernel again
 even when you deselect every package or nothing is left to upgrade, and says `ok` when
 it is right (with ELILO and versions in the names of its files, see "ELILO": it cannot
-confirm an edit of `elilo.conf` before the restart). The texts of the run say so after what
+confirm an edit of `elilo.conf`, nor the copy, with `ok` before the restart). The texts of the run say so after what
 to do, in the file of the commands and in the line after the session.
 
 Before that run asks anything, a `Note:` says so, in both parts: "do not restart the
@@ -1048,7 +1048,7 @@ a file that you replaced with your own it follows nothing, and the file is not t
 | `fixed` | The files that differed were copied to the EFI partition after your yes, and the check was good afterwards. Restart when you can. |
 | `declined` | You answered no. Nothing was copied. **Do not restart** before the copy is made. |
 | `failed` | The copy could not be offered, or failed, or the check was not good after it. **Do not restart** before it is fixed. |
-| `unchecked` | The tool does not know the kernel that ELILO boots, because the entry follows no package and does not boot an installed kernel that ELILO was seen booting, or because `elilo.conf` was not understood. This is a warning and not a failure: your own files may be just right. Before you restart, look at what the summary names. |
+| `unchecked` | The tool does not know the kernel that ELILO boots, because the entry follows no package and does not boot an installed kernel that ELILO was seen booting, or because `elilo.conf` was not understood. This is a warning and not a failure: your own files may be just right. Before you restart, look at what the summary names. When the files of the default entry are those of an installed kernel and this system was only not booted from it, the summary says so, with the `cmp` commands that show it: then restart from that entry. |
 
 With `declined` and `failed` the run fails at step `kernel`, and the summary and the last
 lines of the root phase say what to do, with the real paths, and give the commands when
@@ -1057,14 +1057,18 @@ are also in a file (see "The file with the commands"). The next run checks again
 also without a kernel change, and offers the copy again when it can be made: so, when
 you have done it by hand, run `slack-update upgrade` again **before you restart**, as the
 texts say; it ends `ok` when the files are right and their names are the same as before.
-When the names have a version in them, so that `elilo.conf` was edited too, `failed` says
-that the copy or the edit is missing, but `unchecked` confirms neither: a run cannot tell an
-edit that is right from a half one or a typo before the machine has been started from it,
-and after an edit without the copy it says `unchecked` too. So, as the texts say, run the
+When the names have a version in them, so that `elilo.conf` was edited too, a run before
+the restart cannot end `ok`, as the entry has new names and this system was not started
+from it. When the copy and the edit are right it ends `unchecked` because "this system was
+not booted from the default entry": that point names the files of the entry and the
+installed kernel that they are the same as, and the texts give the `cmp` commands that show
+it, so only the restart is left. When the copy or the edit is missing, or the edit is half
+done, it ends `failed`, or `unchecked` for another reason ("what the default entry of ...
+boots is not the kernel of an installed package ..."): then, as the texts say, run the
 `cmp` commands again (they must print nothing) and look that the `image=` and `initrd=`
 lines of the default entry name the new files. After a check that did not finish (a
-Ctrl+C at the question, for example) that is also the simplest way, and the texts say it
-first. When
+Ctrl+C at the question, for example), running `slack-update upgrade` again is the simplest
+way, and the texts say it first. When
 `elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
 right; the copy is offered after that. `unchecked` is not checked again until a kernel
 changes.
@@ -1125,10 +1129,11 @@ The copy is **not** offered, and the result is `failed`, when for example
   and `elilo.conf` has to be edited too. The first line of what to do says so, with the old
   and the new names and their lines, before the commands: without the edit ELILO starts
   the old kernel, whose modules are gone, and the machine may not start properly. A run
-  after the edit ends `unchecked` (with "this system was not booted from the default
-  entry" when it is right, and also when the copy is missing) until the machine has been
-  restarted from it once; the next run after that follows it again. Before that restart
-  only `failed` says something sure: see that `cmp` printed nothing;
+  after the copy and the edit ends `unchecked` because "this system was not booted from
+  the default entry", with the files that it found the same as the installed kernel:
+  restart from that entry, and the runs after it follow it again. When the copy or the
+  edit is missing it ends `failed`, or `unchecked` for another reason: run the `cmp`
+  commands again;
 - another entry of `elilo.conf` names one of the files together with a different one;
 - `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
 - the package that it follows is not installed any more, is installed twice, or its
@@ -1220,7 +1225,7 @@ ends `unchecked`, or `ok` when the default entry is an installed kernel that ELI
 | Case | What to do by hand |
 | --- | --- |
 | You come with an old kernel on the EFI partition, or a kernel or an initrd of your own (with the microcode in front, for example) | When the entry should follow the kernel of Slackware, copy its kernel and initrd (the commands are below, and in the summary of an `unchecked` run when they are known) and restart. The next run follows it when no other row is true. Else keep them, and see that the modules of your kernel are there. |
-| The machine was not booted from the default entry, or its names changed in `elilo.conf` since | Restart from the default entry, and run `slack-update upgrade` again. |
+| The machine was not booted from the default entry, or its names changed in `elilo.conf` since | Restart from the default entry, and run `slack-update upgrade` again. When the files of the entry are those of an installed kernel, with its modules, the point names them and that kernel, and the summary gives the `cmp` commands that show it; the run after the restart follows it. |
 | The entry gives no `root=` | Put `root=/dev/...` (or `UUID=`, `PARTUUID=`, `LABEL=`) in its `append`, and test it with a restart. |
 | The entry has a `literal` | Nothing makes the tool follow it while that line is there. Replace the line with an `append` of the same words, with a `root=`, and test it with a restart. Or copy by hand after each kernel change. |
 | Its `root=` is not the root of the running system | It is the entry of another system: update that system there. Or correct it. |
@@ -1370,7 +1375,10 @@ with ELILO `unchecked` (see "ELILO").
 After the steps come, when they apply: the points of a failed kernel check and
 the commands to fix it, with "Do not restart the machine"; for an `unchecked` one,
 "slack-update does not know the kernel that ELILO boots", what to look at before
-you restart and, when they are known, the commands of a copy; after a Cancel in
+you restart and, when they are known, the commands of a copy (when the files of the
+default entry are those of an installed kernel and this system was only not booted from
+it: what was found, the `cmp` commands that show it, and in "Next" to restart from that
+entry); after a Cancel in
 slackpkg's dialog, the hint to skip a step instead of cancelling; the blacklist
 lines lost during the run; the number
 of `.new` files left in `/etc`; "A restart is needed to use the new kernel";
@@ -1437,10 +1445,12 @@ cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
 `slack-update upgrade` is never a command there: run it as yourself. With a version in
 the names of the files, the first line of what to do says what to replace in `elilo.conf`,
 then the commands copy the new files under their new names, a line says the edit again, and
-the last one says what the next run can tell: `failed` when the copy or the edit is missing,
-and `unchecked` when it can confirm neither, also when both are right: then the `cmp`
-commands, run again, and the lines of `elilo.conf` are what tells. The
-sentence to run it again is then only at the end. After a check that did not finish, the
+the last one says what the next run can tell: `unchecked` because this system was not
+booted from the default entry when both are right, so that only the restart is left, and
+`failed`, or `unchecked` for another reason, when the copy or the edit is missing. The
+sentence to run it again is then only at the end. After that `unchecked`, the file says what
+was found, as comments, and has the two `cmp` commands that show it as commands; they
+must print nothing. After a check that did not finish, the
 first line after the points says that the simplest is to run `slack-update upgrade` again,
 and the rule for a copy by hand follows. After `unchecked` nothing says to run it again: that run checks again only
 after a kernel change. Where no command is known there are only comments. When the file cannot be written, the root phase says so, and nothing else

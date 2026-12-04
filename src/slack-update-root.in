@@ -1061,7 +1061,9 @@ root_elilo_check_none() {
 	if [ "${EI_STATE}" != complete ]; then
 		RE_POINTS=("what the default entry of ${RE_CONF} boots is not the kernel of an installed package with its modules and initrd")
 	elif ! elilo_booted; then
-		RE_POINTS=("this system was not booted from the default entry of ${RE_CONF}")
+		# With what was found, which is all that is left to know but the restart.
+		elilo_not_booted "${RE_CONF}"
+		RE_POINTS=("${EL_TEXT}")
 	else
 		root_elilo_print ok \
 			"ELILO boots the installed kernel ${EI_VERSION} and does not follow a package"

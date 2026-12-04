@@ -68,6 +68,13 @@ is made.
 After a kernel check that failed or was declined, do what the summary says, then run
 .B upgrade
 again before you restart the machine: it checks the kernel again.
+With ELILO and a version in the names of its files, that run says
+.I unchecked
+before the restart also when the copy and the edit are right; it then says that this
+system was not booted from the default entry, names the installed kernel whose files
+that entry boots, and gives the
+.B cmp
+commands that show it.
 A breakage check runs before and after, and a summary ends the run.
 The summary is saved, and after a kernel check that needs something from you the
 commands are in a file that can be copied from (see

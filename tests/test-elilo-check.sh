@@ -450,8 +450,29 @@ check "none is followed, owed" no "${OK_NONE}" all
 other_kernel
 check "none is followed, another kernel is new" no "${OK_NONE}"
 other_booted
+# found POINT_WORDS... - the point of a complete image that this system was not
+# booted from, with the words CONF IMAGE INITRD KERNEL BOOT_INITRD VERSION, or
+# without the initrd ones.
+found() {
+	if [ "$#" -eq 6 ]; then
+		printf 'the default entry of %s boots %s and %s, the same as %s and %s of the installed kernel %s with its modules, but this system was not booted from the default entry' "$@"
+	else
+		printf 'the default entry of %s boots %s without an initrd, the same as %s of the installed kernel %s with its modules, but this system was not booted from the default entry' "$@"
+	fi
+}
 check "none is followed, complete, and ELILO booted another one" no "unchecked
-this system was not booted from the default entry of ${CONF}"
+$(found "${CONF}" "${IMAGE}" "${INITRD}" "${R}/boot/vmlinuz-7.3.4" "${R}/boot/initrd-7.3.4.img" 7.3.4)"
+sed -i '/initrd=/d' "${CONF}"
+check "the same, with no initrd" no "unchecked
+$(found "${CONF}" "${IMAGE}" "${R}/boot/vmlinuz-7.3.4" 7.3.4)"
+# A blank cannot be carried in a word of the point: the point of before.
+fresh
+mv "${ESP}/EFI/Slackware" "${ESP}/EFI/Sla ck"
+efi_entry 0004 1 "${EFI_GUID}" '\EFI\Sla ck\elilo.efi'
+begin
+other_kernel
+check "not booted, a blank in a directory" no "unchecked
+this system was not booted from the default entry of ${ESP}/EFI/Sla\\ ck/elilo.conf"
 fresh
 begin_none
 upgrade_kernel 7.3.7
@@ -529,8 +550,9 @@ begin
 assert_equal "a newline in a directory: nothing is followed" "elilo-efi|" \
 	"$(state_get bootloader)|$(state_get elilo_package)"
 other_kernel
+Q="\$'${ESP}/EFI/Sla\\nok"
 check "a newline in a directory" no "unchecked
-this system was not booted from the default entry of \$'${ESP}/EFI/Sla\\nok/elilo.conf'"
+$(found "${Q}/elilo.conf'" "${Q}/vmlinuz'" "${Q}/initrd.gz'" "${R}/boot/vmlinuz-7.3.4" "${R}/boot/initrd-7.3.4.img" 7.3.4)"
 
 # --- whole runs ---
 
@@ -656,6 +678,36 @@ assert_equal "run after a no: the reason" \
 next_run
 run_with $'y\n' --accepted=reboot-pending
 assert_equal "run after fixed: not owed" "0 completed  none 0" "$(result)"
+
+# This system was not booted from the default entry, so the beginning of the run
+# follows no package (elilo_candidate), and the upgrade copied the new kernel there:
+# the point says what was found, in run-state too.
+new_run
+other_booted
+program upgrade-all run "$(upgrade_script 1)"
+run_with $'y\n'
+assert_equal "run, not booted from the entry: unchecked" "1 completed-with-warnings  unchecked 1" "$(result)"
+assert_equal "run, not booted from the entry: nothing is followed" "" "$(state_get elilo_package)"
+assert_equal "run, not booted from the entry: the reason" \
+	"$(found "${CONF}" "${IMAGE}" "${INITRD}" "${R}/boot/vmlinuz-7.3.7" "${R}/boot/initrd-7.3.7.img" 7.3.7)" \
+	"$(state_get reason_kernel)"
+# What the next runs say after a restart from that entry: none without a kernel
+# change, as the image is followed from then on, and a check after one.
+printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz root=/dev/sda2' >"${R}/proc/cmdline"
+export FAKE_UNAME_R=7.3.7
+next_run
+run_with $'y\n' --accepted=reboot-pending
+assert_equal "after the restart from the entry: none" "0 completed  none 0" "$(result)"
+assert_equal "after the restart from the entry: followed" kernel-generic "$(state_get elilo_package)"
+next_run
+program upgrade-all run "R='${R}'; GENERIC=${GENERIC_NEW}
+$(declare -f pkg_add pkg_remove upgrade_kernel)
+upgrade_kernel 7.3.8"
+run_with $'y\n'
+assert_equal "after the restart from the entry, a new kernel: checked" "2 failed kernel failed 0" "$(result)"
+assert_contains "after the restart from the entry, a new kernel: the point" \
+	"${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.8" "$(state_get reason_kernel)"
+export FAKE_UNAME_R=7.3.4
 
 # A run that was killed after its upgrade.
 new_run

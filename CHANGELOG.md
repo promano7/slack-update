@@ -21,7 +21,10 @@ numbered.
   the run, as a file that can be pasted. With ELILO they also check the copy. When
   `elilo.conf` has to be edited too, that comes first, before the commands. After a check
   that failed or was declined they end with running `slack-update upgrade` again before the
-  restart, which checks the kernel again.
+  restart, which checks the kernel again. With ELILO, when the default entry boots files
+  that are those of an installed kernel but this system was not booted from it (as after a
+  copy and an edit of `elilo.conf`, before the restart), the warning says what was found
+  and gives the `cmp` commands that show it, and "Next" says to restart from that entry.
 - The summary is saved in `~/.local/state/slack-update/upgrade-summary.txt`, and the
   terminal that started the run gives its path after the session has closed.
 - The kernel check reads the package database faster: 0.1 seconds instead of 7.5 with

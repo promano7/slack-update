@@ -568,7 +568,7 @@ elilo_pf "several packages" elilo-manual "$(elilo_manual 'several packages have 
 elilo_new
 printf 'BOOT_IMAGE=dev000:\\other root=/dev/sda2\n' >"${R}/proc/cmdline"
 elilo_pf "another image booted" elilo-manual \
-	"$(elilo_manual 'this system was not booted from the default entry of elilo.conf')"
+	"$(elilo_manual "the default entry of ${CONF} boots ${R}/boot/efi/EFI/Slackware/vmlinuz and ${R}/boot/efi/EFI/Slackware/initrd.gz, the same as ${R}/boot/vmlinuz-7.3.4 and ${R}/boot/initrd-7.3.4.img of the installed kernel 7.3.4 with its modules, but this system was not booted from the default entry")"
 elilo_state kernel-generic "$(printf '%064d' 0):-"
 elilo_pf "another image booted, the package of run-state" ""
 

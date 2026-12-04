@@ -889,7 +889,7 @@ recorded "a control character" $'2\n'"${NOT_YET}${AND}" format=1 exit=2 kernel=f
 recorded "a failure, with sudo" $'2\n'"${NOT_YET}${AND/upgrade again/upgrade --sudo again}" \
 	format=1 exit=2 kernel=failed sudo=1
 recorded "sudo of another value" 2 format=1 exit=2 kernel=failed sudo=yes
-recorded "an edit of elilo.conf" $'2\n'"${NOT_YET}"$'\n'"When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root. If it says failed, the copy or the edit is missing. If it says unchecked, it has confirmed neither: check both, as the summary says." \
+recorded "an edit of elilo.conf" $'2\n'"${NOT_YET}"$'\n'"When you are done, and before you restart the machine, run slack-update upgrade again, as yourself and not as root. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: check both, as the summary says." \
 	format=1 exit=2 kernel=failed edit=1
 recorded "edit of another value" 2 format=1 exit=2 kernel=failed edit=2
 recorded "another result" 2 format=1 exit=2 kernel=good
