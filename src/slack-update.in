@@ -3106,7 +3106,13 @@ upgrade_summary_kernel() {
 	done
 
 	if [ "${RS_RESULT_KERNEL}" = unchecked ]; then
-		printf '\nslack-update does not know the kernel that ELILO boots:\n'
+		# With the found point both files are those of an installed kernel, so
+		# what is not known is only whether a restart starts that entry.
+		elilo_advice unchecked "${points[@]}" >/dev/null
+		case "${ADVICE_KIND}" in
+		booted*) printf '\nslack-update confirms the kernel that ELILO boots only after a restart from its default entry:\n' ;;
+		*) printf '\nslack-update does not know the kernel that ELILO boots:\n' ;;
+		esac
 		for point in "${points[@]}"; do
 			# What differs from the kernel of Slackware is nothing wrong.
 			case "${point}" in

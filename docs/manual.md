@@ -1385,7 +1385,8 @@ the commands to fix it, with "Do not restart the machine"; for an `unchecked` on
 "slack-update does not know the kernel that ELILO boots", what to look at before
 you restart and, when they are known, the commands of a copy. When the files of the
 default entry are those of an installed kernel and this system was only not booted from
-it, the heading is "What slack-update found about the kernel that ELILO boots:", with what
+it, the line is "slack-update confirms the kernel that ELILO boots only after a restart
+from its default entry" (also the warning of the run), the heading is "What slack-update found about the kernel that ELILO boots:", with what
 was found and the `cmp` commands that show it, and "Next" says to restart from that entry
 (or, when the kernel of Slackware differs, to copy it there first, as the commands show).
 After a Cancel in

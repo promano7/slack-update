@@ -691,6 +691,8 @@ assert_equal "run, not booted from the entry: nothing is followed" "" "$(state_g
 assert_equal "run, not booted from the entry: the reason" \
 	"$(found "${CONF}" "${IMAGE}" "${INITRD}" "${R}/boot/vmlinuz-7.3.7" "${R}/boot/initrd-7.3.7.img" 7.3.7)" \
 	"$(state_get reason_kernel)"
+assert_equal "run, not booted from the entry: the reason of the run" \
+	"slack-update confirms the kernel that ELILO boots only after a restart from its default entry" "$(state_get reason)"
 # What the next runs say after a restart from that entry: none without a kernel
 # change, as the image is followed from then on, and a check after one.
 printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz root=/dev/sda2' >"${R}/proc/cmdline"

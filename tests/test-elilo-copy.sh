@@ -1706,6 +1706,7 @@ COMPARED="  slack-update compared the files of the default entry of @R@/boot/efi
 CANNOT_KNOW="  What slack-update cannot know before a restart is that this entry starts this system: ELILO starts its default entry, and its root= (in its append= line, or on a line of its own) must be the root file system of this system."
 AFTER_RESTART="After a restart from that entry, slack-update sees that this system was booted from it, and its runs do not say unchecked for this again."
 RESTART="  So restart the machine. ${AFTER_RESTART}"
+WARNING_FOUND="slack-update confirms the kernel that ELILO boots only after a restart from its default entry"
 HEADING_FOUND="What slack-update found about the kernel that ELILO boots:"
 SEE="  To see for yourself that the files are the same:"
 CMP_FOUND="  cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-7.3.7
@@ -1719,10 +1720,13 @@ assert_equal "found: a warning" "1 unchecked" "${STATUS} $(state_get result_kern
 assert_equal "found: the reason" "${FOUND//@R@/"${R}"}" "$(state_get reason_kernel)"
 assert_equal "found: the step" 1 "$(grep -c -E '^  kernel +unchecked \(the default entry of ' <<<"${SUMMARY}")"
 assert_contains "found: the step, the point" "unchecked (${FOUND//@R@/"${R}"})" "${SUMMARY}"
-assert_contains "found: the summary" "${WARNING}:
+assert_contains "found: the summary" "${WARNING_FOUND}:
   - ${FOUND//@R@/"${R}"}
 ${HEADING_FOUND}
 ${COMPARED//@R@/"${R}"}" "${SUMMARY}"
+assert_equal "found: the reason of the run" "${WARNING_FOUND}" "$(state_get reason)"
+assert_equal "found: it does not say that the kernel is not known" 0 \
+	"$(printf '%s\n' "${SUMMARY}" "${ERR}" "$(cat "${FILE}")" | grep -c 'does not know the kernel')"
 assert_contains "found: the heading of the root phase" "slack-update: ${HEADING_FOUND}
 ${COMPARED//@R@/"${R}"}" "${ERR}"
 assert_contains "found: the heading of the file" "# The kernel check says:

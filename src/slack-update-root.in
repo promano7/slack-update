@@ -1142,6 +1142,8 @@ RUN_JOURNAL=""
 RUN_PACKAGE_STEPS=0
 RUN_GUARD_SKIPPED=0
 RUN_RESTART=0
+# 1 when the unchecked kernel check found what the default entry boots (elilo_not_booted).
+RUN_KERNEL_FOUND=0
 RUN_MODULES_KERNELS=
 RUN_MODULES_PACKAGES=
 RUN_LOST=""
@@ -2003,6 +2005,12 @@ root_step_kernel() {
 		root_kernel_by_hand "${verdict}" "${lines[@]}"
 		;;
 	unchecked)
+		# With the found point (booted, booted-or-copy) the heading is that of the
+		# found case, and the end of the run says what is true for it.
+		elilo_advice unchecked "${lines[@]}" >/dev/null
+		case "${ADVICE_KIND}" in
+		booted*) RUN_KERNEL_FOUND=1 ;;
+		esac
 		advice_block "slack-update: " \
 			"warning: slack-update does not know the kernel that ELILO boots. Before you restart the machine, check this, as root:" \
 			elilo_advice unchecked "${lines[@]}" >&2
@@ -3667,8 +3675,13 @@ root_run_end_state() {
 	local -a warnings=()
 	END_STEP=""
 	END_REASON=""
-	[ "${RUN_RESULT[kernel]:-}" != unchecked ] ||
-		warnings+=("slack-update does not know the kernel that ELILO boots")
+	if [ "${RUN_RESULT[kernel]:-}" = unchecked ]; then
+		if [ "${RUN_KERNEL_FOUND}" -eq 1 ]; then
+			warnings+=("slack-update confirms the kernel that ELILO boots only after a restart from its default entry")
+		else
+			warnings+=("slack-update does not know the kernel that ELILO boots")
+		fi
+	fi
 	[ "${RUN_GUARD_SKIPPED}" -eq 0 ] || warnings+=("clean-system skipped by its guard")
 	[ "${END_DOTNEW}" -eq 0 ] || warnings+=("${END_DOTNEW} .new file(s) left in ${CY_ETC}")
 	# With unchecked (ELILO only) it is not known that a restart would start it, and
