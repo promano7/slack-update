@@ -791,7 +791,9 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D40 | not scheduled | Does the tool widen what it understands of `elilo.conf` to what ELILO 3.16 was seen to do: `elilo-x86_64.conf` alone (fact 220), a global `append` for an image without one (fact 223), a global `initrd` next to the image's own, which wins (fact 224), and Windows line ends (fact 225)? Until then such a file is not understood, and the kernel check says `unchecked`. |
+| D40 | not scheduled | Does the tool widen what it understands of `elilo.conf` to what ELILO 3.16 was seen to do: `elilo-x86_64.conf` alone (fact 220), a global `append` for an image without one (fact 223), a global `initrd` next to the image's own, which wins (fact 224), and Windows line ends (fact 225)? Until then such a file is not understood: the check before a run says so, and after a kernel change the kernel check ends `unchecked` (or `failed` while an earlier failure is still owed). |
+| D41 | not scheduled | With versions in the names of `elilo.conf`, does the kernel check compare the files of the edited default entry before a restart, and say `ok` or `failed` instead of `unchecked`? Today it says `unchecked` until a restart from that entry, and names the installed kernel when the copy and the edit are right (the author's choice of 2026-12-04, after the real run E2b). |
+| D42 | the next version | When the breakage check does not finish (for example after a Ctrl+C), the summary of the run says that it found problems and tells to rebuild them (fact 214). This is a fault from before Milestone 11: fix it in the next version, or before? |
 
 ## Decision log
 
