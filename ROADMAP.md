@@ -8,7 +8,7 @@ it, and [docs/manual.md](docs/manual.md) is its manual.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-11-30):** Milestones 0 to 9 are closed. Milestone 1 closed
+**Status (2026-12-05):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -66,8 +66,17 @@ on 2026-11-29 (fact 184). Milestone 10 (publication; D33 and D34 settled, design
 `docs/superpowers/plans/2026-11-29-milestone-10.md`) began the same day: the man
 pages, the manual, the short README, the changelog and the release procedure were
 written, and version 0.1.0 was published on 2026-11-29 (fact 191). What is left of it
-waits for the Slackware 16.0 release and a second machine. Milestone 11 (ELILO, D35)
-began on 2026-11-30 with its design, and does not wait for the rest of Milestone 10.
+waits for the Slackware 16.0 release and a second machine. Milestone 11 (ELILO, D35;
+design in `docs/design/milestone-11-elilo.md`, plan in
+`docs/superpowers/plans/2026-11-30-milestone-11.md`) began on 2026-11-30 and closed on
+2026-12-05: ELILO was measured on a VirtualBox clone (facts 199 to 208), `sudo make
+check-root` passed on each build (fact 210), and the real runs on the clone upgraded the
+kernel with the copy that the tool offers and with the commands pasted by hand, with a
+Ctrl+C during the copy, with versions in the names and with an initrd of the author's
+own, while a run on the test machine showed
+GRUB unchanged (facts 211 to 219). Nine variants of `elilo.conf` showed what ELILO 3.16
+itself does (facts 220 to 228); widening what the tool understands of `elilo.conf` is an
+open decision (D40).
 
 ## How to read this file
 
@@ -734,14 +743,18 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       Slackware 16.0 (2026-11-30)
 - [x] Author: set up ELILO on the clone, see it boot, and only then remove GRUB there;
       record the facts (2026-11-30, facts 199 to 208; the design was corrected with them)
-- [ ] Build it, with tests with fakes in `make check` and its part of
-      `sudo make check-root`
-- [ ] README, manual and man page
-- [ ] Author: run `sudo make check-root`, and real runs on the clone, one of them with a
-      kernel change; record the facts
-- [ ] Author: with the real runs, measure what was left out on the clone (fact 208, Task 9
-      of the plan); then widen what the tool understands of `elilo.conf` with it
-- [ ] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix
+- [x] Build it, with tests with fakes in `make check` and its part of
+      `sudo make check-root` (2026-11-30 to 2026-12-01, Tasks 2 to 8 of the plan)
+- [x] README, manual and man page (2026-12-01; corrected after the real runs on
+      2026-12-05)
+- [x] Author: run `sudo make check-root`, and real runs on the clone, one of them with a
+      kernel change; record the facts (2026-12-05, facts 210 to 219). The runs brought
+      three changes to the texts of the kernel check (Tasks 9a, 9b and 9c of the plan)
+- [x] Author: with the real runs, measure what was left out on the clone (fact 208, Task 9
+      of the plan) (2026-12-05, facts 220 to 228). Widening what the tool understands of
+      `elilo.conf` with it is not part of this milestone: it is open decision D40
+- [x] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix (the gate on
+      2026-12-01, Task 8; the row on 2026-12-05)
 
 The exit criteria are those of the design. The row is added only after a real run.
 
@@ -759,13 +772,15 @@ to run commands as root on it.
 | -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
 | -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21), 5 (2026-11-24) |
+| -current | ELILO (EFI) | plain | Cinnamon (X11) | 11 (2026-12-05) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for the tray; Milestones 5 to 8 are listed on the desktops of
 their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
 runs 21 and 26 for Milestone 6, the exit run for Milestone 7; for Milestone 8
-the desktop that runs 27 and 28 rebuilt). Planned rows: Slackware 16.0 (Milestone 10),
-not started, and -current with ELILO on EFI (Milestone 11). slackpkg+ has no row
+the desktop that runs 27 and 28 rebuilt; for Milestone 11 the desktop of the clone).
+The ELILO row was tested on a VirtualBox clone with ELILO 3.16, not on other hardware.
+Planned row: Slackware 16.0 (Milestone 10), not started. slackpkg+ has no row
 (D32): the tool refuses to run as root there.
 
 ## Open decisions
@@ -776,6 +791,7 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
+| D40 | not scheduled | Does the tool widen what it understands of `elilo.conf` to what ELILO 3.16 was seen to do: `elilo-x86_64.conf` alone (fact 220), a global `append` for an image without one (fact 223), a global `initrd` next to the image's own, which wins (fact 224), and Windows line ends (fact 225)? Until then such a file is not understood, and the kernel check says `unchecked`. |
 
 ## Decision log
 
@@ -854,3 +870,6 @@ settled decision moves to the decision log.
 | 2026-11-30 | D38: when the check fails, the tool offers to copy the kernel and the initrd to the names that `elilo.conf` already has, with a question that defaults to no; a no leaves the commands. It never writes `elilo.conf`, a boot entry or `elilo.efi`, and does not run `eliloconfig`, which hides its copy errors. The author chose this over checking only and over offering `eliloconfig`. |
 | 2026-11-30 | D39: the tool copies only over files whose SHA-256 it has recorded as those of an installed kernel or initrd of this system, under a temporary name, compared and then renamed. The previous kernel is not kept, as with GRUB; the manual explains `make-kernel-backup`. Full rules in `docs/design/milestone-11-elilo.md`. |
 | 2026-11-30 | D37 and D39 after the measurement on the clone (facts 199 to 208): the tool takes charge of the default image only when `BOOT_IMAGE` of `/proc/cmdline` names it, and does not ask again of a package that it already follows. What was not measured, `%` and `&` in a value, an image without a label and labels that differ only in case are not understood, which is a warning; the points not measured are measured with the real runs, and the grammar is widened after them. |
+| 2026-12-04 | After the real runs E2 and E2b on the clone: the commands file and the summary name the edit of `elilo.conf` before the copy, and say to run slack-update again before a restart (Task 9b). After `unchecked` with the files of the default entry found right, the text says what was found and gives the `cmp` commands to paste (option B, Task 9c). Giving `ok` there before a restart is left for later. |
+| 2026-12-05 | Widening what the tool understands of `elilo.conf` after facts 220 to 228 is not part of Milestone 11: it is open decision D40 (the author's decision). |
+| 2026-12-05 | Milestone 11 closes: the support matrix gets the row -current, ELILO (EFI), plain, Cinnamon (X11). |
