@@ -63,8 +63,8 @@ What has been tested so far: `make check`, with fakes for slackpkg, su, sudo, tm
 and update-grub, and `make check-root`, which runs a test copy of the root phase as
 root with the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real tmux, su and
-sudo, has done 28 real runs on the first machine (recorded in
-[verified-facts.md](verified-facts.md)). Flatpak updates are in the
+sudo, has done real runs on the first machine: the 28 numbered ones, and those of
+facts 190 and 219 (recorded in [verified-facts.md](verified-facts.md)). Flatpak updates are in the
 check and in the cycle, and are tested in `make check` with a fake Flatpak and
 in five real runs (facts 115 and 118 to 121). SlackBuilds.org (SBo) updates are
 in the check and in the cycle, through sbopkg, and are tested in `make check`
@@ -499,14 +499,16 @@ keep a terminal while its output is recorded.
 The root phase also reads `df`, `uname -r` and `find` to check the free space,
 the running kernel and the `.new` files, and asks Flatpak which refs are pending
 and which are installed. It runs `grep` on the package database to find the
-installed kernel packages, and `awk` on the package list and the ChangeLog to tell the
-former stock packages. In the step `csb` it also runs `tmux list-clients` on
-the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read.
+installed kernel packages. Before `clean-system`, to tell the former stock packages, it
+runs `awk` on the package list and `grep` on the ChangeLog, and after `update` it runs
+`awk` on the new ChangeLog to write the new entries that it shows. In the step `csb`
+it also runs `tmux list-clients` on the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read.
 When the EFI partition has an ELILO configuration it also reads the EFI variables
 with `od`. With ELILO, every run whose `elilo.conf` is understood reads the kernels and the
 initrds of `/boot` and of the default entry on the EFI partition with `cmp`, and the
 latter with `sha256sum` too. To find them it also runs `stat` and `readlink` for the
-mounts and the disks, and `head` and `tr` on `elilo.conf`. The pre-flight does so as you, where you can read them.
+mounts and the disks, `head` and `tr` on `elilo.conf`, and `awk` on the package list
+to tell a stock kernel package. The pre-flight does so as you, where you can read them.
 That writes nothing.
 `flatpak update --user` does not run as root: it runs in the third part, as you.
 
