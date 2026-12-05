@@ -1484,12 +1484,7 @@ root_elilo_begin() {
 	elilo-efi:elilo-efi)
 		if elilo_conf_read; then
 			elilo_follow
-			if root_signal_seen; then
-				# A read may have been cut short, and so what was found is not to be
-				# trusted. The next run decides again.
-				EF_PACKAGE=${RS_ELILO_PACKAGE} EF_SUMS=${RS_ELILO_SUMS} EF_FILES=${RS_ELILO_FILES}
-				RUN_ELILO_KEPT=1
-			elif [ -z "${RUN_KERNEL_OWED}" ] && elilo_outdated; then
+			if ! root_signal_seen && [ -z "${RUN_KERNEL_OWED}" ] && elilo_outdated; then
 				RUN_KERNEL_OWED="what ELILO boots is not the installed kernel of the package ${EF_PACKAGE}"
 				owed=(result_kernel=failed
 					"reason_kernel=${RUN_KERNEL_OWED}; the kernel has not been checked again yet")
@@ -1502,8 +1497,20 @@ root_elilo_begin() {
 				;;
 			esac
 		fi
+		if root_signal_seen; then
+			# A read (of elilo.conf, of the files) may have been cut short, and so what
+			# was found is not to be trusted. The next run decides again.
+			EF_PACKAGE=${RS_ELILO_PACKAGE} EF_SUMS=${RS_ELILO_SUMS} EF_FILES=${RS_ELILO_FILES}
+			RUN_ELILO_KEPT=1
+			owed=()
+		fi
 		;;
 	*)
+		if root_signal_seen; then
+			# The reads that found the boot loader may have been cut short: it did not change.
+			root_stop cancelled prepare "stopped by a signal"
+			return 1
+		fi
 		why="the boot loader changed while the run began (before: $(root_loader_words "${RUN_BOOTLOADER}"), now: $(root_loader_words "${bootloader}")), and nothing was upgraded"
 		printf 'slack-update: %s\n' "${why}" >&2
 		printf 'slack-update: Check that /boot/efi is mounted, that the boot entries are those you want and that no /etc/lilo.conf is left, then run slack-update upgrade again.\n' >&2
@@ -4078,9 +4085,9 @@ root_main() {
 			cycle_state_read
 			root_elilo_check "$2" "${3:-}"
 		else
-			trap 'RUN_SIGNAL=1' INT TERM HUP
 			cycle_state_read
 			RUN_BOOTLOADER=$(cycle_bootloader)
+			trap 'RUN_SIGNAL=1' INT TERM HUP
 			root_run_begin && root_elilo_begin
 		fi
 		;;
