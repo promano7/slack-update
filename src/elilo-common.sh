@@ -497,7 +497,8 @@ elilo_conf_read() {
 	fi || return 1
 	EC_DEFAULT=${EC_DEFAULT:-0}
 
-	# What ELILO does in these two was not measured.
+	# ELILO uses the global append (fact 223) and the initrd of the image (fact 224);
+	# slack-update does not read these two yet.
 	if [ -n "${global_append}" ] && [ -z "${appends[EC_DEFAULT]}" ]; then
 		elilo_conf_bad "${global_append}" "the default image has no append of its own"
 		return 1
@@ -550,7 +551,8 @@ elilo_conf_load() {
 	fi
 	dir=${EL_DIR#"${CY_BOOT}/efi"}
 	if ! EC_FILE=$(elilo_esp_path "${dir}/elilo.conf"); then
-		# Alone it was not measured; next to elilo.conf it is not read (fact 206).
+		# ELILO boots with it alone (fact 220); next to elilo.conf it is not read
+		# (fact 206). slack-update does not read it.
 		if EC_FILE=$(elilo_esp_path "${dir}/elilo-x86_64.conf"); then
 			elilo_conf_bad "" "there is no elilo.conf next to it"
 		else

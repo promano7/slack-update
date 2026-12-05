@@ -262,7 +262,9 @@ at login.
 .B upgrade
 was tested on one machine, with Slackware64 \-current, GRUB on EFI and plain
 slackpkg.
-ELILO on EFI is accepted too; so far it has been tested with fakes only.
+ELILO on EFI is accepted too. It was tested with real runs on a VirtualBox clone
+with ELILO 3.16 and on a machine with GRUB; nothing else was measured (no real
+hardware, no other ELILO version, no LILO).
 It refuses, before it asks for a password, when the installed release or the
 mirror is not \-current, when the boot loader is neither GRUB nor ELILO on EFI or
 more than one may be in use, and while slackpkg+ or another plug-in of slackpkg is

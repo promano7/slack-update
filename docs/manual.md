@@ -46,10 +46,13 @@ says what the program is and how to install it.
 ## Test record
 
 `upgrade` runs commands as root, so it runs only on Slackware -current with GRUB
-or ELILO on EFI and plain slackpkg. Every real run so far was with GRUB. ELILO is
-tested in `make check`, with a fake EFI partition in a directory, fake EFI
-variables and a fake mount table, and has two runs in `make check-root`; no real
-run with it is recorded here yet.
+or ELILO on EFI and plain slackpkg. ELILO is tested in `make check`, with a fake
+EFI partition in a directory, fake EFI variables and a fake mount table, and in
+`make check-root`. It was also tested with real runs on a VirtualBox clone with
+ELILO 3.16 (kernel upgrades with the copy, a Ctrl+C during the copy, versions in
+the names, an initrd of one's own, GRUB left on the disk) and on a machine with
+GRUB (facts 210 to 228). Nothing else was measured: no real hardware, no other
+ELILO version, no LILO.
 
 What has been tested so far: `make check`, with fakes for slackpkg, su, sudo, tmux
 and update-grub, and `make check-root`, which runs a test copy of the root phase as
@@ -1263,7 +1266,8 @@ followed a package (the result is then `failed`):
 
 What the tool does not accept:
 
-- no `elilo.conf`, also with an `elilo-x86_64.conf` there; one that cannot be read or is
+- no `elilo.conf`, also with an `elilo-x86_64.conf` there (ELILO boots with an
+  `elilo-x86_64.conf` alone, fact 220, but slack-update does not read it); one that cannot be read or is
   not a regular file;
 - any option other than `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
   `read-only`, `append`, `initrd`, `chooser` (`simple` or `textmenu`), `message`, `f1` to
@@ -1273,8 +1277,10 @@ What the tool does not accept:
   does not take, or without one that it needs;
 - no `image`, an `image` without a `label`, two labels that differ only in upper and lower
   case, or a `default` that is not exactly a label;
-- an `append` above the images when the default entry has none of its own;
-- an `initrd` above the images and one of another name in the default entry;
+- an `append` above the images when the default entry has none of its own (ELILO uses
+  the global one, fact 223, but slack-update does not read it yet);
+- an `initrd` above the images and one of another name in the default entry (ELILO
+  uses the one of the image, fact 224, but slack-update does not read it yet);
 - a backslash, `%` or `&` in a value (write the names with `/`); a value with a blank, `=`
   or a quote that is not in double quotes; a `#` or a tab in double quotes; text after
   the closing quotes;

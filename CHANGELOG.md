@@ -12,7 +12,11 @@ numbered.
   Nothing is written there without a yes, and `elilo.conf` and the boot
   entries are never changed. Where it does not know what ELILO boots, the run ends with a
   warning, and the summary says what to look at before the restart. The manual has a
-  section about it. With GRUB a run is as before. It was tested with fakes so far.
+  section about it. With GRUB a run is as before. It was tested with real runs on a VirtualBox
+  clone with ELILO 3.16 (kernel upgrades with the copy, a Ctrl+C during the copy,
+  versions in the names, an initrd of one's own, GRUB left on the disk) and on a
+  machine with GRUB; nothing else was measured (no real hardware, no other ELILO
+  version, no LILO).
 - A run before which the kernel check is owed (it failed or was declined, or the run did
   not finish) says first not to restart the machine before it has checked the kernel and
   the boot loader again.
