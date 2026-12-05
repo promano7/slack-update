@@ -46,13 +46,17 @@ says what the program is and how to install it.
 ## Test record
 
 `upgrade` runs commands as root, so it runs only on Slackware -current with GRUB
-or ELILO on EFI and plain slackpkg. ELILO is tested in `make check`, with a fake
+or ELILO on EFI and plain slackpkg. It was tested on two machines of the author.
+The first has GRUB on EFI: the whole tool was tested there, and the build that has
+ELILO support ran there too, with GRUB unchanged (measured; see
+[the verified facts](verified-facts.md), fact 219). The second is a
+full VirtualBox clone of the first, with ELILO 3.16 on EFI; ELILO never ran on the
+first. On the clone there were real runs (kernel upgrades with the copy, a Ctrl+C
+during the copy, versions in the names, an initrd of one's own, GRUB left on the
+disk; facts 210 to 228). ELILO is also tested in `make check`, with a fake
 EFI partition in a directory, fake EFI variables and a fake mount table, and in
-`make check-root`. It was also tested with real runs on a VirtualBox clone with
-ELILO 3.16 (kernel upgrades with the copy, a Ctrl+C during the copy, versions in
-the names, an initrd of one's own, GRUB left on the disk) and on a machine with
-GRUB (facts 210 to 228). Nothing else was measured: no real hardware, no other
-ELILO version, no LILO.
+`make check-root`. Nothing else was measured: no real hardware with ELILO, no
+other ELILO version, no LILO.
 
 What has been tested so far: `make check`, with fakes for slackpkg, su, sudo, tmux
 and update-grub, and `make check-root`, which runs a test copy of the root phase as
@@ -498,7 +502,9 @@ the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read.
 When the EFI partition has an ELILO configuration it also reads the EFI variables
 with `od`. With ELILO, every run whose `elilo.conf` is understood reads the kernels and the
 initrds of `/boot` and of the default entry on the EFI partition with `cmp`, and the
-latter with `sha256sum` too. The pre-flight does so as you, where you can read them.
+latter with `sha256sum` too. To find them it also runs `grep` on the package database,
+`stat` and `readlink` for the mounts and the disks, `head` and `tr` on `elilo.conf`,
+and `awk` on the package lists. The pre-flight does so as you, where you can read them.
 That writes nothing.
 `flatpak update --user` does not run as root: it runs in the third part, as you.
 
@@ -1070,7 +1076,7 @@ short one, "this system was not booted from the default entry of FILE", with the
 rule and no `cmp` commands). When the copy or the edit is missing, or the edit is half
 done, it ends `failed`, or `unchecked` for another reason ("what the default entry of ...
 boots is not the kernel of an installed package ..."): then, as the texts say, run the
-`cmp` commands again (they must print nothing) and look that the `image=` and `initrd=`
+`cmp` commands again (they must print nothing) and check that the `image=` and `initrd=`
 lines of the default entry name the new files. After a check that did not finish (a
 Ctrl+C at the question, for example), running `slack-update upgrade` again is the simplest
 way, and the texts say it first. When
@@ -1267,7 +1273,7 @@ followed a package (the result is then `failed`):
 What the tool does not accept:
 
 - no `elilo.conf`, also with an `elilo-x86_64.conf` there (ELILO boots with an
-  `elilo-x86_64.conf` alone, fact 220, but slack-update does not read it); one that cannot be read or is
+  `elilo-x86_64.conf` alone (measured; see [the verified facts](verified-facts.md), fact 220), but slack-update does not read it); one that cannot be read or is
   not a regular file;
 - any option other than `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
   `read-only`, `append`, `initrd`, `chooser` (`simple` or `textmenu`), `message`, `f1` to
@@ -1278,9 +1284,9 @@ What the tool does not accept:
 - no `image`, an `image` without a `label`, two labels that differ only in upper and lower
   case, or a `default` that is not exactly a label;
 - an `append` above the images when the default entry has none of its own (ELILO uses
-  the global one, fact 223, but slack-update does not read it yet);
+  the global one (measured; see [the verified facts](verified-facts.md), fact 223), but slack-update does not read it yet);
 - an `initrd` above the images and one of another name in the default entry (ELILO
-  uses the one of the image, fact 224, but slack-update does not read it yet);
+  uses the one of the image (measured; see [the verified facts](verified-facts.md), fact 224), but slack-update does not read it yet);
 - a backslash, `%` or `&` in a value (write the names with `/`); a value with a blank, `=`
   or a quote that is not in double quotes; a `#` or a tab in double quotes; text after
   the closing quotes;

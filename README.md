@@ -37,15 +37,20 @@ used when they are there.
 
 ## Tested configurations
 
-Everything was tested on **one machine**, the author's: **Slackware64 -current, GRUB
-on EFI, and plain slackpkg**. `upgrade` runs commands as root, so before it asks for
-a password it checks that the installed release and the mirror are -current, that
-the boot loader is GRUB on EFI or ELILO on EFI, and not more than one of GRUB, ELILO
-and LILO may be in use, and that slackpkg has no plug-in. Otherwise it refuses, and
-says which value it found; Slackware 16.0 is refused, and LILO too. **ELILO on EFI** is
-accepted. It was tested with real runs on a VirtualBox clone with ELILO 3.16 and on
-a machine with GRUB, and nothing else was measured: no real hardware, no other
-ELILO version (see [ELILO](docs/manual.md#elilo)). `upgrade` does not check the architecture, nor whether
+`upgrade` was tested on two machines of the author, both with **Slackware64
+-current and plain slackpkg**. The first has **GRUB on EFI**: everything was tested
+there. The second is a full VirtualBox clone of the first, with **ELILO on EFI**
+(ELILO 3.16): there the real runs of ELILO were made (see [ELILO](docs/manual.md#elilo)).
+ELILO never ran on the first machine, and the build that has ELILO support ran there with
+GRUB unchanged. Nothing else was measured: no real hardware with ELILO, no other
+ELILO version, no LILO.
+
+`upgrade` runs commands as root, so before it asks for a password it checks that
+the installed release and the mirror are -current, that the boot loader is GRUB on
+EFI or ELILO on EFI, that no more than one of GRUB, ELILO and LILO may be in use,
+and that slackpkg has no plug-in. Otherwise it refuses, and says which value it
+found; Slackware 16.0 is refused, and LILO too.
+`upgrade` does not check the architecture, nor whether
 another boot manager, such as systemd-boot or rEFInd, starts the machine: do not use
 `upgrade` where one of them differs.
 
