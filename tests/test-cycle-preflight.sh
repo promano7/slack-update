@@ -530,7 +530,7 @@ elilo_manual() {
 	printf 'slack-update does not copy the kernel that ELILO boots (%s); after a kernel change the copy is yours' "$1"
 }
 # The found point: only the restart is left, and that is what the Note says.
-elilo_restart='slack-update does not copy the kernel that ELILO boots until you restart the machine from the default entry of ELILO; until then, after a kernel change the copy is yours'
+elilo_restart='slack-update does not offer to copy the kernel that ELILO boots, as this system was not started from the default entry of ELILO: after a kernel change the copy is yours, at least until you restart the machine from that entry'
 UNKNOWN='what ELILO boots is not the kernel of an installed package with its modules and initrd; a restart does not change that'
 
 elilo_new

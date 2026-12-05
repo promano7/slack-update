@@ -961,9 +961,10 @@ cycle_pf_elilo() {
 	fi
 	case "${why}" in
 	*"this system was not booted from the default entry"*)
-		# Only the restart is left (elilo_not_booted): the image is followed again then.
+		# Only the restart is left (elilo_not_booted); what follows it is not promised: the
+		# names may have a version in them, and then no copy is ever offered.
 		cycle_pf_emit info elilo-manual \
-			"slack-update does not copy the kernel that ELILO boots until you restart the machine from the default entry of ELILO; until then, after a kernel change the copy is yours"
+			"slack-update does not offer to copy the kernel that ELILO boots, as this system was not started from the default entry of ELILO: after a kernel change the copy is yours, at least until you restart the machine from that entry"
 		return 0
 		;;
 	esac
