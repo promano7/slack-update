@@ -810,7 +810,15 @@ elilo_kernels() {
 		*[$'\t\n']*) continue ;;
 		esac
 		printf '%s\t%s\t%s\n' "${record##*/}" "${version}" "${CY_ROOT}/${kernel}"
-	done < <(LC_ALL=C grep -l -E '^boot/vmlinuz' "${CY_PKG_DB}"/* 2>/dev/null)
+	done < <(
+		# No signal may end grep, as a list that is cut short is a wrong one (see
+		# root_kernel_records of the root phase, which has both traps for a reason).
+		trap '' INT TERM HUP
+		(
+			trap '' INT TERM HUP
+			LC_ALL=C exec grep -l -E '^boot/vmlinuz' "${CY_PKG_DB}"/* 2>/dev/null
+		)
+	)
 	return 0
 }
 
@@ -1065,7 +1073,11 @@ elilo_follow() {
 		return 0
 	fi
 	files=${EL_TEXT}
-	sums=$(elilo_sums) || sums=""
+	# No signal may end the reads: without sums nothing is followed.
+	sums=$(
+		trap '' INT TERM HUP
+		elilo_sums
+	) || sums=""
 
 	elilo_fold "${RS_ELILO_FILES}"
 	found=${EL_FOLDED}
@@ -1573,7 +1585,7 @@ elilo_advice_text() {
 		# The next run says unchecked, as the image follows no package before the
 		# restart: with the point of elilo_not_booted when the copy and the edit are
 		# right, and with another one when one of them is wrong.
-		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and look that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
+		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
 		ADVICE_KIND=edit
 	fi
 	# Of a check that did not finish nothing is known: the run is the simple way.

@@ -1002,6 +1002,27 @@ printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generi
 	"elilo_sums=${SUMS}" "elilo_files=${FILES}" >"${STATE}"
 conf 'surprise'
 begin "elilo.conf is not understood" elilo-efi "" ""
+# A signal while the reads of the beginning run: what run-state has stays, as a
+# read that was cut short would say that nothing is followed. The fake command
+# signals the whole group of the root phase (setsid makes it one), as Ctrl+C does.
+# sig_begin NAME COMMAND
+sig_begin() {
+	mkdir -p "${FIXTURE}/bin"
+	printf '#!/bin/bash\nkill -INT 0\nexec %s "$@"\n' "$(command -v "$2")" >"${FIXTURE}/bin/$2"
+	chmod 755 "${FIXTURE}/bin/$2"
+	OUT=$(PATH="${FIXTURE}/bin:${PATH}" setsid -w "${SLACK_UPDATE_ROOT_PHASE_BUILT}" --elilo-begin 2>"${FIXTURE}/stderr")
+	STATUS=$?
+	ERR=$(cat "${FIXTURE}/stderr")
+	rm -f "${FIXTURE}/bin/$2"
+	assert_equal "a signal at $1: the keys" "kernel-generic|${SUMS}|${FILES}" \
+		"$(state_get elilo_package)|$(state_get elilo_sums)|$(state_get elilo_files)"
+	assert_equal "a signal at $1: the run goes on" "in-progress prepare" "$(state_get state) $(state_get step)"
+}
+for command in sha256sum grep readlink cmp; do
+	fresh_follow
+	begin "before a signal at ${command}" elilo-efi kernel-generic "${SUMS}"
+	sig_begin "${command}" "${command}"
+done
 fresh_follow
 printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
 	"elilo_sums=${SUMS}" "elilo_files=${FILES}" >"${STATE}"
