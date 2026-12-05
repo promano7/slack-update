@@ -46,23 +46,24 @@ says what the program is and how to install it.
 ## Test record
 
 `upgrade` runs commands as root, so it runs only on Slackware -current with GRUB
-or ELILO on EFI and plain slackpkg. It was tested on two machines of the author.
-The first has GRUB on EFI: the whole tool was tested there, and the build that has
-ELILO support ran there too, with GRUB unchanged (measured; see
-[the verified facts](verified-facts.md), fact 219). The second is a
-full VirtualBox clone of the first, with ELILO 3.16 on EFI; ELILO never ran on the
-first. On the clone there were real runs (kernel upgrades with the copy, a Ctrl+C
-during the copy, versions in the names, an initrd of one's own, GRUB left on the
-disk; facts 210 to 228). ELILO is also tested in `make check`, with a fake
+or ELILO on EFI and plain slackpkg. It was tested on two machines of the author,
+both VirtualBox machines (see [BUILD.md](../BUILD.md)). The first, the test machine, has
+GRUB on EFI: everything else was tested there, and this version also ran there,
+with its runs with GRUB the same as before (measured; see
+[the verified facts](verified-facts.md), fact 219). The second is a full VirtualBox
+clone of the first, with ELILO 3.16 on EFI; ELILO never ran on the first. On the
+clone there were real runs (kernel upgrades with the copy, a Ctrl+C during the
+copy, versions in the names, an initrd of one's own, GRUB left on the disk; facts
+210 to 218 and 220 to 228). ELILO is also tested in `make check`, with a fake
 EFI partition in a directory, fake EFI variables and a fake mount table, and in
-`make check-root`. Nothing else was measured: no real hardware with ELILO, no
-other ELILO version, no LILO.
+`make check-root`. Nothing was measured on real hardware, with another ELILO
+version, or with LILO.
 
 What has been tested so far: `make check`, with fakes for slackpkg, su, sudo, tmux
 and update-grub, and `make check-root`, which runs a test copy of the root phase as
 root with the real slackpkg and `script` on dummy packages in a separate root (first
 passed on 2026-11-14). The front end, `slack-update upgrade` with the real tmux, su and
-sudo, has done 28 real runs on the author's machine (recorded in
+sudo, has done 28 real runs on the first machine (recorded in
 [verified-facts.md](verified-facts.md)). Flatpak updates are in the
 check and in the cycle, and are tested in `make check` with a fake Flatpak and
 in five real runs (facts 115 and 118 to 121). SlackBuilds.org (SBo) updates are
@@ -497,14 +498,15 @@ keep a terminal while its output is recorded.
 
 The root phase also reads `df`, `uname -r` and `find` to check the free space,
 the running kernel and the `.new` files, and asks Flatpak which refs are pending
-and which are installed. In the step `csb` it also runs `tmux list-clients` on
+and which are installed. It runs `grep` on the package database to find the
+installed kernel packages, and `awk` on the package list and the ChangeLog to tell the
+former stock packages. In the step `csb` it also runs `tmux list-clients` on
 the socket of the run's tmux server, and `pgrep -x cinnamon`, both only to read.
 When the EFI partition has an ELILO configuration it also reads the EFI variables
 with `od`. With ELILO, every run whose `elilo.conf` is understood reads the kernels and the
 initrds of `/boot` and of the default entry on the EFI partition with `cmp`, and the
-latter with `sha256sum` too. To find them it also runs `grep` on the package database,
-`stat` and `readlink` for the mounts and the disks, `head` and `tr` on `elilo.conf`,
-and `awk` on the package lists. The pre-flight does so as you, where you can read them.
+latter with `sha256sum` too. To find them it also runs `stat` and `readlink` for the
+mounts and the disks, and `head` and `tr` on `elilo.conf`. The pre-flight does so as you, where you can read them.
 That writes nothing.
 `flatpak update --user` does not run as root: it runs in the third part, as you.
 

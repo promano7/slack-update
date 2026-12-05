@@ -37,13 +37,14 @@ used when they are there.
 
 ## Tested configurations
 
-`upgrade` was tested on two machines of the author, both with **Slackware64
--current and plain slackpkg**. The first has **GRUB on EFI**: everything was tested
-there. The second is a full VirtualBox clone of the first, with **ELILO on EFI**
-(ELILO 3.16): there the real runs of ELILO were made (see [ELILO](docs/manual.md#elilo)).
-ELILO never ran on the first machine, and the build that has ELILO support ran there with
-GRUB unchanged. Nothing else was measured: no real hardware with ELILO, no other
-ELILO version, no LILO.
+`upgrade` was tested on two machines of the author, both VirtualBox machines (see
+[BUILD.md](BUILD.md)) with **Slackware64 -current and plain slackpkg**. The first, the
+author's test machine, has **GRUB on EFI**: everything else was tested there. The
+second is a full VirtualBox clone of the first, with **ELILO on EFI** (ELILO 3.16):
+the real runs of ELILO were made there (see [ELILO](docs/manual.md#elilo)). ELILO
+never ran on the first machine. This version also ran on the first, and its runs
+with GRUB were the same as before. Nothing was measured on real hardware, with
+another ELILO version, or with LILO.
 
 `upgrade` runs commands as root, so before it asks for a password it checks that
 the installed release and the mirror are -current, that the boot loader is GRUB on
