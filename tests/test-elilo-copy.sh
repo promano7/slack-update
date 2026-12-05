@@ -1776,6 +1776,8 @@ ${RESTART}
 ${SEE}
   cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-7.3.7
     these must print nothing: cmp prints nothing when two files are the same"
+assert_contains "found, no initrd: the summary" "${WARNING_FOUND}:" "${SUMMARY}"
+assert_equal "found, no initrd: the reason of the run" "${WARNING_FOUND}" "$(state_get reason)"
 file_ok "the file, found, no initrd" "cmp"
 paste_file "the file, found, no initrd"
 
@@ -1800,6 +1802,8 @@ ${SEE}
   cmp @R@/boot/efi/EFI/Slackware/vmlinuz @R@/boot/vmlinuz-6.1
   cmp @R@/boot/efi/EFI/Slackware/initrd.gz @R@/boot/initrd-6.1.img" "${CASE}" "${CP_KERNEL}
 ${CP_INITRD}"
+assert_contains "found, another kernel: the summary" "${WARNING_FOUND}:" "${SUMMARY}"
+assert_equal "found, another kernel: the reason of the run" "${WARNING_FOUND}" "$(state_get reason)"
 assert_equal "found, another kernel: no restart before the case of a copy" 0 \
 	"$(printf '%s\n' "${SUMMARY}" "${ERR}" "$(cat "${FILE}")" | grep -c 'So restart the machine')"
 assert_contains "found, another kernel: next" \
@@ -1882,7 +1886,7 @@ versioned_run() {
 }
 versioned_run
 EDIT_FIRST="Edit ${CONF} too, after the commands below: in its default entry, replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line) and initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start the old kernel, whose modules are gone."
-TELL="If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and look that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
+TELL="If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
 TELL_USER="${AGAIN}. ${TELL}"
 TELL_ROOT="${AGAIN} (with --sudo when you use sudo). ${TELL}"
 for where in summary root file; do
@@ -1916,14 +1920,14 @@ assert_contains "versions, one file: the edit" \
 	"  Edit ${CONF} too, after the commands below: in its default entry, replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line). Copying alone" "${ADVICE}"
 assert_contains "versions, one file: then edit" "  Then edit ${CONF}: its default entry must name the new file, vmlinuz-7.3.7." "${ADVICE}"
 assert_contains "versions, one file: what the next run can tell" \
-	"and look that the image= line of the default entry of ${CONF} names vmlinuz-7.3.7." "${SUMMARY}"
+	"and check that the image= line of the default entry of ${CONF} names vmlinuz-7.3.7." "${SUMMARY}"
 # Only the initrd is new: the kernel there is that of 7.3.7 already.
 versioned_run 'printf "kernel 7.3.7\n" >"${R}/boot/efi/EFI/Slackware/vmlinuz-7.3.4"'
 assert_contains "versions, only the initrd: the edit" \
 	"  Edit ${CONF} too, after the commands below: in its default entry, replace initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start with the old initrd, made for a kernel whose modules are gone." \
 	"${ADVICE}"
 assert_contains "versions, only the initrd: what the next run can tell" \
-	"and look that the initrd= line of the default entry of ${CONF} names initrd-7.3.7.img." "${SUMMARY}"
+	"and check that the initrd= line of the default entry of ${CONF} names initrd-7.3.7.img." "${SUMMARY}"
 
 # What the next run says when it was all done (test E2 on the clone), when the edit
 # was forgotten, when the copy was, and when only the image= line was edited. The

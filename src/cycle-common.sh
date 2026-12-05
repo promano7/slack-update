@@ -959,6 +959,14 @@ cycle_pf_elilo() {
 			"what ELILO boots is not the kernel of an installed package with its modules and initrd; a restart does not change that"
 		return 0
 	fi
+	case "${why}" in
+	*"this system was not booted from the default entry"*)
+		# Only the restart is left (elilo_not_booted): the image is followed again then.
+		cycle_pf_emit info elilo-manual \
+			"slack-update does not copy the kernel that ELILO boots until you restart the machine from the default entry of ELILO; until then, after a kernel change the copy is yours"
+		return 0
+		;;
+	esac
 	cycle_pf_emit info elilo-manual \
 		"slack-update does not copy the kernel that ELILO boots (${why}); after a kernel change the copy is yours"
 }

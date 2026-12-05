@@ -529,6 +529,8 @@ elilo_state() {
 elilo_manual() {
 	printf 'slack-update does not copy the kernel that ELILO boots (%s); after a kernel change the copy is yours' "$1"
 }
+# The found point: only the restart is left, and that is what the Note says.
+elilo_restart='slack-update does not copy the kernel that ELILO boots until you restart the machine from the default entry of ELILO; until then, after a kernel change the copy is yours'
 UNKNOWN='what ELILO boots is not the kernel of an installed package with its modules and initrd; a restart does not change that'
 
 elilo_new
@@ -568,7 +570,7 @@ elilo_pf "several packages" elilo-manual "$(elilo_manual 'several packages have 
 elilo_new
 printf 'BOOT_IMAGE=dev000:\\other root=/dev/sda2\n' >"${R}/proc/cmdline"
 elilo_pf "another image booted" elilo-manual \
-	"$(elilo_manual "the default entry of ${CONF} boots ${R}/boot/efi/EFI/Slackware/vmlinuz and ${R}/boot/efi/EFI/Slackware/initrd.gz, the same as ${R}/boot/vmlinuz-7.3.4 and ${R}/boot/initrd-7.3.4.img of the installed kernel 7.3.4 with its modules, but this system was not booted from the default entry")"
+	"${elilo_restart}"
 elilo_state kernel-generic "$(printf '%064d' 0):-"
 elilo_pf "another image booted, the package of run-state" ""
 # Without an initrd, and with a blank in a path, which gives the short point.
@@ -576,13 +578,13 @@ elilo_new
 printf 'BOOT_IMAGE=dev000:\\other root=/dev/sda2\n' >"${R}/proc/cmdline"
 sed -i '/initrd=/d' "${CONF}"
 elilo_pf "another image booted, no initrd" elilo-manual \
-	"$(elilo_manual "the default entry of ${CONF} boots ${R}/boot/efi/EFI/Slackware/vmlinuz without an initrd, the same as ${R}/boot/vmlinuz-7.3.4 of the installed kernel 7.3.4 with its modules, but this system was not booted from the default entry")"
+	"${elilo_restart}"
 elilo_new
 printf 'BOOT_IMAGE=dev000:\\other root=/dev/sda2\n' >"${R}/proc/cmdline"
 mv "${R}/boot/efi/EFI/Slackware" "${R}/boot/efi/EFI/Sla ck"
 efi_entry 0004 1 "${EFI_GUID}" '\EFI\Sla ck\elilo.efi'
 elilo_pf "another image booted, a blank in a directory" elilo-manual \
-	"$(elilo_manual "this system was not booted from the default entry of ${R}/boot/efi/EFI/Sla\\ ck/elilo.conf")"
+	"${elilo_restart}"
 
 elilo_new
 esp_file EFI/Slackware/initrd.gz mine
