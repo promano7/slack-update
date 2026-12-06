@@ -1576,6 +1576,8 @@ elilo_advice_text() {
 			conf=${point#*" has a version in its name, so "}
 			conf=${conf%% must name the new ones*} version=1
 			;;
+		# The entry names the new files already: a copy without an edit.
+		*" has a version in its name") ;;
 		*": /boot/efi is mounted read-only"*) writable=1 ;;
 		# What could not be removed can follow, in parentheses and quoted.
 		*" is not a file of the EFI partition" | *" is not a file of the EFI partition ("*)
@@ -1634,10 +1636,10 @@ elilo_advice_text() {
 		fi
 		advice_text "Edit ${conf} too, after the commands below: in its default entry, ${EL_EDITS}. Copying alone is not enough: ${word}."
 		advice_again
-		# The next run says unchecked, as the image follows no package before the
-		# restart: with the point of elilo_not_booted when the copy and the edit are
-		# right, and with another one when one of them is wrong.
-		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
+		# The next run follows these names before the restart (elilo_renamed, D41):
+		# ok when the copy and the edit are right, failed when a file or a line is
+		# not, unchecked when a file is not there or the entry names other files.
+		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says ok, the copy and the edit are right, and only the restart is left. If it says failed or unchecked, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
 		ADVICE_KIND=edit
 	fi
 	# Of a check that did not finish nothing is known: the run is the simple way.

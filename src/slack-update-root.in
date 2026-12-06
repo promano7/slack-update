@@ -712,9 +712,30 @@ root_elilo_possible() {
 	elilo_copy_possible && return 0
 	RE_WHY="slack-update does not copy the files: ${EF_WHY}"
 	case "${EF_WHY}" in
-	*" has a version in its name") RE_WHY+=", so ${RE_CONF} must name the new ones" ;;
+	*" has a version in its name")
+		root_elilo_named || RE_WHY+=", so ${RE_CONF} must name the new ones"
+		;;
 	esac
 	return 1
+}
+
+# root_elilo_named - succeed when each file of the default image that is not a copy
+# of its source, the kernel or the initrd of ET_VERSION, already has the name of
+# that source: the entry names the new files, and they are to be copied again
+# under that name, without an edit of elilo.conf (D41).
+root_elilo_named() {
+	local dest source name
+	[ -n "${ET_KERNEL}" ] && [ -n "${ET_VERSION}" ] || return 1
+	for dest in "${EC_IMAGE[EC_DEFAULT]}" "${EC_INITRD[EC_DEFAULT]}"; do
+		[ -n "${dest}" ] || continue
+		source=${ET_KERNEL}
+		[ "${dest}" = "${EC_IMAGE[EC_DEFAULT]}" ] || source=${CY_BOOT}/initrd-${ET_VERSION}.img
+		! elilo_same "${source}" "${dest}" || continue
+		elilo_fold "${dest##*/}"
+		name=${EL_FOLDED}
+		elilo_fold "${source##*/}"
+		[ "${name}" = "${EL_FOLDED}" ] || return 1
+	done
 }
 
 # root_elilo_unchanged DEST - succeed when DEST, the default image or its initrd,

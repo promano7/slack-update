@@ -1886,7 +1886,7 @@ versioned_run() {
 }
 versioned_run
 EDIT_FIRST="Edit ${CONF} too, after the commands below: in its default entry, replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line) and initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start the old kernel, whose modules are gone."
-TELL="If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
+TELL="If it says ok, the copy and the edit are right, and only the restart is left. If it says failed or unchecked, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the image= and initrd= lines of the default entry of ${CONF} name vmlinuz-7.3.7 and initrd-7.3.7.img."
 TELL_USER="${AGAIN}. ${TELL}"
 TELL_ROOT="${AGAIN} (with --sudo when you use sudo). ${TELL}"
 for where in summary root file; do
@@ -1911,7 +1911,7 @@ assert_contains "versions, root phase: what the next run can tell" "slack-update
 assert_equal "versions, file: what the next run can tell, last" "# ${TELL_ROOT}" "$(tail -n 1 "${FILE}")"
 assert_equal "versions, file: said once" 1 "$(grep -c 'upgrade again' "${FILE}")"
 assert_equal "versions, after the session" \
-	"${AGAIN}. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: check both, as the summary says." \
+	"${AGAIN}. If it says ok, the copy and the edit are right, and only the restart is left. If it says failed or unchecked, the copy or the edit is missing: check both, as the summary says." \
 	"$(after_session | sed -n 2p)"
 assert_equal "versions, after the session: no promise that it checks" 0 "$(after_session | grep -c 'it checks the kernel again')"
 # Only the kernel is new.
@@ -1934,7 +1934,7 @@ assert_contains "versions, only the initrd: what the next run can tell" \
 # names that the advice gave are followed before the restart (D41): ok when it was
 # all done, failed when the edit is half done; a file that is not there leaves the
 # image followed by none, unchecked.
-for edit in yes no copy-no half; do
+for edit in yes no copy-no half wrong; do
 	new_run
 	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
 	mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
@@ -1945,6 +1945,10 @@ for edit in yes no copy-no half; do
 	[ "${edit}" = copy-no ] || paste_file "versions, the commands, edit ${edit}"
 	case "${edit}" in
 	yes | copy-no) sed -i -e "s/-7\.3\.4/-7.3.7/" "${CONF}" ;;
+	wrong)
+		sed -i -e "s/-7\.3\.4/-7.3.7/" "${CONF}"
+		printf 'mine\n' >"${DIR}/initrd-7.3.7.img"
+		;;
 	half) sed -i -e "s/=vmlinuz-7\.3\.4/=vmlinuz-7.3.7/" "${CONF}" ;;
 	esac
 	next_run
@@ -1977,6 +1981,19 @@ upgrade_kernel 7.3.8"
 		export FAKE_UNAME_R=7.3.4
 	elif [ "${edit}" = no ]; then
 		assert_equal "versions, the edit forgotten: the next run" "2 failed kernel failed 0" "$(result)"
+	elif [ "${edit}" = wrong ]; then
+		# The entry names the new files already: only the copy is left to do.
+		FILE=$(by_hand)
+		assert_equal "versions, a file copied wrong: the next run" "2 failed kernel failed 0" "$(result)"
+		assert_contains "versions, a file copied wrong: the point" \
+			"${DIR}/initrd-7.3.7.img is not a copy of ${INITRD_NEW}; slack-update does not copy the files: vmlinuz-7.3.7 has a version in its name" \
+			"$(state_get reason_kernel)"
+		assert_equal "versions, a file copied wrong: no new names to name" 0 \
+			"$(state_get reason_kernel | grep -c 'must name the new ones')"
+		assert_contains "versions, a file copied wrong: the copy" \
+			"cp ${INITRD_NEW} ${DIR}/initrd-7.3.7.img" "$(cat "${FILE}")"
+		assert_equal "versions, a file copied wrong: no edit" 0 \
+			"$(grep -c -i 'edit ' "${FILE}")"
 	elif [ "${edit}" = half ]; then
 		assert_equal "versions, half: the next run" "2 failed kernel failed 0" "$(result)"
 		assert_contains "versions, half: the initrd still to copy" \

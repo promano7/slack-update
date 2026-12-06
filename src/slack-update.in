@@ -2907,7 +2907,7 @@ upgrade_end_lines() {
 		if [ "${END_EDIT}" = 1 ]; then
 			# The names are in the summary. Before the restart the next run says
 			# unchecked also when both are right, with its own point (elilo_advice_text).
-			printf 'When you are done, and before you restart the machine, run %s. If it says unchecked because this system was not booted from the default entry, the copy and the edit are right, and only the restart is left. If it says failed, or unchecked for another reason, the copy or the edit is missing: check both, as the summary says.\n' \
+			printf 'When you are done, and before you restart the machine, run %s. If it says ok, the copy and the edit are right, and only the restart is left. If it says failed or unchecked, the copy or the edit is missing: check both, as the summary says.\n' \
 				"${ADVICE_AGAIN}"
 		else
 			printf '%s\n' "${ADVICE_CHECK}"
