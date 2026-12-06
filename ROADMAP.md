@@ -75,8 +75,8 @@ kernel with the copy that the tool offers and with the commands pasted by hand, 
 Ctrl+C during the copy, with versions in the names and with an initrd of the author's
 own, while a run on the test machine showed
 GRUB unchanged (facts 211 to 219). Nine variants of `elilo.conf` showed what ELILO 3.16
-itself does (facts 220 to 228); widening what the tool understands of `elilo.conf` is an
-open decision (D40).
+itself does (facts 220 to 228); with them the tool understands more of `elilo.conf`
+since 2026-12-06 (D40).
 
 ## How to read this file
 
@@ -752,7 +752,8 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       three changes to the texts of the kernel check (Tasks 9a, 9b and 9c of the plan)
 - [x] Author: with the real runs, measure what was left out on the clone (fact 208, Task 9
       of the plan) (2026-12-05, facts 220 to 228). Widening what the tool understands of
-      `elilo.conf` with it is not part of this milestone: it is open decision D40
+      `elilo.conf` with it was not part of this milestone: it was decision D40, settled and
+      built on 2026-12-06
 - [x] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix (the gate on
       2026-12-01, Task 8; the row on 2026-12-05)
 
@@ -791,7 +792,6 @@ settled decision moves to the decision log.
 | # | Needed by | Decision |
 | --- | --- | --- |
 | D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
-| D40 | not scheduled | Does the tool widen what it understands of `elilo.conf` to what ELILO 3.16 was seen to do: `elilo-x86_64.conf` alone (fact 220), a global `append` for an image without one (fact 223), a global `initrd` next to the image's own, which wins (fact 224), and Windows line ends (fact 225)? Until then such a file is not understood: the check before a run says so, and after a kernel change the kernel check ends `unchecked` (or `failed` while an earlier failure is still owed). |
 
 ## Decision log
 
@@ -875,3 +875,4 @@ settled decision moves to the decision log.
 | 2026-12-05 | Milestone 11 closes: the support matrix gets the row -current, ELILO (EFI), plain, Cinnamon (X11). |
 | 2026-12-06 | D42 (fact 214): fixed now, and released with the next version (not as a 0.1.1). When the breakage check after the upgrade does not finish, the warning of the summary says that it did not finish, and "Next" says to run `slack-update broken`, as which packages the upgrade broke is not known yet; it no longer says that the check found problems or tells to rebuild them. The run stays completed with warnings (exit 1). |
 | 2026-12-06 | D41 (option A): with versions in the names of `elilo.conf`, a run after the copy and the edit that slack-update gave, before a restart, checks the files of the edited entry: `ok` when they are right, `failed` when a line or a file is not. The entry still follows the package of `run-state` when each of its files is the old name or the new name of the advice (the directory of the old file, the name of the installed kernel or `initrd-VERSION.img`), and an old name had a version; a restart is not needed for that, as the package is in `run-state` only after an entry that followed it was seen booted, so `elilo.conf` was already read as ELILO reads it on this machine. Other names, or a new file that is not there, stay `unchecked`. Texts and tests now; a real run on the clone is the author's. |
+| 2026-12-06 | D40 (yes): the tool understands of `elilo.conf` what ELILO 3.16 was seen to do. An `elilo-x86_64.conf` alone is read as `elilo.conf` (fact 220; with both, `elilo.conf`, fact 206); an image without an `append` of its own has the global one, for its `root=` (fact 223); the initrd of the image wins over a global one (fact 224); CRLF line ends are read when they are on every line (fact 225), and a file that mixes them stays not understood (the author's option A). The texts that name the file name the one that was read (option A, the real name). Texts and tests now; a real run on the clone with one of these files is the author's. |

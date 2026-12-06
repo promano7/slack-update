@@ -1031,9 +1031,15 @@ Then restart, as `BootCurrent` stays what was booted, and run `slack-update upgr
 When the entry of ELILO is first already and `BootCurrent` is GRUB, GRUB was chosen by hand
 or ELILO failed: watch the screen when the machine starts.
 
-**What the tool looks at.** `elilo.conf` can have several entries (`image=`). Only the
-**default entry** counts: the one that `default=` names, else the first. Its kernel and
-its initrd are compared byte by byte with the installed kernels of `/boot`.
+**What the tool looks at.** In this section `elilo.conf` is the file that ELILO reads:
+`elilo.conf` in the directory of the `elilo.efi` that was booted, or `elilo-x86_64.conf`
+there when there is no `elilo.conf` (measured; see [the verified facts](verified-facts.md),
+facts 206 and 220). The texts of the tool name the one that it read. `elilo.conf` can have
+several entries (`image=`). Only the **default entry** counts: the one that `default=`
+names, else the first. Its kernel and its initrd are compared byte by byte with the
+installed kernels of `/boot`. An entry without an `append` or an `initrd` of its own has
+the one above the images, as with ELILO (measured, facts 201 and 223); its own one wins
+(facts 205 and 224).
 
 At the start of a run, before anything is changed, the tool decides whether the default
 entry **follows** a kernel package, normally `kernel-generic`. The first time, it does when
@@ -1170,9 +1176,10 @@ commands"). The last point of the reason says what happened:
   then either. What follows is one of these: "/boot/efi is mounted read-only", "it is not
   known whether /boot/efi can be written", "FILE is not a file of the EFI partition", "FILE
   has a version in its name, so ELILO.CONF must name the new ones", "another entry of
-  elilo.conf has one of its files with another one", "FILE changed since the beginning of
-  this run", "FILE cannot be read", "FILE is in the way", "an entry of elilo.conf names
-  FILE", "the kernel and the initrd are one file".
+  NAME has one of its files with another one", "FILE changed since the beginning of
+  this run", "FILE cannot be read", "FILE is in the way", "an entry of NAME names
+  FILE", "the kernel and the initrd are one file". NAME is `elilo.conf` or
+  `elilo-x86_64.conf`, the file that was read.
 - "mv failed: ... is the new one and ... is still the old one": the new initrd and the old
   kernel do not fit. Run `slack-update upgrade` again: it lists the file that is left and
   offers it. Or copy it by hand with the command of the summary.
@@ -1262,7 +1269,8 @@ cmp /boot/initrd-7.3.7.img /boot/efi/EFI/Slackware/initrd.gz
 ```
 
 **An `elilo.conf` that is not understood.** The tool accepts less than ELILO does. The file
-is `elilo.conf` in the directory of the `elilo.efi` that was booted. For what is in the list
+is `elilo.conf` in the directory of the `elilo.efi` that was booted, or `elilo-x86_64.conf`
+there when there is no `elilo.conf`. For what is in the list
 below the pre-flight and the check say that it is not understood, with the line when there
 is one, and the reason. With that the tool follows nothing (after a check that `failed` or
 was `declined` it keeps what it followed); your `elilo.conf` can still be right. These are
@@ -1276,9 +1284,8 @@ followed a package (the result is then `failed`):
 
 What the tool does not accept:
 
-- no `elilo.conf`, also with an `elilo-x86_64.conf` there (ELILO boots with an
-  `elilo-x86_64.conf` alone (measured; see [the verified facts](verified-facts.md), fact 220), but slack-update does not read it); one that cannot be read or is
-  not a regular file;
+- no `elilo.conf` and no `elilo-x86_64.conf`; one that cannot be read or is not a regular
+  file;
 - any option other than `default`, `timeout`, `delay`, `prompt`, `verbose`, `root`,
   `read-only`, `append`, `initrd`, `chooser` (`simple` or `textmenu`), `message`, `f1` to
   `f12`, `debug`, `noedd30` and `checkalt` above the first `image`, and `label`, `root`,
@@ -1287,18 +1294,15 @@ What the tool does not accept:
   does not take, or without one that it needs;
 - no `image`, an `image` without a `label`, two labels that differ only in upper and lower
   case, or a `default` that is not exactly a label;
-- an `append` above the images when the default entry has none of its own (ELILO uses
-  the global one (measured; see [the verified facts](verified-facts.md), fact 223), but slack-update does not read it yet);
-- an `initrd` above the images and one of another name in the default entry (ELILO
-  uses the one of the image (measured; see [the verified facts](verified-facts.md), fact 224), but slack-update does not read it yet);
 - a backslash, `%` or `&` in a value (write the names with `/`); a value with a blank, `=`
   or a quote that is not in double quotes; a `#` or a tab in double quotes; text after
   the closing quotes;
 - a file name with `:`, `;`, `..`, a `/` at its end, or an empty or `.` part; a blank in the
   value of `root`;
 - a value that is too long for ELILO; a file of more than 64 kB;
-- outside of comments: the line ends of Windows, a control character, a character that is
-  not ASCII; anywhere: a NUL or a byte `ff`.
+- outside of comments: the line ends of Windows on some lines only (a file with them on
+  every line is read, as ELILO boots with it: measured, fact 225), a control character,
+  a character that is not ASCII; anywhere: a NUL or a byte `ff`.
 
 To be followed, change the line that it names, for example as `eliloconfig` writes it, and
 test it with a restart: the next run follows it when nothing of the table above is true. Or

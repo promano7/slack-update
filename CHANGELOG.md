@@ -34,6 +34,12 @@ numbered.
   that slack-update gave, before the restart, now checks the new files: it ends `ok` when
   they are right, and `failed` when the edit is half done or a file is not the right one.
   Before, it ended `unchecked` until a restart from that entry.
+- With ELILO, slack-update now reads what ELILO 3.16 was seen to boot on a test machine:
+  an `elilo-x86_64.conf` with no `elilo.conf` next to it, an `append` or an `initrd` above
+  the images (an entry without its own has the global one; its own wins), and the line
+  ends of Windows on every line. Before, such a file was not understood, and after a
+  kernel change the copy was yours. A file with the line ends of Windows on some lines only
+  is still not understood. The texts name the file that was read.
 - When the breakage check after the upgrade does not finish (as after a `Ctrl+C`), the
   summary says so, and "Next" says to run `slack-update broken`. Before, it said that the
   check found problems, and told you to rebuild broken packages that it had not shown.

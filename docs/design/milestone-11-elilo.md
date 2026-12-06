@@ -114,13 +114,15 @@ The ELILO directory that is used is that of the booted entry.
 ## Reading `elilo.conf`
 
 The file is `elilo.conf` of that directory, also when there is an `elilo-x86_64.conf` next
-to it (fact 206, against fact 193). ELILO boots with an `elilo-x86_64.conf` alone (fact 220), but
-such a file is **not understood**, as a choice of the author for now. The file is parsed and never sourced, in the root phase and in the
+to it (fact 206, against fact 193). With an `elilo-x86_64.conf` alone, that is the file, as
+ELILO boots with it (fact 220; D40); the texts name the file that was read. The file is parsed and never sourced, in the root phase and in the
 pre-flight. The accepted grammar is smaller than ELILO's, and a file outside of it is not
 understood:
 
 - blank lines, comments from `#` to the end of the line, `key` alone, `key=value` with
   optional blanks around `=` (fact 204), and a value in double quotes;
+- line ends of Windows (CRLF) on every line, as ELILO boots with them (fact 225; D40); a
+  file with them on some lines only was not measured, and is not understood;
 - no backslash in any value, quoted or not (ELILO drops it without quotes and
   refuses it in quotes, facts 221 and 222), and no `%` or `&`, which ELILO
   replaces (`elilovars.txt` of its package);
@@ -138,13 +140,13 @@ understood:
   from the ELILO directory.
 
 The **default image** is the one whose label is `default`, else the first. Its initrd is
-its own, else the global one (fact 201), else none. When it has its own and there is a
-global one of another name, ELILO uses that of the image (fact 224), and the file is
-not understood, as a choice of the author for now. Its `append` replaces the global one (fact 205). When it has none and there
-is a global `append`, ELILO uses the global one (fact 223), and the file is not
-understood, as a choice of the author for now.
-Its `root=` is the last one of the command line that ELILO makes: that of its `append`,
-else its option `root` (fact 205); an image with `literal` has none (fact 209).
+its own, also next to a global one of another name (fact 224), else the global one (fact
+201), else none. Its `append` replaces the global one (fact 205); without one of its own,
+the global one is its `append` (fact 223). Its `root=` is the last one of the command line
+that ELILO makes: that of its `append` (its own or the global one), else its option `root`
+(fact 205); an image with `literal` has none (fact 209). That a global `append` with a
+`root=` wins over the option `root` of the image, as one of its own does, was not measured
+(D40).
 
 ## What ELILO follows
 
@@ -455,6 +457,12 @@ of Windows (ELILO boots with them, fact 225). The others agree with the grammar:
 `default` is compared with regard to case and a label that no image has is an error
 (facts 226 and 227), the backslash does not work (facts 221 and 222), and ELILO takes a
 file name with its case as written (fact 228).
+
+**[author] 2026-12-06** D40: the four are now understood, as ELILO does them: an
+`elilo-x86_64.conf` alone is the file, the global `append` is that of an image without
+one, the initrd of the image wins over the global one, and CRLF is read when it is on every
+line (a file that mixes line ends stays not understood). The texts that name the file name
+the one that was read. A real run on the clone with one of these files is the author's.
 
 Real runs: with no kernel change; with a kernel change and a yes, and a restart into it;
 the same kernel change from a snapshot with a no, then a second run with a yes; the same

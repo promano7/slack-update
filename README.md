@@ -78,7 +78,8 @@ elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses
   refuses when slackpkg is set to answer its own prompts
   ([pre-flight checks](docs/manual.md#pre-flight-checks)).
 - With ELILO, the EFI partition is written only after your yes to a question that names
-  the files to replace. `elilo.conf` and the boot entries are never changed
+  the files to replace. `elilo.conf` (or `elilo-x86_64.conf`) and the boot entries are
+  never changed
   ([ELILO](docs/manual.md#elilo)).
 - slackpkg's exit code alone is never taken as success: a step is done only when its
   result can be seen, and an update check that got no recognised answer from slackpkg
@@ -234,8 +235,8 @@ These stay, and can be removed by hand:
   failed. Follow the commands of the summary before you restart; see
   [kernel and boot loader](docs/manual.md#kernel-and-boot-loader).
 - **`slack-update does not know the kernel that ELILO boots`.** A warning: slack-update
-  does not follow the files that ELILO boots (they may be your own), or `elilo.conf` was
-  not understood. Look at what the summary names before you restart; see
+  does not follow the files that ELILO boots (they may be your own), or `elilo.conf` (or
+  `elilo-x86_64.conf`) was not understood. Look at what the summary names before you restart; see
   [ELILO](docs/manual.md#elilo). When the files of the default entry are those of an
   installed kernel and this system was only not booted from that entry, the warning is
   `slack-update confirms the kernel that ELILO boots only after a restart from its
