@@ -2905,8 +2905,8 @@ upgrade_end_lines() {
 		ADVICE_UPGRADE="${PROGRAM_NAME} upgrade${END_SUDO:+ --sudo}"
 		advice_again
 		if [ "${END_EDIT}" = 1 ]; then
-			# The names are in the summary. Before the restart the next run says
-			# unchecked also when both are right, with its own point (elilo_advice_text).
+			# The names are in the summary. Before the restart the next run follows
+			# the names that the advice gave (elilo_renamed): ok when both are right.
 			printf 'When you are done, and before you restart the machine, run %s. If it says ok, the copy and the edit are right, and only the restart is left. If it says failed or unchecked, the copy or the edit is missing: check both, as the summary says.\n' \
 				"${ADVICE_AGAIN}"
 		else

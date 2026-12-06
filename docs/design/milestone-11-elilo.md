@@ -177,7 +177,8 @@ names of the files as they are at that moment. So a copy that failed between the
 renames is still followed when a newer kernel comes. The package and the SHA-256 count
 only while the names are those of the default image, without regard to case: a file that
 holds the same and was never booted is not taken. With other names it is as if `run-state`
-had nothing.
+had nothing, unless they are the new names that the advice gave for a version in a name
+(D41, `elilo_renamed`, below).
 
 `run-state` keeps the values from run to run until they are replaced; they are empty when
 it follows none, also when `elilo.conf` is not understood, unless the check is owed for

@@ -1086,7 +1086,7 @@ elilo_follow() {
 	elilo_fold "${files}"
 	if [ "${EL_FOLDED}" = "${found}" ]; then
 		known=${RS_ELILO_PACKAGE} known_sums=${RS_ELILO_SUMS}
-	elif elilo_renamed "${RS_ELILO_PACKAGE}"; then
+	elif elilo_renamed "${RS_ELILO_PACKAGE}" "${files}"; then
 		known=${RS_ELILO_PACKAGE} renamed=1
 	fi
 	elilo_target "${known}"
@@ -1117,35 +1117,35 @@ elilo_follow() {
 	EF_PACKAGE=${package} EF_SUMS=${sums} EF_FILES=${files}
 }
 
-# elilo_renamed PACKAGE - after elilo_files: succeed when the files of the default
-# image are not those of RS_ELILO_FILES but each is either its old name or the new
-# one that the advice gives when a name has a version (elilo_advice_text): in the
-# directory of the old file, the base name of the kernel of the one installed
-# record of PACKAGE, or initrd-VERSION.img. At least one old name has a version,
-# and the entry has an initrd when the old one had. Names are compared without
-# regard to case, as ELILO reads them.
+# elilo_renamed PACKAGE FILES - succeed when FILES, the names of the files of the
+# default image as elilo_files gives them, are not those of RS_ELILO_FILES but each
+# is either its old name or the new one that the advice gives when a name has a
+# version (elilo_advice_text): in the directory of the old file, the base name of
+# the kernel of the one installed record of PACKAGE, or initrd-VERSION.img. At least
+# one old name has a version, and the entry has an initrd when the old one had.
+# Names are compared without regard to case, as ELILO reads them.
 elilo_renamed() {
 	local old_image=${RS_ELILO_FILES%%:*} old_initrd=${RS_ELILO_FILES#*:}
-	local image=${EL_TEXT%%:*} initrd=${EL_TEXT#*:} old new file
+	local image=${2%%:*} initrd=${2#*:} which name old new
 	[ -n "$1" ] && [ -n "${RS_ELILO_FILES}" ] && elilo_target "$1" || return 1
 	[ "${old_initrd}" = - ] && [ "${initrd}" = - ] ||
 		{ [ "${old_initrd}" != - ] && [ "${initrd}" != - ]; } || return 1
 	elilo_has_version "${CY_BOOT}/efi${old_image}" ||
 		{ [ "${old_initrd}" != - ] && elilo_has_version "${CY_BOOT}/efi${old_initrd}"; } ||
 		return 1
-	for file in image initrd; do
-		if [ "${file}" = image ]; then
-			old=${old_image} new=${old_image%/*}/${ET_KERNEL##*/} file=${image}
+	for which in image initrd; do
+		if [ "${which}" = image ]; then
+			name=${image} old=${old_image} new=${old_image%/*}/${ET_KERNEL##*/}
 		else
 			[ "${old_initrd}" != - ] || continue
-			old=${old_initrd} new=${old_initrd%/*}/initrd-${ET_VERSION}.img file=${initrd}
+			name=${initrd} old=${old_initrd} new=${old_initrd%/*}/initrd-${ET_VERSION}.img
 		fi
-		elilo_fold "${file}"
-		file=${EL_FOLDED}
+		elilo_fold "${name}"
+		name=${EL_FOLDED}
 		elilo_fold "${old}"
-		[ "${file}" != "${EL_FOLDED}" ] || continue
+		[ "${name}" != "${EL_FOLDED}" ] || continue
 		elilo_fold "${new}"
-		[ "${file}" = "${EL_FOLDED}" ] || return 1
+		[ "${name}" = "${EL_FOLDED}" ] || return 1
 	done
 }
 
