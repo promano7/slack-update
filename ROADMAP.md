@@ -70,7 +70,7 @@ waits for the Slackware 16.0 release and a second machine. Milestone 11 (ELILO, 
 design in `docs/design/milestone-11-elilo.md`, plan in
 `docs/superpowers/plans/2026-11-30-milestone-11.md`) began on 2026-11-30 and closed on
 2026-12-05: ELILO was measured on a VirtualBox clone (facts 199 to 208), `sudo make
-check-root` passed on each build (fact 210), and the real runs on the clone upgraded the
+check-root` passed on each build (fact 210) and on the last one (fact 229), and the real runs on the clone upgraded the
 kernel with the copy that the tool offers and with the commands pasted by hand, with a
 Ctrl+C during the copy, with versions in the names and with an initrd of the author's
 own, while a run on the test machine showed
