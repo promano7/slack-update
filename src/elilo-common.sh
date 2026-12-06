@@ -1052,14 +1052,16 @@ elilo_files() {
 
 # elilo_follow - decide which package the default image follows, from its files
 # and from RS_ELILO_PACKAGE, RS_ELILO_SUMS and RS_ELILO_FILES of run-state, which
-# count only when the files are still the ones of the default image. It calls
-# elilo_image, and sets
+# count only when the files are still the ones of the default image, or the new
+# names that the advice gave for them (elilo_renamed). It calls elilo_image, and
+# sets
 #   EF_PACKAGE  the name of the package, empty when it follows none
 #   EF_SUMS     the sums of its files, as elilo_sums prints them
 #   EF_FILES    their names, as elilo_files gives them
 #   EF_WHY      why it follows none
 elilo_follow() {
 	local root=${EC_ROOT[EC_DEFAULT]} files sums known="" known_sums="" found package=""
+	local renamed=0
 	EF_PACKAGE="" EF_SUMS="" EF_FILES="" EF_WHY=""
 	elilo_image
 	if [ -z "${root}" ]; then
@@ -1084,13 +1086,19 @@ elilo_follow() {
 	elilo_fold "${files}"
 	if [ "${EL_FOLDED}" = "${found}" ]; then
 		known=${RS_ELILO_PACKAGE} known_sums=${RS_ELILO_SUMS}
+	elif elilo_renamed "${RS_ELILO_PACKAGE}"; then
+		known=${RS_ELILO_PACKAGE} renamed=1
 	fi
 	elilo_target "${known}"
 	found=$?
 
+	# The copy and the edit that the advice gave, before the restart that would
+	# show them booted (D41): the check says whether they are right.
+	if [ "${renamed}" -eq 1 ]; then
+		package=${known}
 	# First, as make-kernel-backup gives the old kernel to another package: the
 	# image then is complete, and still the one of the package before.
-	if [ -n "${known}" ] && [ "${found}" -ne 1 ] && [ -n "${sums}" ] &&
+	elif [ -n "${known}" ] && [ "${found}" -ne 1 ] && [ -n "${sums}" ] &&
 		[ "${sums}" = "${known_sums}" ]; then
 		package=${known}
 	elif [ "${EI_STATE}" = complete ]; then
@@ -1107,6 +1115,50 @@ elilo_follow() {
 		return 0
 	fi
 	EF_PACKAGE=${package} EF_SUMS=${sums} EF_FILES=${files}
+}
+
+# elilo_renamed PACKAGE - after elilo_files: succeed when the files of the default
+# image are not those of RS_ELILO_FILES but each is either its old name or the new
+# one that the advice gives when a name has a version (elilo_advice_text): in the
+# directory of the old file, the base name of the kernel of the one installed
+# record of PACKAGE, or initrd-VERSION.img. At least one old name has a version,
+# and the entry has an initrd when the old one had. Names are compared without
+# regard to case, as ELILO reads them.
+elilo_renamed() {
+	local old_image=${RS_ELILO_FILES%%:*} old_initrd=${RS_ELILO_FILES#*:}
+	local image=${EL_TEXT%%:*} initrd=${EL_TEXT#*:} old new file
+	[ -n "$1" ] && [ -n "${RS_ELILO_FILES}" ] && elilo_target "$1" || return 1
+	[ "${old_initrd}" = - ] && [ "${initrd}" = - ] ||
+		{ [ "${old_initrd}" != - ] && [ "${initrd}" != - ]; } || return 1
+	elilo_has_version "${CY_BOOT}/efi${old_image}" ||
+		{ [ "${old_initrd}" != - ] && elilo_has_version "${CY_BOOT}/efi${old_initrd}"; } ||
+		return 1
+	for file in image initrd; do
+		if [ "${file}" = image ]; then
+			old=${old_image} new=${old_image%/*}/${ET_KERNEL##*/} file=${image}
+		else
+			[ "${old_initrd}" != - ] || continue
+			old=${old_initrd} new=${old_initrd%/*}/initrd-${ET_VERSION}.img file=${initrd}
+		fi
+		elilo_fold "${file}"
+		file=${EL_FOLDED}
+		elilo_fold "${old}"
+		[ "${file}" != "${EL_FOLDED}" ] || continue
+		elilo_fold "${new}"
+		[ "${file}" = "${EL_FOLDED}" ] || return 1
+	done
+}
+
+# elilo_has_version FILE - succeed when FILE, of the EFI partition, has a version
+# (digits, a dot, digits) in its name from the ELILO directory, which stays, or
+# else from the root of the partition.
+elilo_has_version() {
+	local name version='[0123456789]\.[0123456789]'
+	case "$1" in
+	"${EL_DIR}"/*) name=${1#"${EL_DIR}/"} ;;
+	*) name=${1#"${CY_BOOT}/efi/"} ;;
+	esac
+	[[ ${name} =~ ${version} ]]
 }
 
 # elilo_candidate KNOWN - set EL_TEXT to the name of the package that a complete
@@ -1210,7 +1262,7 @@ elilo_outdated() {
 # that hold or not before a run. Else return 1, with the reason in EF_WHY.
 elilo_copy_possible() {
 	local image=${EC_IMAGE[EC_DEFAULT]} initrd=${EC_INITRD[EC_DEFAULT]}
-	local file name device i version='[0123456789]\.[0123456789]'
+	local file name device i
 	EF_WHY=""
 	elilo_esp_mount
 	# The file system is read-only after an error, and the mount is not.
@@ -1230,11 +1282,11 @@ elilo_copy_possible() {
 			return 1
 		fi
 		# The ELILO directory stays, so a version in its name is no matter.
-		case "${file}" in
-		"${EL_DIR}"/*) name=${file#"${EL_DIR}/"} ;;
-		*) name=${file#"${CY_BOOT}/efi/"} ;;
-		esac
-		if [[ ${name} =~ ${version} ]]; then
+		if elilo_has_version "${file}"; then
+			case "${file}" in
+			"${EL_DIR}"/*) name=${file#"${EL_DIR}/"} ;;
+			*) name=${file#"${CY_BOOT}/efi/"} ;;
+			esac
 			EF_WHY="${name} has a version in its name"
 			return 1
 		fi

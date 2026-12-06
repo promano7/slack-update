@@ -788,6 +788,76 @@ sed -i 's/initrd\.gz/initrd.old/' "${CONF}"
 cp "${ESP}/EFI/Slackware/initrd.gz" "${ESP}/EFI/Slackware/initrd.old"
 follow "another initrd with the sum of run-state" ""
 
+# With a version in the names the copy is by hand, under new names, and elilo.conf
+# is edited (D41): the names that the advice gave are followed before a restart.
+
+FILES_V=/EFI/Slackware/vmlinuz-7.3.4:/EFI/Slackware/initrd-7.3.4.img
+FILES_NEW=/EFI/Slackware/vmlinuz-7.3.6:/EFI/Slackware/initrd-7.3.6.img
+SUMS_NEW=$(sum 'kernel 7.3.6'):$(sum 'initrd 7.3.6')
+
+# renamed_entry KERNEL INITRD - kernel-generic was upgraded to 7.3.6 after a run
+# that followed vmlinuz-7.3.4 and initrd-7.3.4.img, booted from them; the new files
+# are copied under the new names, and the default entry names KERNEL and INITRD.
+renamed_entry() {
+	fresh_follow kernel-generic "${SUMS}" "${FILES_V}"
+	esp_file EFI/Slackware/vmlinuz-7.3.4 'kernel 7.3.4'
+	esp_file EFI/Slackware/initrd-7.3.4.img 'initrd 7.3.4'
+	new_kernel
+	esp_file EFI/Slackware/vmlinuz-7.3.6 'kernel 7.3.6'
+	esp_file EFI/Slackware/initrd-7.3.6.img 'initrd 7.3.6'
+	printf '%s\n' 'BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz-7.3.4 root=/dev/sda2' \
+		>"${R}/proc/cmdline"
+	conf "image=$1
+label=one
+initrd=$2
+root=/dev/sda2"
+}
+
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+follow "renamed, the copy and the edit" kernel-generic "${SUMS_NEW}" "${FILES_NEW}"
+renamed_entry vmlinuz-7.3.6 initrd-7.3.4.img
+follow "renamed, only the image= line" kernel-generic "$(sum 'kernel 7.3.6'):${SUM_I}" \
+	/EFI/Slackware/vmlinuz-7.3.6:/EFI/Slackware/initrd-7.3.4.img
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+esp_file EFI/Slackware/vmlinuz-7.3.6 'mine'
+follow "renamed, a new name with other content" kernel-generic \
+	"$(sum 'mine'):$(sum 'initrd 7.3.6')" "${FILES_NEW}"
+renamed_entry VMLINUZ-7.3.6 initrd-7.3.6.img
+# The names of the files are those of the partition, in their case.
+follow "renamed, in another case" kernel-generic "${SUMS_NEW}" "${FILES_NEW}"
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+rm "${ESP:?}/EFI/Slackware/vmlinuz-7.3.6"
+follow "renamed, the new kernel is not there" ""
+assert_contains "follow, the reason of a new kernel that is not there" \
+	"cannot be read" "${EF_WHY}"
+renamed_entry /vmlinuz-7.3.6 initrd-7.3.6.img
+esp_file vmlinuz-7.3.6 'kernel 7.3.6'
+follow "renamed, another directory" ""
+assert_contains "follow, the reason of another directory" \
+	"not booted from the default entry" "${EF_WHY}"
+renamed_entry vmlinuz-7.3.6-mine initrd-7.3.6.img
+esp_file EFI/Slackware/vmlinuz-7.3.6-mine 'kernel 7.3.6'
+follow "renamed, a name of one's own" ""
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+RS_ELILO_FILES=${FILES}
+follow "renamed, old names without a version" ""
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+RS_ELILO_PACKAGE=kernel-custom
+follow "renamed, another package in run-state" ""
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+pkg_remove kernel-generic-7.3.6-x86_64-1
+follow "renamed, the package is not installed" ""
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+esp_file EFI/Slackware/vmlinuz-7.3.6 'mine'
+pkg_add kernel-generic-7.3.7-x86_64-1 boot/vmlinuz-7.3.7 lib/modules/7.3.7/
+follow "renamed, two records of the package" ""
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+RS_ELILO_FILES=/EFI/Slackware/vmlinuz-7.3.4:-
+follow "renamed, an initrd that run-state did not have" ""
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+sed -i 's|/dev/sda2|/dev/sda1|' "${CONF}"
+follow "renamed, the root of another system" ""
+
 # The installed record of a package.
 target() {
 	local got=none

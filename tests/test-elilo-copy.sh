@@ -1931,8 +1931,9 @@ assert_contains "versions, only the initrd: what the next run can tell" \
 
 # What the next run says when it was all done (test E2 on the clone), when the edit
 # was forgotten, when the copy was, and when only the image= line was edited. The
-# texts before tell them apart: unchecked because this system was not booted from
-# the default entry is the first, and only that one.
+# names that the advice gave are followed before the restart (D41): ok when it was
+# all done, failed when the edit is half done; a file that is not there leaves the
+# image followed by none, unchecked.
 for edit in yes no copy-no half; do
 	new_run
 	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
@@ -1950,10 +1951,13 @@ for edit in yes no copy-no half; do
 	run_with $'y\ny\n' --accepted=reboot-pending
 	printf '# versions, edit %s: %s; %s\n' "${edit}" "$(result)" "$(state_get reason_kernel)" | sed "s|${R}||g"
 	if [ "${edit}" = yes ]; then
-		assert_equal "versions, all done: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
-		assert_equal "versions, all done: why it cannot tell, and what it found" \
-			"the default entry of ${CONF} boots ${DIR}/vmlinuz-7.3.7 and ${DIR}/initrd-7.3.7.img, the same as ${KERNEL_NEW} and ${INITRD_NEW} of the installed kernel 7.3.7 with its modules, but this system was not booted from the default entry" \
+		assert_equal "versions, all done: the next run" "1 completed-with-warnings  ok 1" "$(result)"
+		assert_equal "versions, all done: the kernel that it boots" \
+			"ELILO boots the installed kernel 7.3.7, with its modules and initrd" \
 			"$(state_get reason_kernel)"
+		assert_equal "versions, all done: the new names followed" \
+			"kernel-generic /EFI/Slackware/vmlinuz-7.3.7:/EFI/Slackware/initrd-7.3.7.img" \
+			"$(state_get elilo_package) $(state_get elilo_files)"
 		# The restart from that entry: then the image is followed, and the next
 		# runs say none, or check a new kernel.
 		sed -i "s/vmlinuz-7\.3\.4/vmlinuz-7.3.7/" "${R}/proc/cmdline"
@@ -1973,6 +1977,10 @@ upgrade_kernel 7.3.8"
 		export FAKE_UNAME_R=7.3.4
 	elif [ "${edit}" = no ]; then
 		assert_equal "versions, the edit forgotten: the next run" "2 failed kernel failed 0" "$(result)"
+	elif [ "${edit}" = half ]; then
+		assert_equal "versions, half: the next run" "2 failed kernel failed 0" "$(result)"
+		assert_contains "versions, half: the initrd still to copy" \
+			"${DIR}/initrd-7.3.4.img is not a copy of ${INITRD_NEW}" "$(state_get reason_kernel)"
 	else
 		# Unchecked as well, for another reason.
 		assert_equal "versions, ${edit}: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
