@@ -21,8 +21,10 @@ not change.
   problems, 2 the check did not finish (`UPGRADE_BREAKAGE=failed`).
 - With 2 the warning is `the breakage check did not finish`.
 - With 2 the item of "Next" is `run slack-update broken: the breakage check
-  after the upgrade did not finish, so packages broken by the upgrade may not
-  be shown above`, and no item says to rebuild.
+  after the upgrade did not finish, so which packages the upgrade broke is not
+  known yet`, and no item says to rebuild. (First `... so packages broken by
+  the upgrade may not be shown above`; reworded after the final review, with
+  the author's yes of 2026-12-06.)
 - Considered and dropped: keeping "rebuild them" with a condition; with the
   check unfinished nothing is known to need a rebuild.
 - Docs: `docs/manual.md` (the "Next" list), `CHANGELOG.md` (Unreleased),
@@ -69,7 +71,7 @@ not change.
 assert_contains "Ctrl+C in the breakage check after: the warning says it did not finish" \
 	"The run completed with warnings: the breakage check did not finish." "$(summary)"
 assert_contains "Ctrl+C in the breakage check after: Next says to run broken" \
-	"run slack-update broken: the breakage check after the upgrade did not finish, so packages broken by the upgrade may not be shown above" \
+	"run slack-update broken: the breakage check after the upgrade did not finish, so which packages the upgrade broke is not known yet" \
 	"$(summary)"
 assert_equal "Ctrl+C in the breakage check after: no problems are claimed" 0 \
 	"$(count 'found problems' "$(summary)")"

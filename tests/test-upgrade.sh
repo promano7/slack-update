@@ -984,7 +984,7 @@ assert_contains "Ctrl+C in the breakage check after: it did not finish" \
 assert_contains "Ctrl+C in the breakage check after: the warning says it did not finish" \
 	"The run completed with warnings: the breakage check did not finish." "$(summary)"
 assert_contains "Ctrl+C in the breakage check after: Next says to run broken" \
-	"run slack-update broken: the breakage check after the upgrade did not finish, so packages broken by the upgrade may not be shown above" \
+	"run slack-update broken: the breakage check after the upgrade did not finish, so which packages the upgrade broke is not known yet" \
 	"$(summary)"
 assert_equal "Ctrl+C in the breakage check after: no problems are claimed" 0 \
 	"$(count 'found problems' "$(summary)")"

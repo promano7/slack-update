@@ -1414,9 +1414,9 @@ that did not build (with the path of its log and the work directory kept),
 "csb updates are pending: run slack-update upgrade from a text console (tty)" when
 the step was skipped for a graphical session, "log out and log in again" when a
 running Cinnamon was replaced, and a rebuild from a text console (tty) for `_csb`
-packages broken after the upgrade, and after a breakage check that did not finish
-(as after `Ctrl+C`) to run `slack-update broken`, as packages broken by the upgrade
-may then be missing from the summary; and the paths of the journal and of the saved summary.
+packages broken after the upgrade; and the paths of the journal and of the saved summary.
+When the breakage check after the upgrade did not finish (as after `Ctrl+C`), "Next"
+says to run `slack-update broken`: which packages the upgrade broke is then not known.
 
 When a new finding of the breakage check is in an `_SBo` package, the rebuild
 advice of `slack-update broken` follows it (see "Rebuild advice" under
