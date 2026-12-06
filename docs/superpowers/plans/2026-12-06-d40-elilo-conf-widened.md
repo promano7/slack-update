@@ -35,12 +35,13 @@ file. The rest of the tool (follow, copy, check, advice) reads `EC_*` as today.
   goes.
 - CRLF (fact 225), option A of the author: when every line that ends with a
   newline ends with CRLF, the carriage returns before the newlines are dropped
-  before reading. A file that mixes both stays not understood, with the reason
-  of today (`a line end of Windows (CRLF)`).
+  before reading. A file that mixes both stays not understood. **[Final
+  review]** Its reason, `a line end of Windows (CRLF)` until then, becomes
+  `line ends of Windows (CRLF) on some lines only`, as CRLF alone is read now.
 - **[Claude's call]** The last line, without a newline, may end with a
   carriage return or not; that one is dropped too. A file with no newline at
   all is not CRLF.
-- Texts, option B of the author ("the real name"): the five reasons that say
+- Texts, option A of the author ("the real name"): the five reasons that say
   `elilo.conf` say the base name of the file that was read; the advice that
   recognises one of them takes either name.
 - Tests with fakes in `make check`. Out of scope: a real run on the clone (the
@@ -99,8 +100,8 @@ file. The rest of the tool (follow, copy, check, advice) reads `EC_*` as today.
 understood "CRLF throughout (fact 225)" "0: x,${V},," $'image=vmlinuz\r\nlabel=x\r'
 understood "CRLF throughout, with comments and a blank line" "0: x,${V},," \
 	$'# c\r\n\r\nimage=vmlinuz # c\r\nlabel=x\r'
-refused "CRLF but one line" 1 "a line end of Windows (CRLF)" $'image=vmlinuz\r\nlabel=x\nroot=/dev/sda2\r'
-refused "LF but one line" 2 "a line end of Windows (CRLF)" $'image=vmlinuz\nlabel=x\r\nroot=/dev/sda2'
+refused "CRLF but one line" 1 "line ends of Windows (CRLF) on some lines only" $'image=vmlinuz\r\nlabel=x\nroot=/dev/sda2\r'
+refused "LF but one line" 2 "line ends of Windows (CRLF) on some lines only" $'image=vmlinuz\nlabel=x\r\nroot=/dev/sda2'
 refused "CRLF and a CR inside" 2 "${CONTROL}" $'image=vmlinuz\r\nlabel=x\ry\r'
 # Without the last newline.
 printf 'image=vmlinuz\r\nlabel=x\r' >"${CONF}"
@@ -110,7 +111,7 @@ printf 'image=vmlinuz\r\nlabel=x' >"${CONF}"
 reading
 assert_equal "CRLF throughout, the last line without CR or newline" "0: x,${V},," "${GOT}"
 printf 'image=vmlinuz\r' >"${CONF}"
-refused_now "one line with CR and no newline is not CRLF" 1 "a line end of Windows (CRLF)"
+refused_now "one line with CR and no newline is not CRLF" 1 "line ends of Windows (CRLF) on some lines only"
 ```
 
   Keep "a blank line that ends as in Windows" (line 388): it mixes, and stays
@@ -226,7 +227,7 @@ initrd=other.gz"
     names in another case"); if it is not that, find out why before changing
     the expectation. Add, with the helper `changed` (line 344) and the file of
     Task 1's "CRLF but one line":
-    `changed "CRLF but one line" "line 1 is not understood (a line end of Windows (CRLF))"`.
+    `changed "CRLF but one line" "line 1 is not understood (line ends of Windows (CRLF) on some lines only)"`.
   - In `tests/test-elilo-copy.sh`, one case of "another entry of elilo.conf"
     and one of "an entry of elilo.conf names" with the file as
     `elilo-x86_64.conf` alone, expecting the new name in the text and the note.

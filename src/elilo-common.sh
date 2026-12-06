@@ -603,7 +603,7 @@ elilo_conf_line() {
 	EL_KEY="" EL_VALUE=""
 	case "${body}" in
 	*$'\003')
-		EC_WHY="a line end of Windows (CRLF)"
+		EC_WHY="line ends of Windows (CRLF) on some lines only"
 		return 1
 		;;
 	*[$'\003\004']*)

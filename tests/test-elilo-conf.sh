@@ -388,8 +388,8 @@ assert_equal "any character but NUL and ff in a comment" "0: x,${V},," "${GOT}"
 understood "CRLF throughout (fact 225)" "0: x,${V},," $'image=vmlinuz\r\nlabel=x\r'
 understood "CRLF throughout, with comments and a blank line" "0: x,${V},," \
 	$'# c\r\n\r\nimage=vmlinuz # c\r\nlabel=x\r'
-refused "CRLF but one line" 1 "a line end of Windows (CRLF)" $'image=vmlinuz\r\nlabel=x\nroot=/dev/sda2\r'
-refused "LF but one line" 2 "a line end of Windows (CRLF)" $'image=vmlinuz\nlabel=x\r\nroot=/dev/sda2'
+refused "CRLF but one line" 1 "line ends of Windows (CRLF) on some lines only" $'image=vmlinuz\r\nlabel=x\nroot=/dev/sda2\r'
+refused "LF but one line" 2 "line ends of Windows (CRLF) on some lines only" $'image=vmlinuz\nlabel=x\r\nroot=/dev/sda2'
 refused "CRLF and a CR inside" 2 "${CONTROL}" $'image=vmlinuz\r\nlabel=x\ry\r'
 # Without the last newline.
 printf 'image=vmlinuz\r\nlabel=x\r' >"${CONF}"
@@ -399,8 +399,8 @@ printf 'image=vmlinuz\r\nlabel=x' >"${CONF}"
 reading
 assert_equal "CRLF throughout, the last line without CR or newline" "0: x,${V},," "${GOT}"
 printf 'image=vmlinuz\r' >"${CONF}"
-refused_now "one line with CR and no newline is not CRLF" 1 "a line end of Windows (CRLF)"
-refused "a blank line that ends as in Windows" 3 "a line end of Windows (CRLF)" "${MINIMAL}"$'\n\r'
+refused_now "one line with CR and no newline is not CRLF" 1 "line ends of Windows (CRLF) on some lines only"
+refused "a blank line that ends as in Windows" 3 "line ends of Windows (CRLF) on some lines only" "${MINIMAL}"$'\n\r'
 refused "a control character" 2 "${CONTROL}" $'image=vmlinuz\nlabel=x\033y'
 refused "a carriage return inside" 2 "${CONTROL}" $'image=vmlinuz\nlabel=x\ry'
 refused "DEL" 2 "${CONTROL}" $'image=vmlinuz\nlabel=x\177y'
