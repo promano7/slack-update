@@ -28,8 +28,12 @@ numbered.
   that failed or was declined they end with running `slack-update upgrade` again before the
   restart, which checks the kernel again. With ELILO, when the default entry boots files
   that are those of an installed kernel but this system was not booted from it (as after a
-  copy and an edit of `elilo.conf`, before the restart), the warning says what was found
+  copy under names of your own and an edit of `elilo.conf`, before the restart), the warning says what was found
   and gives the `cmp` commands that show it, and "Next" says to restart from that entry.
+- With ELILO and versions in the names of `elilo.conf`, a run after the copy and the edit
+  that slack-update gave, before the restart, now checks the new files: it ends `ok` when
+  they are right, and `failed` when the edit is half done or a file is not the right one.
+  Before, it ended `unchecked` until a restart from that entry.
 - When the breakage check after the upgrade does not finish (as after a `Ctrl+C`), the
   summary says so, and "Next" says to run `slack-update broken`. Before, it said that the
   check found problems, and told you to rebuild broken packages that it had not shown.

@@ -1071,19 +1071,21 @@ also without a kernel change, and offers the copy again when it can be made: so,
 you have done it by hand, run `slack-update upgrade` again **before you restart**, as the
 texts say; it ends `ok` when the files are right and their names are the same as before.
 When the names have a version in them, so that `elilo.conf` was edited too, a run before
-the restart cannot end `ok`, as the entry has new names and this system was not started
-from it. When the copy and the edit are right it ends `unchecked` because "this system was
-not booted from the default entry": that point names the files of the entry and the
-installed kernel that they are the same as, and the texts give the `cmp` commands that show
-it, so only the restart is left (when one of these paths has a blank, the point is the
-short one, "this system was not booted from the default entry of FILE", with the general
-rule and no `cmp` commands). When the copy or the edit is missing, or the edit is half
-done, it ends `failed`, or `unchecked` for another reason ("what the default entry of ...
-boots is not the kernel of an installed package ..."): then, as the texts say, run the
-`cmp` commands again (they must print nothing) and check that the `image=` and `initrd=`
-lines of the default entry name the new files. After a check that did not finish (a
-Ctrl+C at the question, for example), running `slack-update upgrade` again is the simplest
-way, and the texts say it first. When
+the restart checks the new names too, when they are the ones that the texts gave (the same
+directory, with the name of the new kernel and `initrd-VERSION.img`): it ends `ok` when the
+copy and the edit are right, so only the restart is left, and `failed` when they are not,
+for example when only the `image=` line was edited, or a file was not copied whole. With
+names of your own, or when a new file is not there (the edit was made and the copy was
+not), it ends `unchecked`: when the files of the entry are those of an installed kernel,
+the point says "this system was not booted from the default entry", names the files and
+that kernel, and the texts give the `cmp` commands that show it (when one of these paths
+has a blank, the point is the short one, "this system was not booted from the default
+entry of FILE", with the general rule and no `cmp` commands); else it is "what the default
+entry of ... boots is not the kernel of an installed package ...". After `failed` or
+`unchecked`, as the texts say, run the `cmp` commands again (they must print nothing) and
+check that the `image=` and `initrd=` lines of the default entry name the new files.
+After a check that did not finish (a Ctrl+C at the question, for example), running
+`slack-update upgrade` again is the simplest way, and the texts say it first. When
 `elilo.conf` is not understood by then, each run ends `failed` and says so until you put it
 right; the copy is offered after that. `unchecked` is not checked again until a kernel
 changes.
@@ -1144,11 +1146,9 @@ The copy is **not** offered, and the result is `failed`, when for example
   and `elilo.conf` has to be edited too. The first line of what to do says so, with the old
   and the new names and their lines, before the commands: without the edit ELILO starts
   the old kernel, whose modules are gone, and the machine may not start properly. A run
-  after the copy and the edit ends `unchecked` because "this system was not booted from
-  the default entry", with the files that it found the same as the installed kernel:
-  restart from that entry, and the runs after it follow it again. When the copy or the
-  edit is missing it ends `failed`, or `unchecked` for another reason: run the `cmp`
-  commands again;
+  after the copy and the edit, before the restart, ends `ok` when both are right: then
+  restart. When the copy or the edit is missing it ends `failed`, or `unchecked` when a
+  new file is not there: run the `cmp` commands again;
 - another entry of `elilo.conf` names one of the files together with a different one;
 - `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
 - the package that it follows is not installed any more, is installed twice, or its

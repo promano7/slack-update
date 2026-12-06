@@ -389,6 +389,25 @@ are accepted and said in the manual.
   Next gives both ways. `upgrade-exit` gets `found=1` (only after `unchecked`) when only the
   restart is left, and the line after the session then says to restart from the default
   entry.
+- **[author] 2026-12-06**, D41, option A: with versions in the names the run before the
+  restart checks the edited entry. When the names of the default image are not those of
+  `run-state`, it still follows the package of `run-state` (`elilo_renamed`) when that
+  package has one installed record, at least one old name has a version, the entry has an
+  initrd exactly when the old one had, and each file is, without regard to case, its old
+  name or the new one that the advice gives: in the directory of the old file, the base
+  name of the installed kernel, or `initrd-VERSION.img`. Then it follows the package
+  whatever is in the files, `run-state` gets the new names, and the check says `ok`, or
+  `failed` when an edit is half done or a file is not the right one; `elilo_booted` is not
+  asked, as the package is in `run-state` only after the entry was seen booted, so
+  `elilo.conf` was already read as ELILO reads it on this machine. Other names stay
+  `unchecked` with what was found (Task 9c). **[Claude's call]** A new file that is not
+  there (edited, not copied) stays `unchecked`: it has no SHA-256 for `run-state`, and the
+  next run would lose the package. An entry without an initrd that gets one is not in the
+  rule. When the entry already names the new files and one is not a copy of its source,
+  the point about the version does not say that `elilo.conf` must name the new ones
+  (`root_elilo_named`), and the advice gives a plain `cp` without an edit. The texts after
+  the commands of the edit case and after the session say: ok, only the restart is left;
+  failed or unchecked, the copy or the edit is missing.
 
 ## Tests
 
