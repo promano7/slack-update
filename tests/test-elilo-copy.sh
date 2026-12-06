@@ -1934,7 +1934,7 @@ assert_contains "versions, only the initrd: what the next run can tell" \
 # names that the advice gave are followed before the restart (D41): ok when it was
 # all done, failed when the edit is half done; a file that is not there leaves the
 # image followed by none, unchecked.
-for edit in yes no copy-no half wrong; do
+for edit in yes no copy-no half wrong half-wrong; do
 	new_run
 	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
 	mv "${IMAGE}" "${DIR}/vmlinuz-7.3.4"
@@ -1950,6 +1950,10 @@ for edit in yes no copy-no half wrong; do
 		printf 'mine\n' >"${DIR}/initrd-7.3.7.img"
 		;;
 	half) sed -i -e "s/=vmlinuz-7\.3\.4/=vmlinuz-7.3.7/" "${CONF}" ;;
+	half-wrong)
+		sed -i -e "s/=vmlinuz-7\.3\.4/=vmlinuz-7.3.7/" "${CONF}"
+		printf 'mine\n' >"${DIR}/vmlinuz-7.3.7"
+		;;
 	esac
 	next_run
 	run_with $'y\ny\n' --accepted=reboot-pending
@@ -1994,6 +1998,15 @@ upgrade_kernel 7.3.8"
 			"cp ${INITRD_NEW} ${DIR}/initrd-7.3.7.img" "$(cat "${FILE}")"
 		assert_equal "versions, a file copied wrong: no edit" 0 \
 			"$(grep -c -i 'edit ' "${FILE}")"
+	elif [ "${edit}" = half-wrong ]; then
+		# The image= line names the new kernel, copied wrong; the initrd= line is old.
+		FILE=$(by_hand)
+		assert_equal "versions, half, the kernel copied wrong: the next run" "2 failed kernel failed 0" "$(result)"
+		assert_contains "versions, half, the kernel copied wrong: only the initrd= line to edit" \
+			"# Edit ${CONF} too, after the commands below: in its default entry, replace initrd-7.3.4.img with initrd-7.3.7.img (initrd= line). Copying alone is not enough: the machine would start with the old initrd" \
+			"$(cat "${FILE}")"
+		assert_equal "versions, half, the kernel copied wrong: no name replaced by itself" 0 \
+			"$(grep -c 'replace vmlinuz-7.3.7 with' "${FILE}")"
 	elif [ "${edit}" = half ]; then
 		assert_equal "versions, half: the next run" "2 failed kernel failed 0" "$(result)"
 		assert_contains "versions, half: the initrd still to copy" \

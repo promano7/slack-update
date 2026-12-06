@@ -973,8 +973,8 @@ kernel changed in that run or the running kernel is not an installed one.
 So when you have fixed it by hand, **run `slack-update upgrade` again before you restart**
 (with `--sudo` when you use sudo), as yourself and not as root: it checks the kernel again
 even when you deselect every package or nothing is left to upgrade, and says `ok` when
-it is right (with ELILO and versions in the names of its files, see "ELILO": it cannot
-confirm an edit of `elilo.conf`, nor the copy, with `ok` before the restart). The texts of the run say so after what
+it is right (with ELILO and versions in the names of its files, it says `ok` when the copy
+and the edit of `elilo.conf` that its texts gave are right; see "ELILO"). The texts of the run say so after what
 to do, in the file of the commands and in the line after the session.
 
 Before that run asks anything, a `Note:` says so, in both parts: "do not restart the

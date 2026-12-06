@@ -1786,19 +1786,24 @@ elilo_advice_text() {
 # (its arrays sources and dests): set EL_TEXT to the new names, joined with "and",
 # EL_EDITS to what is replaced in which line of the entry, EL_LINES to those lines and
 # EL_VERB to "name" or, for one, "names", and EL_KERNEL to 1 when the kernel is one of
-# them.
+# them. A file whose line names the new one already (D41) is copied, not edited: it is
+# left out of EL_EDITS and EL_KERNEL.
 elilo_new_names() {
-	local i line
+	local i line folded
 	EL_TEXT="" EL_EDITS="" EL_LINES="" EL_VERB=names EL_KERNEL=0
 	for i in "${!sources[@]}"; do
 		line=image=
 		case "${sources[i]}" in
 		*/initrd-*) line=initrd= ;;
-		*) EL_KERNEL=1 ;;
 		esac
 		EL_TEXT+="${EL_TEXT:+ and }${sources[i]##*/}"
-		EL_EDITS+="${EL_EDITS:+ and }${dests[i]##*/} with ${sources[i]##*/} (${line} line)"
 		EL_LINES+="${EL_LINES:+ and }${line}"
+		elilo_fold "${dests[i]##*/}"
+		folded=${EL_FOLDED}
+		elilo_fold "${sources[i]##*/}"
+		[ "${folded}" != "${EL_FOLDED}" ] || continue
+		[ "${line}" = initrd= ] || EL_KERNEL=1
+		EL_EDITS+="${EL_EDITS:+ and }${dests[i]##*/} with ${sources[i]##*/} (${line} line)"
 	done
 	EL_EDITS="replace ${EL_EDITS}"
 	if [ "${#sources[@]}" -eq 1 ]; then
