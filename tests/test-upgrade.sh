@@ -980,6 +980,16 @@ assert_equal "Ctrl+C in the breakage check after: the hook ran" yes \
 assert_contains "Ctrl+C in the breakage check after: the summary is given" "Journal: " "$(summary)"
 assert_contains "Ctrl+C in the breakage check after: it did not finish" \
 	"breakage check after the upgrade did not finish" "$(summary)"
+# D42 (fact 214): a check that did not finish found nothing to rebuild.
+assert_contains "Ctrl+C in the breakage check after: the warning says it did not finish" \
+	"The run completed with warnings: the breakage check did not finish." "$(summary)"
+assert_contains "Ctrl+C in the breakage check after: Next says to run broken" \
+	"run slack-update broken: the breakage check after the upgrade did not finish, so packages broken by the upgrade may not be shown above" \
+	"$(summary)"
+assert_equal "Ctrl+C in the breakage check after: no problems are claimed" 0 \
+	"$(count 'found problems' "$(summary)")"
+assert_equal "Ctrl+C in the breakage check after: no rebuild is asked" 0 \
+	"$(count 'rebuild' "$(summary)")"
 assert_equal "Ctrl+C in the breakage check after: the code is recorded" "format=1
 exit=1
 summary=1" "$(cat "${USER_STATE}/upgrade-exit" 2>/dev/null)"

@@ -3527,9 +3527,9 @@ upgrade_csb_next() {
 }
 
 # upgrade_summary_next STATE BREAKAGE - the next actions. STATE is the result
-# of the run, BREAKAGE 1 when the breakage check gave a warning. When the
-# summary showed a rebuild command (UPGRADE_ADVICE is 1), the item for the
-# breakage points to it; so does the item for the kernel-module packages
+# of the run, BREAKAGE 1 when the breakage check found problems, 2 when it did
+# not finish, 0 otherwise. When the summary showed a rebuild command
+# (UPGRADE_ADVICE is 1), the item for the breakage points to it; so does the item for the kernel-module packages
 # (UPGRADE_MODULES, see upgrade_summary_modules), placed before the one for
 # the restart.
 upgrade_summary_next() {
@@ -3559,12 +3559,14 @@ upgrade_summary_next() {
 		;;
 	*) next+=("read the journal and the logs in ${dir}, fix the cause, then run ${PROGRAM_NAME} upgrade again") ;;
 	esac
-	if [ "$2" -ne 0 ]; then
+	if [ "$2" -eq 1 ]; then
 		if [ "${UPGRADE_ADVICE:-0}" -eq 1 ]; then
 			next+=("rebuild the broken SBo packages with the command above, then run ${PROGRAM_NAME} broken to see what remains")
 		else
 			next+=("run ${PROGRAM_NAME} broken to see the broken packages, and rebuild them")
 		fi
+	elif [ "$2" -eq 2 ]; then
+		next+=("run ${PROGRAM_NAME} broken: the breakage check after the upgrade did not finish, so packages broken by the upgrade may not be shown above")
 	fi
 	upgrade_sbo_next "${dir}"
 	upgrade_csb_next "${dir}"
@@ -3636,9 +3638,12 @@ upgrade_summary() {
 	local -a warnings=()
 	case "${UPGRADE_BREAKAGE}" in
 	compared | uncompared) [ -z "${UPGRADE_NEW}" ] || breakage=1 ;;
-	*) breakage=1 ;;
+	*) breakage=2 ;;
 	esac
-	[ "${breakage}" -eq 0 ] || warnings+=("the breakage check found problems")
+	case "${breakage}" in
+	1) warnings+=("the breakage check found problems") ;;
+	2) warnings+=("the breakage check did not finish") ;;
+	esac
 	case "${UPGRADE_FP_RESULT}" in
 	failed) warnings+=("the Flatpak user update failed: ${UPGRADE_FP_REASON}") ;;
 	cancelled) warnings+=("the Flatpak user update was cancelled") ;;

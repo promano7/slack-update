@@ -30,6 +30,9 @@ numbered.
   that are those of an installed kernel but this system was not booted from it (as after a
   copy and an edit of `elilo.conf`, before the restart), the warning says what was found
   and gives the `cmp` commands that show it, and "Next" says to restart from that entry.
+- When the breakage check after the upgrade does not finish (as after a `Ctrl+C`), the
+  summary says so, and "Next" says to run `slack-update broken`. Before, it said that the
+  check found problems and told to rebuild them.
 - The summary is saved in `~/.local/state/slack-update/upgrade-summary.txt`, and the
   terminal that started the run gives its path after the session has closed.
 - The kernel check reads the package database faster: 0.1 seconds instead of 7.5 with
