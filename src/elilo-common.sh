@@ -541,7 +541,8 @@ elilo_conf_cut() {
 
 # elilo_conf_load - find and read the configuration: set EC_FILE, and EL_TEXT
 # to its content with nothing but printable ASCII, tabs, newlines, and \003 for
-# a carriage return and \004 for anything else. Return 1 with EC_LINE and EC_WHY
+# a carriage return and \004 for anything else; without the carriage returns of a
+# file that has them at the end of every line. Return 1 with EC_LINE and EC_WHY
 # when it cannot be read, is too long or has a NUL or a byte ff.
 elilo_conf_load() {
 	local dir text before why
@@ -590,6 +591,13 @@ elilo_conf_load() {
 		before=${before//[!$'\n']/}
 		elilo_conf_bad "$((${#before} + 1))" "${why}"
 		return 1
+	fi
+	# ELILO boots with the line ends of Windows on every line (fact 225); a file
+	# with them on some lines only was not measured, and stays not understood.
+	before=${text//$'\003\n'/}
+	if [ "${before}" = "${before//$'\n'/}" ] && [ "${text}" != "${text//$'\n'/}" ]; then
+		text=${text//$'\003\n'/$'\n'}
+		text=${text%$'\003'}
 	fi
 	EL_TEXT=${text}
 }
