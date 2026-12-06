@@ -97,8 +97,6 @@ PART="a file name with a / at its end, or an empty or . part"
 REPLACED="% or & in a value, which ELILO replaces"
 NO_LABEL="this image has no label"
 TWICE="two images have this label"
-CONF_APPEND="the default image has no append of its own"
-CONF_INITRD="the initrd of the default image is not the one above the images"
 BYTE_FF="the byte ff, which ELILO takes for the end of the file"
 IN_QUOTES="a tab in double quotes"
 
@@ -269,8 +267,8 @@ append="root=/dev/sda8"
 image=vmlinuz
 label=one
 append="quiet"'
-understood "a global append with none in an image that is not the default" \
-	"0: one,${V},, two,${V},,/dev/sda3" 'append="root=/dev/sda8"
+understood "a global append with none in an image that is not the default (fact 223)" \
+	"0: one,${V},, two,${V},,/dev/sda8" 'append="root=/dev/sda8"
 image=vmlinuz
 label=one
 append=quiet
@@ -543,22 +541,31 @@ refused "a file with no image" "" "it has no image" 'delay=1'
 refused "a file with no image and a default" "" "it has no image" 'default=x'
 : >"${CONF}"
 refused_now "an empty file" "" "it has no image"
-refused "a global append with none in the default image" 2 "${CONF_APPEND}" "delay=1
-append=quiet
+understood "a global append, none in the image (fact 223)" "0: one,${V},,/dev/sda2" \
+	"append=\"root=/dev/sda2 ro\"
 ${MINIMAL}"
-refused "the same when the default is the second" 2 "${CONF_APPEND}" "default=two
-append=quiet
+understood "a global append, the default is the second" \
+	"1: one,${V},,/dev/sdb1 two,${V},,/dev/sda2" "default=two
+append=\"root=/dev/sda2\"
 ${MINIMAL}
-append=quiet
+append=\"root=/dev/sdb1\"
 image=vmlinuz
 label=two"
-refused "a global initrd of another name in the default image" 4 "${CONF_INITRD}" "initrd=initrd.gz
+understood "a global append without root=, the option root of the image" \
+	"0: one,${V},,/dev/sda1" "append=quiet
+${MINIMAL}
+root=/dev/sda1"
+understood "a global append before the option root of the image" \
+	"0: one,${V},,/dev/sda2" "append=\"root=/dev/sda2\"
+${MINIMAL}
+root=/dev/sda1"
+understood "a global append and literal" "0: one,${V},," "append=\"root=/dev/sda2\"
+${MINIMAL}
+literal=quiet"
+understood "a global initrd of another name in the image (fact 224)" \
+	"0: one,${V},/EFI/Slackware/other.gz," "initrd=initrd.gz
 ${MINIMAL}
 initrd=other.gz"
-mkdir -p "${ESP}/EFI/Other"
-refused "the same name in another directory" 4 "${CONF_INITRD}" "initrd=initrd.gz
-${MINIMAL}
-initrd=/EFI/Other/initrd.gz"
 
 # name_refused WHY NAME... - each NAME is refused as an image and as an initrd.
 name_refused() {

@@ -424,8 +424,8 @@ elilo_find() {
 # What the file holds is data: it is compared as fixed text only.
 elilo_conf_read() {
 	local line number=0 key value section=global default="" default_line=""
-	local global_append="" global_initrd="" last i folded
-	local -a appends=() literals=() initrd_lines=() image_lines=()
+	local global_append="" global_initrd="" last i
+	local -a appends=() literals=() image_lines=()
 	local -A seen=() labels=()
 	EC_FILE="" EC_LINE="" EC_WHY="" EC_DEFAULT=""
 	EC_LABEL=() EC_IMAGE=() EC_INITRD=() EC_ROOT=()
@@ -448,7 +448,7 @@ elilo_conf_read() {
 			elilo_conf_path "${value}"
 			EC_LABEL+=("") EC_INITRD+=("") EC_ROOT+=("")
 			EC_IMAGE+=("${EL_TEXT}")
-			appends+=("") literals+=("") initrd_lines+=("") image_lines+=("${number}")
+			appends+=("") literals+=("") image_lines+=("${number}")
 			continue
 		fi
 		if [ -n "${seen[${key}]+x}" ]; then
@@ -459,7 +459,7 @@ elilo_conf_read() {
 
 		case "${section} ${key}" in
 		"global default") default=${value} default_line=${number} ;;
-		"global append") global_append=${number} ;;
+		"global append") global_append=${value} ;;
 		"global initrd")
 			elilo_conf_path "${value}"
 			global_initrd=${EL_TEXT}
@@ -478,7 +478,6 @@ elilo_conf_read() {
 		"image initrd")
 			elilo_conf_path "${value}"
 			EC_INITRD[last]=${EL_TEXT}
-			initrd_lines[last]=${number}
 			;;
 		"image append") appends[last]=${value} ;;
 		"image literal") literals[last]=1 ;;
@@ -497,28 +496,13 @@ elilo_conf_read() {
 	fi || return 1
 	EC_DEFAULT=${EC_DEFAULT:-0}
 
-	# ELILO uses the global append (fact 223) and the initrd of the image (fact 224);
-	# slack-update does not read these two yet.
-	if [ -n "${global_append}" ] && [ -z "${appends[EC_DEFAULT]}" ]; then
-		elilo_conf_bad "${global_append}" "the default image has no append of its own"
-		return 1
-	fi
-	if [ -n "${global_initrd}" ] && [ -n "${EC_INITRD[EC_DEFAULT]}" ]; then
-		elilo_fold "${global_initrd}"
-		folded=${EL_FOLDED}
-		elilo_fold "${EC_INITRD[EC_DEFAULT]}"
-		if [ "${EL_FOLDED}" != "${folded}" ]; then
-			elilo_conf_bad "${initrd_lines[EC_DEFAULT]}" \
-				"the initrd of the default image is not the one above the images"
-			return 1
-		fi
-	fi
-
+	# An image without an append or initrd of its own has the global one (facts
+	# 223 and 201); its own one wins (facts 205 and 224).
 	for i in "${!EC_IMAGE[@]}"; do
 		EC_INITRD[i]=${EC_INITRD[i]:-${global_initrd}}
 		if [ -n "${literals[i]}" ]; then
 			EC_ROOT[i]=""
-		elif elilo_conf_append_root "${appends[i]}"; then
+		elif elilo_conf_append_root "${appends[i]:-${global_append}}"; then
 			EC_ROOT[i]=${EL_TEXT}
 		fi
 	done
