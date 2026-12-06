@@ -442,6 +442,7 @@ restart from the same snapshot, where ELILO is alone, with no GRUB to go on to.
 | 226 | `default=VMLINUZ` with `label=vmlinuz`: the messages of fact 202 (`near line 10: default image '' not defined`), the prompt timed out, `Kernel file  not found vmlinux`, Load Error. ELILO compares `default` with regard to case. Photograph of the author. | run (ELILO clone) |
 | 227 | `default=nothere`, a label that no image has: the same as fact 226. ELILO does not take the first image then. Photograph of the author. | run (ELILO clone) |
 | 228 | `image=VmLinuz` for the file `vmlinuz`: ELILO booted, and `/proc/cmdline` had `BOOT_IMAGE=dev000:\EFI\Slackware\VmLinuz`, the name as `elilo.conf` writes it. | run (ELILO clone) |
+| 229 | `sudo make check-root` of the build `cfceb37`, the last of Milestone 11, on the test machine (GRUB) on 2026-12-06: 137 checks, 0 failed. This build has the changes after fact 210: the texts of `unchecked` and the protection from a signal at the start of the root phase. | run |
 
 ## Not yet verified
 
