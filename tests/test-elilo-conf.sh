@@ -110,6 +110,7 @@ fresh
 reading
 assert_equal "the stock file" "${STOCK}" "${GOT}"
 assert_equal "the stock file: its name" "${CONF}" "${EC_FILE}"
+assert_equal "the stock file: its base name" elilo.conf "${EC_NAME}"
 assert_equal "the stock file: no line, no reason" "|" "${EC_LINE}|${EC_WHY}"
 
 understood "a global initrd (fact 201)" "${STOCK}" 'chooser=simple
@@ -678,16 +679,24 @@ refused_now "a pipe" "" "it is not a regular file"
 rm "${CONF}"
 refused_now "no file" "" "there is no elilo.conf"
 assert_equal "no file: the name it would have" "${CONF}" "${EC_FILE}"
-esp_file EFI/Slackware/ELILO-x86_64.conf 'image=vmlinuz
-label=one'
-refused_now "an elilo-x86_64.conf alone" "" "there is no elilo.conf next to it"
+assert_equal "no file: the base name it would have" elilo.conf "${EC_NAME}"
+# ELILO boots with it alone (fact 220); its name in other letters is the same file.
+esp_file EFI/Slackware/ELILO-x86_64.conf "${MINIMAL}"
+reading
+assert_equal "an elilo-x86_64.conf alone (fact 220)" "0: one,${V},,||" "${GOT}|${EC_LINE}|${EC_WHY}"
 assert_equal "an elilo-x86_64.conf alone: its name" \
 	"${EL_DIR}/ELILO-x86_64.conf" "${EC_FILE}"
+assert_equal "an elilo-x86_64.conf alone: its base name" ELILO-x86_64.conf "${EC_NAME}"
+printf 'surprise\n' >"${EL_DIR}/ELILO-x86_64.conf"
+refused_now "an elilo-x86_64.conf alone that is not understood" 1 "unknown option 'surprise'"
+assert_equal "an elilo-x86_64.conf alone that is not understood: its base name" \
+	ELILO-x86_64.conf "${EC_NAME}"
 elilo_conf_stock
 esp_file elilo.conf "${MINIMAL}"
 EL_DIR=""
 refused_now "no ELILO directory" "" "the ELILO directory is not known"
 assert_equal "no ELILO directory: no file" "" "${EC_FILE}"
+assert_equal "no ELILO directory: no base name" "" "${EC_NAME}"
 
 # The locale of the user changes nothing.
 for locale in C en_US.UTF-8 tr_TR.UTF-8; do

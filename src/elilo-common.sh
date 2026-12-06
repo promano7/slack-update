@@ -409,8 +409,10 @@ elilo_find() {
 	return 0
 }
 
-# elilo_conf_read - read the elilo.conf of EL_DIR and set
+# elilo_conf_read - read the elilo.conf of EL_DIR, else its elilo-x86_64.conf,
+# and set
 #   EC_FILE     its path
+#   EC_NAME     its base name, as the points name it
 #   EC_LABEL    the label of each image
 #   EC_IMAGE    the kernel of each image
 #   EC_INITRD   the initrd of each image, empty when it has none
@@ -419,7 +421,8 @@ elilo_find() {
 #   EC_DEFAULT  the index of the image that is booted
 # Files are real paths; one that is not a regular file is as it is written.
 # Return 1 when the file is not understood, with EC_LINE, the number of a line or
-# nothing, and EC_WHY, a short reason; nothing else but EC_FILE is set then.
+# nothing, and EC_WHY, a short reason; nothing else but EC_FILE and EC_NAME is set
+# then.
 # Less is accepted than ELILO accepts: what was measured and what is simple.
 # What the file holds is data: it is compared as fixed text only.
 elilo_conf_read() {
@@ -427,7 +430,7 @@ elilo_conf_read() {
 	local global_append="" global_initrd="" last i
 	local -a appends=() literals=() image_lines=()
 	local -A seen=() labels=()
-	EC_FILE="" EC_LINE="" EC_WHY="" EC_DEFAULT=""
+	EC_FILE="" EC_NAME="" EC_LINE="" EC_WHY="" EC_DEFAULT=""
 	EC_LABEL=() EC_IMAGE=() EC_INITRD=() EC_ROOT=()
 
 	elilo_conf_load || return 1
@@ -523,7 +526,7 @@ elilo_conf_cut() {
 	[ "${#1}" -le 20 ] || EL_TEXT=${EL_TEXT:0:20}...
 }
 
-# elilo_conf_load - find and read the configuration: set EC_FILE, and EL_TEXT
+# elilo_conf_load - find and read the configuration: set EC_FILE, EC_NAME, and EL_TEXT
 # to its content with nothing but printable ASCII, tabs, newlines, and \003 for
 # a carriage return and \004 for anything else; without the carriage returns of a
 # file that has them at the end of every line. Return 1 with EC_LINE and EC_WHY
@@ -535,17 +538,17 @@ elilo_conf_load() {
 		return 1
 	fi
 	dir=${EL_DIR#"${CY_BOOT}/efi"}
-	if ! EC_FILE=$(elilo_esp_path "${dir}/elilo.conf"); then
-		# ELILO boots with it alone (fact 220); next to elilo.conf it is not read
-		# (fact 206). slack-update does not read it.
-		if EC_FILE=$(elilo_esp_path "${dir}/elilo-x86_64.conf"); then
-			elilo_conf_bad "" "there is no elilo.conf next to it"
-		else
-			EC_FILE=${EL_DIR}/elilo.conf
-			elilo_conf_bad "" "there is no elilo.conf"
-		fi
+	# ELILO boots with an elilo-x86_64.conf alone (fact 220); next to elilo.conf it
+	# is not read (fact 206).
+	EC_FILE=$(elilo_esp_path "${dir}/elilo.conf") ||
+		EC_FILE=$(elilo_esp_path "${dir}/elilo-x86_64.conf") ||
+		EC_FILE=""
+	if [ -z "${EC_FILE}" ]; then
+		EC_FILE=${EL_DIR}/elilo.conf EC_NAME=elilo.conf
+		elilo_conf_bad "" "there is no elilo.conf"
 		return 1
 	fi
+	EC_NAME=${EC_FILE##*/}
 	if [ ! -f "${EC_FILE}" ]; then
 		elilo_conf_bad "" "it is not a regular file"
 		return 1
@@ -1057,10 +1060,10 @@ elilo_follow() {
 	EF_PACKAGE="" EF_SUMS="" EF_FILES="" EF_WHY=""
 	elilo_image
 	if [ -z "${root}" ]; then
-		EF_WHY="its entry in elilo.conf gives no root="
+		EF_WHY="its entry in ${EC_NAME} gives no root="
 		return 0
 	elif ! elilo_root_ours "${root}"; then
-		EF_WHY="the root= of its entry in elilo.conf is not the root of this system"
+		EF_WHY="the root= of its entry in ${EC_NAME} is not the root of this system"
 		return 0
 	elif ! elilo_files; then
 		EF_WHY="the names of its files have a character that is not known"
@@ -1296,7 +1299,7 @@ elilo_copy_possible() {
 		# Neither of its files may be one of the two.
 		for name in "${file}" "${EL_FOLDED}"; do
 			if [ -n "${name}" ] && { [ "${name}" = "${image}" ] || [ "${name}" = "${initrd}" ]; }; then
-				EF_WHY="another entry of elilo.conf has one of its files with another one"
+				EF_WHY="another entry of ${EC_NAME} has one of its files with another one"
 				return 1
 			fi
 		done
@@ -1576,8 +1579,11 @@ elilo_advice_text() {
 			word=${point% is not a file of the EFI partition*}
 			plain+=("${word#slack-update does not copy the files: }")
 			;;
-		*": another entry of elilo.conf has one of its files with another one"*)
-			notes+=("The other entry of elilo.conf that names one of these files gets the new one too: look at it first.")
+		# The name of the file read: elilo.conf or elilo-x86_64.conf.
+		*": another entry of "*" has one of its files with another one"*)
+			word=${point#*": another entry of "}
+			word=${word%%" has one of its files with another one"*}
+			notes+=("The other entry of ${word} that names one of these files gets the new one too: look at it first.")
 			;;
 		*" changed since the beginning of this run")
 			word=${point% changed since the beginning of this run}

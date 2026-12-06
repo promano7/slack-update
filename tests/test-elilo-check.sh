@@ -371,10 +371,14 @@ sed 's|/dev/sda2|/dev/sda1|' "${FIXTURE}/conf" >"${CONF}"
 changed "another root" "its default entry does not start this system any more"
 sed 's/=vmlinuz$/=VMLINUZ/' "${FIXTURE}/conf" >"${CONF}"
 check "elilo.conf, the names in another case" no "${OK_NEW}"
+printf 'image=vmlinuz\r\nlabel=x\nroot=/dev/sda2\r\n' >"${CONF}"
+changed "CRLF but one line" "line 1 is not understood (a line end of Windows (CRLF))"
 cp "${FIXTURE}/conf" "${CONF}"
 mv "${CONF}" "${CONF%/*}/elilo-x86_64.conf"
-check "elilo-x86_64.conf alone" no "failed
-${CONF%/*}/elilo-x86_64.conf changed meanwhile: it is not understood (there is no elilo.conf next to it)"
+check "renamed to elilo-x86_64.conf, the same entry" no "${OK_NEW}"
+printf 'surprise\n' >>"${CONF%/*}/elilo-x86_64.conf"
+check "renamed to elilo-x86_64.conf, not understood" no "failed
+${CONF%/*}/elilo-x86_64.conf changed meanwhile: line 10 is not understood (unknown option 'surprise')"
 fresh
 begin
 upgrade_kernel 7.3.7

@@ -309,6 +309,14 @@ refused "another image with another initrd" \
 owing "printf 'image=vmlinuz.slack-update\n\tlabel=two\n' >>\"\${CONF}\"; esp_file EFI/Slackware/vmlinuz.slack-update mine"
 refused "an image with the name of a copy" \
 	"${NO_COPY} an entry of elilo.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
+# The same with an elilo-x86_64.conf alone (fact 220): the points name it.
+X86_64="mv \"\${CONF}\" \"\${DIR}/elilo-x86_64.conf\"; CONF=\"\${DIR}/elilo-x86_64.conf\""
+owing "printf 'image=vmlinuz\n\tlabel=two\n\tinitrd=other.gz\n' >>\"\${CONF}\"; ${X86_64}"
+refused "elilo-x86_64.conf alone, another image with another initrd" \
+	"${NO_COPY} another entry of elilo-x86_64.conf has one of its files with another one"
+owing "printf 'image=vmlinuz.slack-update\n\tlabel=two\n' >>\"\${CONF}\"; esp_file EFI/Slackware/vmlinuz.slack-update mine; ${X86_64}"
+refused "elilo-x86_64.conf alone, an image with the name of a copy" \
+	"${NO_COPY} an entry of elilo-x86_64.conf names @R@/boot/efi/EFI/Slackware/vmlinuz.slack-update"
 # The same beside a file that is already the new one: a file that elilo.conf names
 # is never removed as a leftover, whatever comes later.
 for space in 1024 36700160; do
@@ -756,6 +764,9 @@ done
 OUT+=$'\n'"${NO_COPY} another entry of elilo.conf has one of its files with another one${ENDS}"
 assert_contains "another entry, with two ends of the point" \
 	"  The other entry of elilo.conf that names one of these files" "$(advice_lines)"
+assert_contains "another entry of an elilo-x86_64.conf alone, with two ends of the point" \
+	"  The other entry of elilo-x86_64.conf that names one of these files" \
+	"$(OUT=${OUT//"another entry of elilo.conf"/"another entry of elilo-x86_64.conf"} advice_lines)"
 OUT+=$'\n'"${NO_COPY} vmlinuz-7.3.4 has a version in its name, so ${CONF} must name the new ones${ENDS}"
 assert_contains "a version, with two ends of the point" \
 	"  Then edit ${CONF}: its default entry must name the new files, vmlinuz-7.3.7 and initrd-7.3.7.img." \

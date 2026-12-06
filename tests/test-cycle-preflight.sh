@@ -549,8 +549,16 @@ elilo_pf "elilo.conf, a line" elilo-conf \
 elilo_pf "elilo.conf, the whole file" elilo-conf \
 	"${CONF} is not understood (it has no image); after a kernel change, the copy to the EFI partition is yours"
 mv "${CONF}" "${CONF%/*}/elilo-x86_64.conf"
-elilo_pf "elilo-x86_64.conf alone" elilo-conf \
-	"${CONF%/*}/elilo-x86_64.conf is not understood (there is no elilo.conf next to it); after a kernel change, the copy to the EFI partition is yours"
+elilo_pf "elilo-x86_64.conf alone, not understood" elilo-conf \
+	"${CONF%/*}/elilo-x86_64.conf is not understood (it has no image); after a kernel change, the copy to the EFI partition is yours"
+
+# ELILO boots with it alone (fact 220), and the points name it.
+elilo_new
+mv "${CONF}" "${CONF%/*}/elilo-x86_64.conf"
+elilo_pf "elilo-x86_64.conf alone (fact 220)" ""
+printf '%s\n' 'image=vmlinuz' 'label=one' 'initrd=initrd.gz' >"${CONF%/*}/elilo-x86_64.conf"
+elilo_pf "elilo-x86_64.conf alone, no root" elilo-manual \
+	"$(elilo_manual 'its entry in elilo-x86_64.conf gives no root=')"
 
 elilo_new
 printf '%s\n' 'image=vmlinuz' 'label=one' 'initrd=initrd.gz' >"${CONF}"

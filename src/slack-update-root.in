@@ -787,7 +787,7 @@ root_elilo_plan() {
 			elilo_fold "${file}"
 			# vfat has a second, short name for a file like this.
 			if [ "${EL_FOLDED}" = "${folded}" ] || [ "${file}" -ef "${temp}" ]; then
-				RE_WHY="slack-update does not copy the files: an entry of elilo.conf names ${EL_QUOTED}"
+				RE_WHY="slack-update does not copy the files: an entry of ${EC_NAME} names ${EL_QUOTED}"
 				return 1
 			fi
 		done
