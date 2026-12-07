@@ -236,11 +236,11 @@ These stay, and can be removed by hand:
   [kernel and boot loader](docs/manual.md#kernel-and-boot-loader).
 - **`slack-update does not know the kernel that ELILO boots`.** A warning: slack-update
   does not follow the files that ELILO boots (they may be your own), or `elilo.conf` (or
-  `elilo-x86_64.conf`) was not understood. Look at what the summary names before you restart; see
-  [ELILO](docs/manual.md#elilo). When the files of the default entry are those of an
-  installed kernel and this system was only not booted from that entry, the warning is
-  `slack-update confirms the kernel that ELILO boots only after a restart from its
-  default entry`: restart from that entry.
+  `elilo-x86_64.conf`) was not understood. Look at what the summary names before you
+  restart; see [ELILO](docs/manual.md#elilo). When the files of the default entry are
+  those of an installed kernel and this system was only not booted from that entry, the
+  warning is `slack-update confirms the kernel that ELILO boots only after a restart from
+  its default entry`: restart from that entry.
 - **No tray icon.** The panel must show StatusNotifier items; on Cinnamon, the XApp
   status applet must be on it. `~/.local/state/slack-update/tray.log` says
   `no tray host on the session bus` when none was found. See

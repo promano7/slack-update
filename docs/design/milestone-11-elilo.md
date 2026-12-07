@@ -115,9 +115,9 @@ The ELILO directory that is used is that of the booted entry.
 
 The file is `elilo.conf` of that directory, also when there is an `elilo-x86_64.conf` next
 to it (fact 206, against fact 193). With an `elilo-x86_64.conf` alone, that is the file, as
-ELILO boots with it (fact 220; D40); the texts name the file that was read. The file is parsed and never sourced, in the root phase and in the
-pre-flight. The accepted grammar is smaller than ELILO's, and a file outside of it is not
-understood:
+ELILO boots with it (fact 220; D40); the texts name the file that was read. The file is
+parsed and never sourced, in the root phase and in the pre-flight. The accepted grammar is
+smaller than ELILO's, and a file outside of it is not understood:
 
 - blank lines, comments from `#` to the end of the line, `key` alone, `key=value` with
   optional blanks around `=` (fact 204), and a value in double quotes;
