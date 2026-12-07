@@ -388,3 +388,26 @@ was wrong: `cinnamon` and `cinnamon-screensaver` are linked to it.
 What this entry shows: one broken library is reported in every package that
 needs it, and the step `csb` repairs them with the library first, because
 `BUILD_ORDER` puts it first.
+
+### 2026-12-07 - Python 3.12 to 3.14 (the first real breakage)
+
+A real `slack-update upgrade` on the ELILO clone, started inside the desktop, upgraded
+236 packages of -current, among them Python from 3.12 to 3.14. Recorded as fact 232
+of [verified-facts.md](verified-facts.md).
+
+- The breakage check after the upgrade reported, as new since before it, two `_SBo`
+  packages: `libpeas-1.38.1` (`/usr/lib64/libpeas-1.0/loaders/libpython3loader.so`
+  needs `libpython3.12.so.1.0`) and `xapp-3.4.3`, whose `/usr/lib64/python3.12` has
+  files for Python 3.12; and eleven `_csb` packages with files for Python 3.12:
+  `cinnamon`, `pexpect`, `polib`, `ptyprocess`, `python-pam`, `python3-libsass`,
+  `python3-pyinotify`, `python3-webencodings`, `python3-xapp`, `setproctitle` and
+  `tinycss2`.
+- The summary gave `sbopkg -i "libpeas xapp"` for the SBo packages, and "Next" said to
+  run `slack-update upgrade` again from a text console for the csb ones.
+- The author ran the `sbopkg` command, restarted into the new kernel, and ran
+  `slack-update upgrade` from a text console. Its step `csb` rebuilt the eleven and
+  updated `mint-themes`, and left `xapp` and `libgnomekbd` as `_SBo` packages.
+- That run said "No new breakage found by the breakage check."
+
+What this entry shows: on a real Python upgrade the check names every package left with
+files for the old Python, and its advice, followed as printed, repairs them all.

@@ -444,6 +444,23 @@ restart from the same snapshot, where ELILO is alone, with no GRUB to go on to.
 | 228 | `image=VmLinuz` for the file `vmlinuz`: ELILO booted, and `/proc/cmdline` had `BOOT_IMAGE=dev000:\EFI\Slackware\VmLinuz`, the name as `elilo.conf` writes it. | run (ELILO clone) |
 | 229 | `sudo make check-root` of the build `cfceb37`, the last of Milestone 11, on the test machine (GRUB) on 2026-12-06: 137 checks, 0 failed. This build has the changes after fact 210: the texts of `unchecked` and the protection from a signal at the start of the root phase. | run |
 
+## D40 and D41, the real runs on the clone
+
+Run by the author on the ELILO clone from 2026-12-07, with the build `61d9d8c` of `main`,
+from one snapshot (`antes-d40`) with kernel 7.3.6 and a newer kernel in -current. After
+each step the author ran `capture-d40.sh`, which only reads, and kept its directories
+(`d40/P0`, `d40/p1-a` and so on): the EFI variables and partition with the SHA-256 of
+its files, `cat -A` of each configuration, `/proc/cmdline`, `run-state`, the saved
+summary and the journal of the last run. These facts were written from them, and from
+what the author saw on the screen, which says so.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 230 | The installed `/usr/bin/slack-update` and root phase had the SHA-256 of the build of `61d9d8c` made on the test machine. Before the tests the clone ran 7.3.6 from `vmlinuz` of `elilo.conf`, and `run-state` had `elilo_package=kernel-generic`. | run (ELILO clone) |
+| 231 | Test 1, an `elilo-x86_64.conf` alone (D40, fact 220): `elilo.conf` renamed, with `sutest=d40x86` added to its `append`. After a restart `/proc/cmdline` had `sutest=d40x86`. The run of 2026-12-07 10:12 upgraded 236 packages, among them the kernel from 7.3.6 to 7.3.8, and with a yes to the copy ended `kernel fixed`, "files copied to the EFI partition; ELILO boots the installed kernel 7.3.8, with its modules and initrd". `vmlinuz` and `initrd.gz` of the EFI partition then had the SHA-256 of `/boot/vmlinuz-7.3.8` and `/boot/initrd-7.3.8.img`, which `run-state` recorded in `elilo_sums`, with `elilo_files` unchanged. After a restart, 7.3.8 with `sutest=d40x86`, from the same `elilo-x86_64.conf`. | run (ELILO clone) |
+| 232 | The same run, the first real upgrade to break packages (Python 3.12 to 3.14 in -current): the breakage check after it named two `_SBo` packages (`libpeas`, whose `libpython3loader.so` needs `libpython3.12.so.1.0`, and `xapp`, with files for Python 3.12) and eleven `_csb` packages with files for Python 3.12, gave `sbopkg -i "libpeas xapp"`, and "Next" said to run `slack-update upgrade` again from a text console for the broken csb packages. The author ran the `sbopkg` command and, after the restart, a run from a text console (2026-12-07 10:46), whose step `csb` rebuilt 12 of 12 packages: the eleven and an update of `mint-themes`, with `xapp` and `libgnomekbd` left as `_SBo`. That run said "No new breakage found by the breakage check." The `sbopkg` rebuild is the author's report, not captured. See the [breakage journal](breakage-journal.md). | run (ELILO clone) |
+| 233 | In the run of fact 231, started inside the desktop, the step `csb` was skipped and "Next" had "csb updates are pending: run slack-update upgrade from a text console (tty)", as `make check` shows. | run (ELILO clone) |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -472,8 +489,5 @@ outside source. Each names the milestone of the roadmap that will check it.
 - The space the largest csb builds (`cjs`) take in the work directory, and that
   no program called by the SlackBuilds not built in real runs 27 and 28 asks a
   question. (The next csb updates)
-- The line about pending csb updates in "Next" of a real run started inside the
-  desktop. It is shown in `make check`; the skip itself was seen (fact 174).
-  (The next csb update seen from the desktop)
 - The stop at the first failed csb build in a real run. It is shown in
   `make check` and `make check-root`. (The next csb build that fails)
