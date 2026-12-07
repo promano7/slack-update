@@ -417,3 +417,21 @@ of [verified-facts.md](verified-facts.md).
 What this entry shows: on a real Python upgrade the check names every package left with
 files for the old Python, and its advice, followed as printed, repairs them all: the
 `sbopkg` command for the SBo ones and the step `csb` for the csb ones.
+
+### 2026-12-07 - Python 3.12 to 3.14 again, from a text console (0.2.0)
+
+The real runs of the release commit of 0.2.0, on the test machine (GRUB, 180 packages)
+and on the ELILO clone from the snapshot with kernel 7.3.6 (236 packages), both started
+from a text console. Recorded as facts 240, 241, 243 and 244 of
+[verified-facts.md](verified-facts.md).
+
+- From a text console the step `csb` ran in the same run, and rebuilt the eleven `_csb`
+  packages with files for Python 3.12 (the clone also updated `mint-themes`). The
+  breakage check at the end of the run comes after that step, and did not name them.
+- It named the two `_SBo` packages of the entry before, `libpeas-1.38.1` and
+  `xapp-3.4.3`, on both machines, and the summary gave `sbopkg -i "libpeas xapp"`.
+- After that command, `slack-update broken` printed "No breakage detected by these
+  checks." on both, with only the known `bundled-lib` line of `muffin`.
+
+What this entry shows: started from a text console, one run repairs the csb packages
+that its own upgrade breaks, and leaves only the SBo ones, with the command for them.

@@ -8,7 +8,7 @@ it, and [docs/manual.md](docs/manual.md) is its manual.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-12-05):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
+**Status (2026-12-07):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -76,7 +76,9 @@ Ctrl+C during the copy, with versions in the names and with an initrd of the aut
 own, while a run on the test machine showed
 GRUB unchanged (facts 211 to 219). Nine variants of `elilo.conf` showed what ELILO 3.16
 itself does (facts 220 to 228); with them the tool understands more of `elilo.conf`
-since 2026-12-06 (D40).
+since 2026-12-06 (D40). Version 0.2.0 (ELILO, D40 to D42): its release commit `cd21328`
+was checked on the test machine and on the ELILO clone on 2026-12-07 (facts 238 to 244);
+the tag is the author's.
 
 ## How to read this file
 
@@ -718,6 +720,9 @@ make targets of its own. The design is
 - [x] Author: make the repository public (2026-11-29)
 - [x] Clone the public repository at `v0.1.0`, build it and install it in a staging
       directory (2026-11-29, fact 191)
+- [x] Check the release commit of 0.2.0, `cd21328`, as "Making a release" says, on the
+      test machine and on the ELILO clone (2026-12-07, facts 238 to 244)
+- [ ] Author: tag `v0.2.0` and push it, and clone the public repository at the tag
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
