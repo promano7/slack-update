@@ -77,8 +77,8 @@ own, while a run on the test machine showed
 GRUB unchanged (facts 211 to 219). Nine variants of `elilo.conf` showed what ELILO 3.16
 itself does (facts 220 to 228); with them the tool understands more of `elilo.conf`
 since 2026-12-06 (D40). Version 0.2.0 (ELILO, D40 to D42): its release commit `cd21328`
-was checked on the test machine and on the ELILO clone on 2026-12-07 (facts 238 to 244);
-the tag is the author's.
+was checked on the test machine and on the ELILO clone on 2026-12-07 (facts 238 to 244),
+and published the same day (fact 245).
 
 ## How to read this file
 
@@ -722,7 +722,8 @@ make targets of its own. The design is
       directory (2026-11-29, fact 191)
 - [x] Check the release commit of 0.2.0, `cd21328`, as "Making a release" says, on the
       test machine and on the ELILO clone (2026-12-07, facts 238 to 244)
-- [ ] Author: tag `v0.2.0` and push it, and clone the public repository at the tag
+- [x] Author: tag `v0.2.0` and push it (2026-12-07, at `0dd91b0`); clone the public
+      repository at the tag, build it and install it in a staging directory (fact 245)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
