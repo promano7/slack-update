@@ -54,7 +54,9 @@ with its runs with GRUB the same as before (measured; see
 clone of the first, with ELILO 3.16 on EFI; ELILO never ran on the first. On the
 clone there were real runs (kernel upgrades with the copy, a Ctrl+C during the
 copy, versions in the names, an initrd of one's own, GRUB left on the disk; facts
-210 to 218 and 220 to 228). ELILO is also tested in `make check`, with a fake
+210 to 218 and 220 to 228), and later ones with an `elilo-x86_64.conf` alone, the line
+ends of Windows, a global `append` and `initrd`, and the edit of versions in the names
+checked before the restart (facts 230 to 237). ELILO is also tested in `make check`, with a fake
 EFI partition in a directory, fake EFI variables and a fake mount table, and in
 `make check-root`. Nothing was measured on real hardware, with another ELILO
 version, or with LILO.
