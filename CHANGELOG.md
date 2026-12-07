@@ -3,7 +3,10 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
-## Unreleased
+## 0.2.0 - 2026-12-07
+
+`upgrade` also runs on Slackware -current with ELILO on EFI and plain slackpkg. With
+GRUB it runs as before. Both were tested on VirtualBox machines of the author.
 
 - `upgrade` also runs on Slackware -current with ELILO on EFI. After a kernel change it
   checks what the default entry of `elilo.conf` boots, and offers to copy the new kernel

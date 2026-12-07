@@ -115,9 +115,9 @@ elsewhere, but they were not tested there. With **slackpkg+**, `upgrade` refuses
 Download the version in a directory of your own, as a normal user, and unpack it:
 
 ```sh
-wget https://github.com/promano7/slack-update/archive/refs/tags/v0.1.0.tar.gz
-tar xf v0.1.0.tar.gz
-cd slack-update-0.1.0
+wget https://github.com/promano7/slack-update/archive/refs/tags/v0.2.0.tar.gz
+tar xf v0.2.0.tar.gz
+cd slack-update-0.2.0
 ```
 
 The [list of versions](https://github.com/promano7/slack-update/tags) shows whether there
@@ -183,7 +183,7 @@ To install a newer version, run the commands of "Install" again with its number,
 log out and in again: the running `watch` and tray are still the old ones. Do not
 do it while an `upgrade` is running.
 
-To remove it, run these in the directory of its source (`slack-update-0.1.0`, or unpack
+To remove it, run these in the directory of its source (`slack-update-0.2.0`, or unpack
 it again), and then log out, as the running `watch` and tray go on until then:
 
 ```sh
