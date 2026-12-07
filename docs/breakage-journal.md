@@ -404,10 +404,16 @@ of [verified-facts.md](verified-facts.md).
   `tinycss2`.
 - The summary gave `sbopkg -i "libpeas xapp"` for the SBo packages, and "Next" said to
   run `slack-update upgrade` again from a text console for the csb ones.
-- The author ran the `sbopkg` command, restarted into the new kernel, and ran
-  `slack-update upgrade` from a text console. Its step `csb` rebuilt the eleven and
-  updated `mint-themes`, and left `xapp` and `libgnomekbd` as `_SBo` packages.
-- That run said "No new breakage found by the breakage check."
+- The author ran `sbopkg -i "libpeas xapp"` from a text console, as printed, and then
+  `slack-update upgrade` again there. Its step `csb` rebuilt the eleven and updated
+  `mint-themes`, and left `xapp` and `libgnomekbd` as `_SBo` packages. That run said
+  "No new breakage found by the breakage check.", which compares with the check at its
+  own start only.
+- The same upgrade, from the same snapshot, gave the same findings in test 2 (fact 235),
+  and the author repaired them in the same way. Then `slack-update broken` printed "No
+  breakage detected by these checks." (61 third-party packages, 177 ELF files), with
+  only the known `bundled-lib` line of `muffin`.
 
 What this entry shows: on a real Python upgrade the check names every package left with
-files for the old Python, and its advice, followed as printed, repairs them all.
+files for the old Python, and its advice, followed as printed, repairs them all: the
+`sbopkg` command for the SBo ones and the step `csb` for the csb ones.
