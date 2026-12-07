@@ -1653,7 +1653,8 @@ elilo_advice_text() {
 	if [ "${must}" -eq 1 ]; then
 		[ "${names}" -eq 0 ] ||
 			advice_text 'The next run of slack-update upgrade looks at the new names. Before the restart:'
-		advice_text "The default entry of ${conf:-elilo.conf} must name a kernel that is the same as an installed /boot/vmlinuz-VERSION whose /lib/modules/VERSION is there, and its initrd, when it has one, must be the same as /boot/initrd-VERSION.img."
+		# No point names the file read: either name can be it (fact 220).
+		advice_text "The default entry of ${conf:-elilo.conf (elilo-x86_64.conf when it is alone)} must name a kernel that is the same as an installed /boot/vmlinuz-VERSION whose /lib/modules/VERSION is there, and its initrd, when it has one, must be the same as /boot/initrd-VERSION.img."
 		[ "${system}" -eq 0 ] ||
 			advice_text 'And its root= must be the root file system of this system.'
 		advice_text 'The command "cmp FILE1 FILE2" prints nothing when two files are the same.'

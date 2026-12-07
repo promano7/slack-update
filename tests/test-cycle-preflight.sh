@@ -559,6 +559,10 @@ elilo_pf "elilo-x86_64.conf alone (fact 220)" ""
 printf '%s\n' 'image=vmlinuz' 'label=one' 'initrd=initrd.gz' >"${CONF%/*}/elilo-x86_64.conf"
 elilo_pf "elilo-x86_64.conf alone, no root" elilo-manual \
 	"$(elilo_manual 'its entry in elilo-x86_64.conf gives no root=')"
+# The FAT partition does not care for the letters: the reason says the name as it is.
+mv "${CONF%/*}/elilo-x86_64.conf" "${CONF%/*}/ELILO-x86_64.conf"
+elilo_pf "ELILO-x86_64.conf alone, no root" elilo-manual \
+	"$(elilo_manual 'its entry in ELILO-x86_64.conf gives no root=')"
 
 elilo_new
 printf '%s\n' 'image=vmlinuz' 'label=one' 'initrd=initrd.gz' >"${CONF}"

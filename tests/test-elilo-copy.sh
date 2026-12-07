@@ -1378,7 +1378,7 @@ new_run
 run_background
 kill -TERM -- "-${BG}"
 run_end
-assert_contains "the check did not finish: what must be true" "elilo.conf ${MUST}" "${ERR}"
+assert_contains "the check did not finish: what must be true" "The default entry of elilo.conf (elilo-x86_64.conf when it is alone) ${MUST}" "${ERR}"
 assert_equal "the check did not finish: no word of GRUB" 0 "$(printf '%s\n' "${ERR}" | grep -c -i grub)"
 
 # --- unchecked ---
@@ -2112,5 +2112,8 @@ ADVICE=$(
 first_then "did not finish, with sudo" \
 	"The simplest is to run slack-update upgrade --sudo again, as yourself and not as root: it checks the kernel again and offers the copy when it can be made." \
 	"To fix it by hand, as root:" "${ADVICE}"
+# No point names the file that was read: both names, as either can be it (fact 220).
+assert_contains "did not finish, the file not named" \
+	"The default entry of elilo.conf (elilo-x86_64.conf when it is alone) must name a kernel" "${ADVICE}"
 
 finish
