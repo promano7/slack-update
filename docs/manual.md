@@ -542,7 +542,7 @@ missing.
 | `Continue without the comparison? [y/N]` | you | The breakage check before the upgrade did not finish | The run does not start (exit 3). |
 | The root password (`su`) or your password (`sudo`) | su, sudo | Once, when the root phase starts | |
 | `Continue anyway? [y/N]` | root phase | A warning that only the root phase found, or found after slackpkg upgraded itself | The run does not start; after a self-upgrade it ends as cancelled. |
-| `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
+| `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown, and just after the breakage forecast | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
 | Whether to take the Slackware key from the mirror (when slackpkg cannot reach www.slackware.com) | slackpkg | In `update`, only when root's keyring lacks the key | slackpkg does not import the key; see slackpkg's own message. |
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
 | `Build and install these packages? [y/n]` | root phase | In `sbo`, after the table of the packages, when at least one can be built | With `n`, the step is "declined" and the SBo updates stay pending. There is no default: anything but `y` or `n` asks again. |

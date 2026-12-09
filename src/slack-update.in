@@ -110,6 +110,12 @@ broken_warn() {
 	printf '%s: warning: %s\n' "${PROGRAM_NAME}" "$1" >&2
 }
 
+# The file into which broken_scan writes the third-party packages that use the
+# installed Python version, for the breakage forecast of a run (D6): set only
+# by upgrade_broken, for the check before the upgrade. Empty here, so that it
+# is never taken from the environment, and "broken" writes no such file.
+BROKEN_PYUSE_FILE=""
+
 # broken_config - read the paths and commands, which the tests override
 # through the environment. The breakage check never runs as root, so
 # honouring these variables cannot raise anyone's privileges.
@@ -226,11 +232,18 @@ broken_file_to_check() {
 
 # broken_scan FINDINGS - check every third-party package and write one line
 # per finding to FINDINGS: KIND, full package name, path, detail, separated
-# by tabs. Sets BROKEN_COUNT_PACKAGES and BROKEN_COUNT_ELF.
+# by tabs. Sets BROKEN_COUNT_PACKAGES and BROKEN_COUNT_ELF. When
+# BROKEN_PYUSE_FILE is set, write to it, once the scan has reached its end, a
+# line python=X.Y (BROKEN_PYTHON_VERSION) and then the full name of each
+# third-party package that uses X.Y, sorted, one per line: one with an entry
+# under usr/lib(64)/pythonX.Y/, or with an ELF file that needs a libpythonX.Y
+# library (libpythonX.Yt, the free-threaded build, too) that ldd resolves.
 broken_scan() {
 	local findings=$1
 	local record full entry shown path in_list dir version
-	local ldd_output ldd_status line library kind
+	local ldd_output ldd_status line library kind uses
+	local python_lib="^[[:space:]]*libpython${BROKEN_PYTHON_VERSION//./\\.}[a-z]*\\.so"
+	local -a python_users=()
 	local -A seen_python_dirs
 	declare -gA BROKEN_PACKAGE_FILES
 	BROKEN_COUNT_PACKAGES=0
@@ -258,6 +271,7 @@ broken_scan() {
 
 		# Second pass: the checks.
 		seen_python_dirs=()
+		uses=0
 		in_list=0
 		while IFS= read -r entry; do
 			if [ "${in_list}" -eq 0 ]; then
@@ -269,6 +283,7 @@ broken_scan() {
 			if [[ "${entry}" =~ ^(usr/lib(64)?/python([0-9]+\.[0-9]+))/ ]]; then
 				dir=${BASH_REMATCH[1]}
 				version=${BASH_REMATCH[3]}
+				[ "${version}" != "${BROKEN_PYTHON_VERSION}" ] || uses=1
 				if [ "${version}" != "${BROKEN_PYTHON_VERSION}" ] &&
 					[ -z "${seen_python_dirs["${dir}"]:-}" ]; then
 					seen_python_dirs["${dir}"]=1
@@ -292,7 +307,13 @@ broken_scan() {
 				broken_fail "ldd failed on ${shown} (exit ${ldd_status}): ${ldd_output%%$'\n'*}"
 			fi
 			while IFS= read -r line; do
-				[[ "${line}" == *"=> not found"* ]] || continue
+				if [[ "${line}" != *"=> not found"* ]]; then
+					if [ -n "${BROKEN_PYUSE_FILE}" ] &&
+						[[ "${line}" =~ ${python_lib} ]]; then
+						uses=1
+					fi
+					continue
+				fi
 				read -r library _ <<<"${line}"
 				kind=missing-lib
 				broken_ships_library "${library}" && kind="bundled-lib"
@@ -301,10 +322,19 @@ broken_scan() {
 					broken_fail "cannot write the findings to ${findings}"
 			done <<<"${ldd_output}"
 		done <"${record}"
+		[ "${uses}" -eq 0 ] || python_users+=("${full}")
 	done
 
 	sort -u -o "${findings}" "${findings}" ||
 		broken_fail "cannot sort the findings"
+
+	[ -n "${BROKEN_PYUSE_FILE}" ] || return 0
+	{
+		printf 'python=%s\n' "${BROKEN_PYTHON_VERSION}"
+		[ "${#python_users[@]}" -eq 0 ] ||
+			printf '%s\n' "${python_users[@]}" | LC_ALL=C sort -u
+	} >"${BROKEN_PYUSE_FILE}" ||
+		broken_fail "cannot write the Python users to ${BROKEN_PYUSE_FILE}"
 }
 
 # broken_origin LIBRARY - the untagged package that used to ship LIBRARY,
@@ -504,46 +534,6 @@ broken_plural() {
 	fi
 }
 
-# broken_advice_block HEADER RESTART KEEP NAME... - print the rebuild advice
-# for the _SBo packages NAME (see sbo_advice; RESTART is 1 when a restart is
-# pending): the text of sbo_advice_text under HEADER, or, when the local copy of the
-# repository cannot be used, one line "No rebuild command: REASON". Print
-# nothing when there is neither a command nor a name without one. KEEP is 0
-# for broken, where the findings above give the context: with no command the
-# header is left out, and the reason stands alone. KEEP is 1 for the
-# kernel-module block, which has no such context: the header stays, and with
-# an unusable copy a line with the names (two spaces and the names) follows
-# it. The status says what was printed: 0 a command, 1 the reason for an
-# unusable copy, 2 no command (the names without one, or nothing). The advice
-# only reads files, and a failure in it is shown as a reason. The caller runs
-# this in a command substitution and reads the status there, as
-# sbo_advice_source sets the SB_ variables and broken_advice and
-# upgrade_modules_advice call cycle_config.
-broken_advice_block() {
-	local header=$1 restart=$2 keep=$3 block
-	shift 3
-	if ! sbo_advice_source; then
-		if [ "${keep}" = 1 ]; then
-			printf '%s\n  %s\n' "${header}" "$*"
-		fi
-		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
-		return 1
-	fi
-	sbo_advice "${restart}" "$@"
-	block=$(sbo_advice_text "${header}")
-	[ -n "${block}" ] || return 2
-	if [ "${#SB_ADV_ORDER[@]}" -eq 0 ]; then
-		if [ "${keep}" != 1 ]; then
-			# Only "No command for:": the header would promise a command.
-			block=${block#*$'\n'}
-		fi
-		printf '%s\n' "${block}"
-		return 2
-	fi
-	printf '%s\n' "${block}"
-	return 0
-}
-
 # broken_advice FINDINGS - print the rebuild advice for the _SBo packages of
 # the missing-lib and python-dir lines of the file FINDINGS (fields 1 and 2
 # of the --tsv form: the kind and the full package name), or nothing: when
@@ -574,7 +564,7 @@ broken_advice() {
 		restart=1
 	fi
 	rc=0
-	block=$(broken_advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" 0 "${names[@]}") || rc=$?
+	block=$(sbo_advice_block "To rebuild the broken SBo packages, run as root:" "${restart}" 0 "${names[@]}") || rc=$?
 	[ -n "${block}" ] || return 0
 	printf '%s\n' "${block}"
 	[ "${rc}" -ne 1 ] || return 0
@@ -2946,16 +2936,22 @@ upgrade_after_tmux() {
 	exit "${END_CODE}"
 }
 
-# upgrade_broken FILE - run the breakage check (broken --tsv) as this user,
-# its six-field lines into FILE, and return its exit code: 0 no finding, 1
-# findings, 2 the check was not completed.
+# upgrade_broken FILE [PYUSE] - run the breakage check (broken --tsv) as this
+# user, its six-field lines into FILE, and return its exit code: 0 no finding,
+# 1 findings, 2 the check was not completed. With PYUSE, the check also
+# writes there the third-party packages that use the installed Python version
+# (see broken_scan); a PYUSE left by an earlier run is removed first.
 upgrade_broken() {
-	local tmp="$1.tmp.$$" rc
+	local tmp="$1.tmp.$$" pyuse=${2:-} rc
 	if ! { : >"${tmp}"; } 2>/dev/null; then
 		printf '%s: cannot write %s\n' "${PROGRAM_NAME}" "${tmp}" >&2
 		return 2
 	fi
-	(broken_main --tsv) >>"${tmp}"
+	[ -z "${pyuse}" ] || rm -f -- "${pyuse}" 2>/dev/null
+	(
+		BROKEN_PYUSE_FILE=${pyuse}
+		broken_main --tsv
+	) >>"${tmp}"
 	rc=$?
 	if ! mv -fT "${tmp}" "$1" 2>/dev/null; then
 		rm -f "${tmp}" 2>/dev/null
@@ -2963,6 +2959,30 @@ upgrade_broken() {
 		return 2
 	fi
 	return "${rc}"
+}
+
+# upgrade_python_use FILE - print the value of --python-use= from the Python
+# file of the breakage check before the upgrade (see broken_scan): X.Y: and
+# the full package names separated by commas, or "unfinished" when FILE is
+# missing, its first line is not python=X.Y, or a name is not one the root
+# phase accepts (letters, digits and . _ + -, with at least three -).
+upgrade_python_use() {
+	local line version names="" re_name='^[A-Za-z0-9._+-]+$'
+	local -a lines=()
+	if ! mapfile -t lines 2>/dev/null <"$1" || [ "${#lines[@]}" -eq 0 ] ||
+		[[ ! "${lines[0]}" =~ ^python=([0-9]+\.[0-9]+)$ ]]; then
+		printf 'unfinished\n'
+		return 0
+	fi
+	version=${BASH_REMATCH[1]}
+	for line in "${lines[@]:1}"; do
+		if [[ ! "${line}" =~ ${re_name} ]] || [[ "${line}" != *-*-*-* ]]; then
+			printf 'unfinished\n'
+			return 0
+		fi
+		names+=${names:+,}${line}
+	done
+	printf '%s:%s\n' "${version}" "${names}"
 }
 
 # upgrade_findings FILE - print the first four fields of each line of a
@@ -3173,7 +3193,7 @@ upgrade_summary_blacklist() {
 # RS_MODULES_KERNELS, the header names it and only the packages that still
 # have no files for it are listed (update_modules_pending, which holds the
 # rule); any other case prints nothing. The advice is computed with RESTART 0, as the command is for after
-# the restart, and as broken_advice computes it (see broken_advice_block); the
+# the restart, and as broken_advice computes it (see sbo_advice_block); the
 # header always stays, and when the copy of the repository cannot be used it is
 # followed by the names and one line "No rebuild command: REASON". The status
 # says what was printed: 10 a command under the header for after the restart,
@@ -3195,7 +3215,7 @@ upgrade_modules_advice() {
 		form=11
 		names=("${UPD_MODULES[@]}")
 	fi
-	block=$(broken_advice_block "${header}" 0 1 "${names[@]}") || rc=$?
+	block=$(sbo_advice_block "${header}" 0 1 "${names[@]}") || rc=$?
 	[ -n "${block}" ] || return 0
 	printf '%s\n' "${block}"
 	[ "${rc}" -ne 0 ] || return "${form}"
@@ -3969,7 +3989,7 @@ upgrade_session() {
 
 	# Phase 1: the breakage check before the upgrade.
 	printf '\n==> Breakage check before the upgrade\n'
-	upgrade_broken "${dir}/upgrade-broken-before"
+	upgrade_broken "${dir}/upgrade-broken-before" "${dir}/upgrade-python-use"
 	rc=$?
 	if [ "${rc}" -gt 1 ]; then
 		compared=0
@@ -3989,9 +4009,10 @@ upgrade_session() {
 		fi
 	fi
 
-	# Phase 2: the root phase, with what only the user's side knows for the
-	# step csb: a graphical session, the socket of the run's tmux server, and
-	# the _csb packages the breakage check found broken.
+	# Phase 2: the root phase, with what only the user's side knows: for the
+	# step csb a graphical session, the socket of the run's tmux server, and
+	# the _csb packages the breakage check found broken; for the breakage
+	# forecast the packages that use the installed Python version.
 	if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
 		set -- "$@" --graphical
 	fi
@@ -4001,6 +4022,9 @@ upgrade_session() {
 	if [ "${compared}" -eq 1 ]; then
 		UPGRADE_CSB_BROKEN=$(upgrade_csb_broken "${dir}/upgrade-broken-before")
 		[ -z "${UPGRADE_CSB_BROKEN}" ] || set -- "$@" "--csb-broken=${UPGRADE_CSB_BROKEN}"
+		set -- "$@" "--python-use=$(upgrade_python_use "${dir}/upgrade-python-use")"
+	else
+		set -- "$@" --python-use=unfinished
 	fi
 	upgrade_root "${sudo}" "$@" || return "${EXIT_REFUSED}"
 	[ "${RS_STATE}" != in-progress ] || upgrade_wait_slackpkg

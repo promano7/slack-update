@@ -1414,3 +1414,43 @@ sbo_advice_text() {
 		printf 'These packages need each other, so they are listed in name order: %s\n' "${SB_ADV_LOOP}"
 	fi
 }
+
+# sbo_advice_block HEADER RESTART KEEP NAME... - print the rebuild advice
+# for the _SBo packages NAME (see sbo_advice; RESTART is 1 when a restart is
+# pending): the text of sbo_advice_text under HEADER, or, when the local copy
+# of the repository cannot be used, one line "No rebuild command: REASON".
+# Print nothing when there is neither a command nor a name without one. KEEP
+# is 0 for broken, where the findings above give the context: with no command
+# the header is left out, and the reason stands alone. KEEP is 1 for the
+# kernel-module block and the breakage forecast, which have no such context:
+# the header stays, and with an unusable copy a line with the names (two
+# spaces and the names) follows it. The status says what was printed: 0 a
+# command, 1 the reason for an unusable copy, 2 no command (the names without
+# one, or nothing). The advice only reads files, and a failure in it is shown
+# as a reason. The caller runs this in a command substitution and reads the
+# status there, as sbo_advice_source sets the SB_ variables (and broken_advice
+# and upgrade_modules_advice call cycle_config).
+sbo_advice_block() {
+	local header=$1 restart=$2 keep=$3 block
+	shift 3
+	if ! sbo_advice_source; then
+		if [ "${keep}" = 1 ]; then
+			printf '%s\n  %s\n' "${header}" "$*"
+		fi
+		printf 'No rebuild command: %s\n' "${SB_ADV_ERROR}"
+		return 1
+	fi
+	sbo_advice "${restart}" "$@"
+	block=$(sbo_advice_text "${header}")
+	[ -n "${block}" ] || return 2
+	if [ "${#SB_ADV_ORDER[@]}" -eq 0 ]; then
+		if [ "${keep}" != 1 ]; then
+			# Only "No command for:": the header would promise a command.
+			block=${block#*$'\n'}
+		fi
+		printf '%s\n' "${block}"
+		return 2
+	fi
+	printf '%s\n' "${block}"
+	return 0
+}

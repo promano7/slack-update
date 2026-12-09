@@ -184,7 +184,7 @@ run_with "${ANSWERS_OK}" upgrade
 unset TMUX
 assert_equal "a full run exits 0" 0 "${STATUS}"
 assert_equal "su is called once with root -c and the root phase" \
-	"root -c ${SLACK_UPDATE_ROOT_PHASE_BUILT} run" "$(logged "${FAKE_SU_LOG}")"
+	"root -c ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --python-use=3.12:" "$(logged "${FAKE_SU_LOG}")"
 assert_equal "sudo is not called" "" "$(logged "${FAKE_SUDO_LOG}")"
 assert_equal "the run starts one tmux session running this program" 1 \
 	"$(count "-L slack-update -f /dev/null new-session -s slack-update ${SLACK_UPDATE} upgrade --in-session" \
@@ -223,7 +223,7 @@ assert_equal "status shows the check made at the end" "1 State: updates availabl
 new_upgrade
 run_with "${ANSWERS_OK}" upgrade --sudo
 assert_equal "--sudo: sudo is called with the root phase" \
-	"-- ${SLACK_UPDATE_ROOT_PHASE_BUILT} run" "$(logged "${FAKE_SUDO_LOG}")"
+	"-- ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --python-use=3.12:" "$(logged "${FAKE_SUDO_LOG}")"
 assert_equal "--sudo: su is not called" "" "$(logged "${FAKE_SU_LOG}")"
 assert_equal "--sudo: exit 0" 0 "${STATUS}"
 assert_contains "--sudo reaches the session" "upgrade --in-session --sudo" "$(logged "${FAKE_TMUX_LOG}")"
@@ -231,14 +231,14 @@ assert_contains "--sudo reaches the session" "upgrade --in-session --sudo" "$(lo
 new_upgrade
 run_with "${ANSWERS_OK}" upgrade --no-clean-system
 assert_equal "--no-clean-system reaches the root phase" \
-	"root -c ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --no-clean-system" "$(logged "${FAKE_SU_LOG}")"
+	"root -c ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --no-clean-system --python-use=3.12:" "$(logged "${FAKE_SU_LOG}")"
 assert_equal "--no-clean-system: clean-system skipped" skipped "$(state_get result_clean_system)"
 assert_contains "--no-clean-system: the summary gives the reason" "--no-clean-system was given" "$(summary)"
 
 new_upgrade
 run_with "${ANSWERS_OK}" upgrade --sudo --no-clean-system
 assert_equal "both options reach sudo" \
-	"-- ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --no-clean-system" "$(logged "${FAKE_SUDO_LOG}")"
+	"-- ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --no-clean-system --python-use=3.12:" "$(logged "${FAKE_SUDO_LOG}")"
 
 # --- a warning confirmed before the session ---
 new_upgrade
@@ -246,7 +246,7 @@ export FAKE_UNAME_R=7.2.0
 run_with $'y\n'"${ANSWERS_OK}" upgrade
 assert_contains "a pending reboot is a warning" "a reboot is pending" "${ERR}"
 assert_equal "the warning is passed by code to the root phase" \
-	"root -c ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --accepted=reboot-pending" "$(logged "${FAKE_SU_LOG}")"
+	"root -c ${SLACK_UPDATE_ROOT_PHASE_BUILT} run --accepted=reboot-pending --python-use=3.12:" "$(logged "${FAKE_SU_LOG}")"
 assert_equal "the warning is asked once" 1 "$(count "Continue anyway?" "${OUT}")"
 assert_equal "a confirmed warning: the run completes" "0 completed" "${STATUS} $(state_get state)"
 

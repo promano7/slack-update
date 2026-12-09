@@ -1154,6 +1154,19 @@ RUN_ACCEPTED=" "
 RUN_GRAPHICAL=0
 RUN_TMUX_SOCKET=""
 declare -a RUN_CSB_BROKEN=()
+# From the front end, for the breakage forecast (D6): RUN_PY_STATE is none
+# (no --python-use=), unfinished (the breakage check before the run did not
+# finish) or given; when given, RUN_PY_VERSION is the installed Python X.Y and
+# RUN_PY_USERS the full names of the third-party packages that use it.
+RUN_PY_STATE=none
+RUN_PY_VERSION=""
+declare -a RUN_PY_USERS=()
+# The breakage forecast (root_forecast): the major.minor of python3 in the new
+# pkglist, why the forecast could not be made, and the package names of the
+# _csb packages it forecasts broken.
+ROOT_FORECAST_NEW=""
+ROOT_FORECAST_WHY=""
+declare -a ROOT_FORECAST_CSB=()
 RUN_SIGNAL=0
 RUN_STOP=""
 RUN_STOP_STEP=""
@@ -1213,10 +1226,43 @@ ROOT_CSB_WORKDIR=""
 ROOT_CSB_CMD=""
 ROOT_CSB_COUNTS=""
 
+# root_python_use VALUE - read the value of --python-use= into RUN_PY_STATE,
+# RUN_PY_VERSION and RUN_PY_USERS: "unfinished", or X.Y: (X.Y two numbers
+# separated by a dot) followed by full package names separated by commas, each
+# of letters, digits and . _ + - with at least three -, possibly none. Return
+# 1 for anything else. The names are only shown and compared, never opened.
+root_python_use() {
+	local value=$1 name version list
+	local re_value='^([0-9]+\.[0-9]+):([A-Za-z0-9._+-]+(,[A-Za-z0-9._+-]+)*)?$'
+	local -a names=()
+	# A newline would end the read below: refuse it first.
+	case "${value}" in
+	*$'\n'*) return 1 ;;
+	unfinished)
+		RUN_PY_STATE=unfinished
+		RUN_PY_VERSION=""
+		RUN_PY_USERS=()
+		return 0
+		;;
+	esac
+	[[ ${value} =~ ${re_value} ]] || return 1
+	version=${BASH_REMATCH[1]}
+	list=${BASH_REMATCH[2]}
+	[ -z "${list}" ] || IFS=, read -r -a names <<<"${list}"
+	for name in "${names[@]}"; do
+		[[ ${name} == *-*-*-* ]] || return 1
+	done
+	RUN_PY_STATE=given
+	RUN_PY_VERSION=${version}
+	RUN_PY_USERS=("${names[@]}")
+	return 0
+}
+
 # root_run_args ARGS... - read the options of run: --no-clean-system,
 # --accepted=CODE[,CODE...], each CODE a warning of the pre-flight,
-# --graphical, --tmux-socket=PATH (an absolute path without a newline) and
-# --csb-broken=NAME[,NAME...] (each NAME of letters, digits and . _ + -).
+# --graphical, --tmux-socket=PATH (an absolute path without a newline),
+# --csb-broken=NAME[,NAME...] (each NAME of letters, digits and . _ + -) and
+# --python-use=VALUE (see root_python_use).
 # Return 1 with a message for anything else.
 root_run_args() {
 	local arg code value name re_name='^[A-Za-z0-9._+-]+$'
@@ -1251,6 +1297,13 @@ root_run_args() {
 				fi
 				RUN_CSB_BROKEN+=("${name}")
 			done
+			;;
+		--python-use=*)
+			if ! root_python_use "${arg#--python-use=}"; then
+				printf 'slack-update: %s: %s is not a Python version followed by package names\n' \
+					"${PROGRAM_NAME}" "${arg#--python-use=}" >&2
+				return 1
+			fi
 			;;
 		--accepted=*)
 			IFS=, read -r -a codes <<<"${arg#--accepted=}"
@@ -1711,6 +1764,154 @@ root_changelog_new() {
 	return 0
 }
 
+# root_forecast_python_new - set ROOT_FORECAST_NEW to the major.minor of
+# python3 in the new pkglist, read from every stock line of python3 (D28).
+# Return 1 with ROOT_FORECAST_WHY set when the list cannot be read, has no
+# such line, gives a version that does not start with two numbers separated by
+# a dot, or gives two different major.minor (a release and its patches agree).
+root_forecast_python_new() {
+	local list=${CY_SLACKPKG_LIB}/pkglist lines line version
+	ROOT_FORECAST_NEW=""
+	ROOT_FORECAST_WHY=""
+	if [ ! -f "${list}" ] || [ ! -r "${list}" ] ||
+		! lines=$(awk -v first="${CY_STOCK_FIRST}" \
+			'$1 ~ first && $2 == "python3" { print "v=" $3 }' "${list}" 2>/dev/null); then
+		ROOT_FORECAST_WHY="the stock list cannot be read"
+		return 1
+	fi
+	if [ -z "${lines}" ]; then
+		ROOT_FORECAST_WHY="the stock list has no python3"
+		return 1
+	fi
+	while IFS= read -r line; do
+		if [[ ! ${line#v=} =~ ^([0-9]+\.[0-9]+) ]]; then
+			ROOT_FORECAST_WHY="the version of python3 in the stock list cannot be read"
+			return 1
+		fi
+		version=${BASH_REMATCH[1]}
+		if [ -n "${ROOT_FORECAST_NEW}" ] && [ "${version}" != "${ROOT_FORECAST_NEW}" ]; then
+			ROOT_FORECAST_WHY="the stock list has python3 at more than one version"
+			return 1
+		fi
+		ROOT_FORECAST_NEW=${version}
+	done <<<"${lines}"
+	return 0
+}
+
+# root_forecast_blacklisted - succeed when /etc/slackpkg/blacklist blacklists
+# python3, read as mkregex_blacklist of slackpkg 15 reads it
+# (/usr/libexec/slackpkg/core-functions.sh): each line trimmed, blank lines and
+# # lines dropped, the rest wrapped in single spaces, a mirror directory such
+# as slackware64/ made "^DIR ", any other NAME/ (a series) made
+# " \./slackware64/NAME$", and the result matched with grep -E against fields
+# 1 to 7 of the stock lines of python3 in pkglist. A blacklist that is missing
+# or cannot be read blacklists nothing; so does one that grep cannot read as
+# regular expressions, as in slackpkg.
+root_forecast_blacklisted() {
+	local blacklist=${CY_ETC}/slackpkg/blacklist
+	[ -f "${blacklist}" ] && [ -r "${blacklist}" ] || return 1
+	awk -v first="${CY_STOCK_FIRST}" '$1 ~ first && $2 == "python3"' \
+		"${CY_SLACKPKG_LIB}/pkglist" 2>/dev/null | cut -d ' ' -f 1-7 |
+		grep -q -E -f <(sed -E 's,(^[[:blank:]]+|[[:blank:]]+$),,
+			/(^#|^$)/d
+			s,^, ,
+			s,$, ,
+			s,^ (extra|pasture|patches|slackware(|64)|testing)/ $,^\1 ,
+			s,^ ([^/]+)/ $, \\./slackware64/\1$,' "${blacklist}") 2>/dev/null
+}
+
+# root_forecast_names NAME... - print the names sorted (LC_ALL=C), each once,
+# joined with ", ", after two spaces.
+root_forecast_names() {
+	local line
+	local -a sorted=()
+	mapfile -t sorted < <(printf '%s\n' "$@" | LC_ALL=C sort -u)
+	printf -v line '%s, ' "${sorted[@]}"
+	printf '  %s\n' "${line%, }"
+}
+
+# root_forecast OUT - the breakage forecast (D6): compare the Python version
+# that the front end found installed (RUN_PY_VERSION) with the one of python3
+# in the new pkglist, and when it changes name the third-party packages that
+# use it (RUN_PY_USERS), grouped by how they are repaired after the upgrade:
+# the rebuild advice of broken for _SBo packages, the step csb for _csb
+# packages, and a rebuild from their source for the others. Otherwise one
+# line says why nothing is forecast, or why the forecast was not made. Print
+# the block, and write it to OUT; a failure to write OUT is said on standard
+# error. Set ROOT_FORECAST_CSB to the package names of the forecast _csb
+# packages, empty unless a change is forecast. Always return 0.
+root_forecast() {
+	local out=$1 block="" group full old=${RUN_PY_VERSION} count
+	local -a sbo=() csb=() other=() names=()
+	ROOT_FORECAST_CSB=()
+	case "${RUN_PY_STATE}" in
+	none) block="Breakage forecast: not made (the front end gave no Python data)." ;;
+	unfinished) block="Breakage forecast: not made (the breakage check before the upgrade did not finish)." ;;
+	*)
+		if root_forecast_blacklisted; then
+			block="Breakage forecast: none (python3 is blacklisted in /etc/slackpkg/blacklist, so slackpkg does not upgrade it)."
+		elif ! root_forecast_python_new; then
+			block="Breakage forecast: not made (${ROOT_FORECAST_WHY})."
+		elif [ "${ROOT_FORECAST_NEW}" = "${old}" ]; then
+			block="Breakage forecast: none (python3 stays at ${old}; only a change of the Python version is forecast)."
+		elif [ "${#RUN_PY_USERS[@]}" -eq 0 ]; then
+			block="Breakage forecast: none (python3 goes from ${old} to ${ROOT_FORECAST_NEW} if it is upgraded, and no third-party package uses Python ${old})."
+		fi
+		;;
+	esac
+
+	if [ -z "${block}" ]; then
+		for full in "${RUN_PY_USERS[@]}"; do
+			cycle_pkg_split "${full}"
+			case "${PK_TAG}" in
+			_SBo) sbo+=("${PK_NAME}") ;;
+			_csb) csb+=("${PK_NAME}") ;;
+			*) other+=("${PK_NAME}") ;;
+			esac
+		done
+		count=$(printf '%s\n' "${RUN_PY_USERS[@]}" | LC_ALL=C sort -u | wc -l)
+		block="Breakage forecast: python3 goes from ${old} to ${ROOT_FORECAST_NEW} if it is upgraded."
+		if [ "${count}" -eq 1 ]; then
+			block+=$'\n'"This third-party package uses Python ${old} and is expected to break."
+		else
+			block+=$'\n'"These ${count} third-party packages use Python ${old} and are expected to break."
+		fi
+		if [ "${#sbo[@]}" -gt 0 ]; then
+			group=""
+			if sbo_present; then
+				# The advice sets the SB_ variables: in a command substitution,
+				# as broken_advice calls it. Its status says only what it printed.
+				mapfile -t names < <(printf '%s\n' "${sbo[@]}" | LC_ALL=C sort -u)
+				group=$(sbo_advice_block "To rebuild by hand after the upgrade (SBo), run as root:" \
+					0 1 "${names[@]}") || true
+			fi
+			[ -n "${group}" ] ||
+				group="To rebuild by hand after the upgrade (SBo):"$'\n'"$(root_forecast_names "${sbo[@]}")"
+			block+=$'\n\n'"${group}"
+		fi
+		if [ "${#csb[@]}" -gt 0 ]; then
+			mapfile -t ROOT_FORECAST_CSB < <(printf '%s\n' "${csb[@]}" | LC_ALL=C sort -u)
+			if [ "${RUN_GRAPHICAL}" = 1 ]; then
+				group="Not rebuilt by this run, started from a graphical session: run slack-update upgrade again from a text console (tty) after it:"
+			else
+				group="Rebuilt by the step csb of this run (from a text console (tty)):"
+			fi
+			block+=$'\n\n'"${group}"$'\n'"$(root_forecast_names "${csb[@]}")"
+		fi
+		if [ "${#other[@]}" -gt 0 ]; then
+			block+=$'\n\n'"To rebuild from their source after the upgrade:"$'\n'"$(root_forecast_names "${other[@]}")"
+		fi
+		block+=$'\n\n'"Only a change of the Python version is forecast; libraries that the new packages"
+		block+=$'\n'"no longer ship are not."
+	fi
+
+	if ! printf '%s\n' "${block}" 2>/dev/null >"${out}"; then
+		printf 'slack-update: cannot write the breakage forecast to %s\n' "${out}" >&2
+	fi
+	printf '%s\n' "${block}"
+	return 0
+}
+
 # The prompt of less while it shows the ChangeLog: the keys, and at the end
 # the way on. In a less prompt "?e...:...." is "at end of file or not", and
 # a backslash makes ":" and "." literal.
@@ -1734,6 +1935,9 @@ root_step_changelog() {
 			cat -- "${file}"
 		fi
 	fi
+	printf '\n'
+	root_forecast "${RUN_DIR}/breakage-forecast"
+	printf '\n'
 	if ! cycle_ask_yes_no "Continue with the upgrade?"; then
 		if [ -s "${file}" ]; then
 			root_stop cancelled update "the upgrade was not confirmed after the new ChangeLog entries"
