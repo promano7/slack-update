@@ -3198,7 +3198,8 @@ upgrade_summary_blacklist() {
 # rule); any other case prints nothing. The advice is computed with RESTART 0, as the command is for after
 # the restart, and as broken_advice computes it (see sbo_advice_block); the
 # header always stays, and when the copy of the repository cannot be used it is
-# followed by the names and one line "No rebuild command: REASON". The status
+# followed by the names and one line "No rebuild command: REASON". With no
+# command under it, the header ends in ":" instead of ", as root:". The status
 # says what was printed: 10 a command under the header for after the restart,
 # 11 a command under the header for the running kernel, else 0. The caller
 # runs this in a command substitution and reads the status there, for
@@ -3220,6 +3221,12 @@ upgrade_modules_advice() {
 	fi
 	block=$(sbo_advice_block "${header}" 0 1 "${names[@]}") || rc=$?
 	[ -n "${block}" ] || return 0
+	# With no command under it (an unusable copy, or no package with a
+	# command), the header ends in ":" instead of ", as root:", which would
+	# promise a command; its first line is the header (KEEP 1).
+	if [ "${rc}" -ne 0 ]; then
+		block="${header%, as root:}:"$'\n'"${block#*$'\n'}"
+	fi
 	printf '%s\n' "${block}"
 	[ "${rc}" -ne 0 ] || return "${form}"
 	return 0

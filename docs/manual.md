@@ -1596,7 +1596,8 @@ its kernels, and it keeps the packages that still have no module for it. The
 summary of a run made then lists those under "These SBo kernel-module packages
 have no module for the running kernel K yet; rebuild them, as root:", with the
 same command, notes and reasons. Both headers stay when no package has a
-command.
+command, or when the local copy of the repository cannot be used; then they end
+in a colon instead of ", as root:", as there is no command to run.
 
 Once the new kernel runs, `slack-update watch` (on each wake, not only when a
 check is due) or `check` sends one notification for that kernel, "SBo kernel
