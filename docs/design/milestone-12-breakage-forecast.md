@@ -113,16 +113,21 @@ can run `ldd` (the user) runs before the side that has the new `pkglist`
    upgrade, and without root, record which third-party packages use the
    installed Python version X.Y, and how: a directory `/usr/lib(64)/pythonX.Y`
    in the package's file list, or an ELF file whose needed library
-   `libpythonX.Y.so.*` resolves now. The installed version is the one the
-   breakage check already reads (`BROKEN_PYTHON_VERSION`).
+   `libpythonX.Y.so.*` resolves now. X.Y is the version of the `python3`
+   that the breakage check finds (`BROKEN_PYTHON_VERSION`), the first one in
+   the user's `PATH`, which may not be the system's (conda, pyenv,
+   `~/.local/bin`); the root side checks it, step 3.
 2. **Pass it to the root phase** as validated arguments, in the manner of
    `--csb-broken`: the version X.Y and the full package names, each checked
    against a strict pattern. Root treats them as text to show and to compare,
    never as paths to open or commands to run.
 3. **Root side, in `root_step_changelog`.** After the new ChangeLog entries
-   and before "Continue with the upgrade?", read the version of `python3` in
-   the new `pkglist` and compare its major.minor with X.Y. Print the forecast
-   block, then ask the existing question.
+   and before "Continue with the upgrade?", check X.Y against the major.minor
+   of the installed `python3` package record (record names only); when they
+   differ, no record is installed, or the records give more than one
+   major.minor or one that cannot be read, the forecast is not made. Then read
+   the version of `python3` in the new `pkglist` and compare its major.minor
+   with X.Y. Print the forecast block, then ask the existing question.
 
 ### What the block says
 
@@ -181,12 +186,16 @@ Continue with the upgrade?
   saying so.
 - When the forecast cannot be made, one line that says it was not made and
   why, never "none". Cases: the breakage check before the upgrade did not
-  finish (the run already asks "Continue without the comparison?"); `pkglist`
-  has no `python3` line or its version cannot be read; the user side passed
-  no Python data.
+  finish (the run already asks "Continue without the comparison?"); its Python
+  data cannot be read; the user side passed no Python data; the Python the
+  check found is not the installed `python3` package, or no `python3` package
+  is installed, or the installed records give more than one major.minor or
+  one that cannot be read; `pkglist` cannot be read, has no `python3` line, its
+  version cannot be read, or it has `python3` at more than one major.minor.
 - When `python3` is blacklisted in `/etc/slackpkg/blacklist`, slackpkg will
-  not upgrade it: the block says so and forecasts nothing. (Author's call
-  pending; see "Calls made by the assistant".)
+  not upgrade it: the block says so and forecasts nothing. Blacklisted means
+  what slackpkg 15 reads in its blacklist: the lines are matched against every
+  `pkglist` line of `python3` and the installed `python3` records.
 - The block is part of what the run shows on its terminal and is kept in the
   run directory with the other step files, so the summary or a later reader
   can find it.
