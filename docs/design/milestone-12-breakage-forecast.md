@@ -41,6 +41,13 @@ decision: continue now, or postpone.
   become its own decision later.
 - Any change to what `slack-update broken` prints.
 
+## Known limitations
+
+- `ldd` lists indirect needs too, so a third-party ELF file that needs only a
+  stock library which itself needs `libpythonX.Y` (such as `liblldb.so.23`) is
+  forecast broken, although that library keeps its soname when Slackware
+  rebuilds it for the new Python (found in the final review, 2026-12-09).
+
 ## Anti-goals
 
 - A forecast that warns on upgrades that break nothing. A warning that is

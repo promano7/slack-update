@@ -477,12 +477,21 @@ copy taken before the run, and reports every line that is gone.
 The forecast is a block of text in the step `update`. It appears after the new
 ChangeLog entries (when you leave `less` with `q`) and right before the question
 `Continue with the upgrade? [y/n]`, so that you can read it before you decide. It
-is made by the root phase from two things: the version of Python that is installed,
-and the version of `python3` in the package list that `slackpkg update` has just
-fetched. The first is the "Python data" that the breakage check before the upgrade
-(`slack-update broken`) found as you: the version of the system `python3` and the
-third-party packages that have files in its directory (`/usr/lib64/python3.12`, for
-example) or a program or library that needs its `libpython3.12` library.
+is made by the root phase, which compares two versions of Python.
+
+- The first comes from the breakage check before the upgrade (`slack-update
+  broken`), which runs as you. It asks the first `python3` in your `PATH` for its
+  version, and lists the third-party packages that use that version: those with
+  files in its directory (`/usr/lib64/python3.12`, for example), and those with a
+  program or library that needs its library `libpython3.12`. The version and the
+  list are the "Python data" that the root phase gets.
+- The second is the version of `python3` in the package list that `slackpkg
+  update` has just fetched.
+
+The first `python3` in your `PATH` is normally the one of the installed `python3`
+package. It can be another one, from conda, pyenv or `~/.local/bin` for example.
+So the root phase first checks that the version found is the version of the
+installed `python3` package; when it is not, no forecast is made.
 
 Why it matters: when Python goes from 3.12 to 3.14, a third-party package that
 installed its Python files under `python3.12` stops working, and nothing in the
@@ -493,7 +502,11 @@ to rebuild.
 **Only a change of the Python version is forecast.** A library that the new packages
 no longer ship, or any other breakage, is not: the breakage check after the upgrade
 still finds those. The forecast makes no time estimate and has no part in `check`,
-`watch` or the tray.
+`watch` or the tray. It can also name a package that will not break: `ldd` lists the
+libraries a program needs through other libraries too, so a program that only needs
+a Slackware library which itself needs `libpython3.12` (such as `liblldb` of LLVM)
+is named, although that library keeps its name when Slackware rebuilds it for the
+new Python.
 
 If the version of `python3` in the new package list is the same, or if
 `python3` is blacklisted in `/etc/slackpkg/blacklist` (slackpkg does not upgrade
@@ -538,11 +551,18 @@ updates are available, and the next `slack-update upgrade` shows the forecast
 again. The forecast `_csb` packages join the build set of the step `csb` only after a
 `y`. The block is also saved as `breakage-forecast` in the run directory.
 
-When no forecast could be made, one line says why, and the question follows as
-before: "not made" with the reason that the front end gave no Python data, that the
-breakage check before the upgrade did not finish or its Python data could not be
-read, that the package list has no `python3` or its version cannot be read, or that
-the package list cannot be read.
+When no forecast could be made, one line says "not made" and why, and the question
+follows as before. The reasons are:
+
+- the front end gave no Python data;
+- the breakage check before the upgrade did not finish, or its Python data could not
+  be read;
+- the Python version that the breakage check found is not the version of the
+  installed `python3` package (another `python3` comes first in your `PATH`);
+- no `python3` package is installed, `python3` is installed at more than one
+  version, or the version of the installed one cannot be read;
+- the new package list cannot be read, has no `python3`, has `python3` at more than
+  one version, or its version of `python3` cannot be read.
 
 ### Every command run as root
 
@@ -1664,6 +1684,7 @@ The directory of a run holds, as far as the run got:
 | `packages-before`, `kernel-before` | The package list and the kernel packages before the run. |
 | `blacklist`, `mirrors`, `slackpkg.conf` | Copies of the slackpkg configuration files taken before the run. |
 | `ChangeLog-first-line`, `changelog-new` | The first line of the local ChangeLog before `update`, and the new entries shown after it. |
+| `breakage-forecast` | The breakage forecast shown before `Continue with the upgrade? [y/n]` (see "The breakage forecast"). |
 | `update.log`, `update.log.check`, `install-new.log`, `upgrade-all.log`, `upgrade-all-2.log`, `clean-system-list.log`, `clean-system.log` | What slackpkg printed in each call, as `script` recorded it. |
 | `sbopkg-sync.log`, `sbo-check.log`, `sbo-NAME.log`, `sbo-results` | The SBo step: what `sbopkg -r` printed; what the check of the remote marker printed; what each sbopkg call printed for a package, as `script` recorded it; and the result of each package and note, tab-separated, which the summary reads. |
 | `csb-git-clone.log`, `csb-git-fetch.log`, `csb-git-reset.log`, `csb-git-clean.log`, `csb-check.log`, `csb-NAME.log`, `csb-results` | The csb step: what each git command printed; what the read of the remote head printed; what the SlackBuild and `upgradepkg` printed for a package, as `script` recorded it; and the result of each package and note, tab-separated, which the summary reads. |
