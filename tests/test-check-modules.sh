@@ -69,6 +69,7 @@ run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
 FAKE_NOTIFY_STATUS=1 run_update check
 assert_equal "failed send: nothing logged" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 assert_equal "failed send: no record" "no" "$([ -e "$(STATE_FILE)" ] && echo yes || echo no)"
+# shellcheck disable=SC2010 # the names are the tool's own and have no blanks
 assert_equal "failed send: no temporary file" "" \
 	"$(ls "${XDG_STATE_HOME}/slack-update" | grep 'modules-notified' || true)"
 run_update check
@@ -237,6 +238,7 @@ run_state_seed state=completed modules_kernels=7.3.6 modules_packages=foo
 SLACK_UPDATE_TEST_ADVICE_FAIL="${FIXTURE}/advice-fail" run_update check
 assert_equal "advice failed: no notification" "" "$(cat "${FAKE_NOTIFY_LOG}")"
 assert_equal "advice failed: no record" "no" "$([ -e "$(STATE_FILE)" ] && echo yes || echo no)"
+# shellcheck disable=SC2010 # the names are the tool's own and have no blanks
 assert_equal "advice failed: no temporary file" "" \
 	"$(ls "${XDG_STATE_HOME}/slack-update" | grep 'modules-notified' || true)"
 run_update check

@@ -551,6 +551,7 @@ root_kernel_check() {
 # root_kernel_restart_needed BEFORE_FILE - succeed when a kernel record
 # changed since BEFORE_FILE, or when the running kernel is none of the
 # versions of the kernel records.
+# shellcheck disable=SC2329 # called through root_unsignalled, by name
 root_kernel_restart_needed() {
 	local before=$1 rc
 	root_kernel_targets "${before}" >/dev/null
@@ -563,8 +564,8 @@ root_kernel_restart_needed() {
 # signals, also for its commands; this shell notes them. It is run again when a
 # signal came before the subshell ignored it.
 root_unsignalled() {
-	local try rc=1
-	for try in 1 2 3 4 5; do
+	local rc=1
+	for _ in 1 2 3 4 5; do
 		# The shell would say that the subshell was ended; what it writes is kept.
 		{
 			(
@@ -603,6 +604,7 @@ root_elilo_print() {
 # root_elilo_read - find ELILO and read its configuration. Return 1 with the
 # reason in RE_POINTS when that cannot be done. RE_CONF is the path of elilo.conf
 # as it is in a point.
+# shellcheck disable=SC2153 # EL_STATE is set by the elilo_ functions of elilo-common.sh
 root_elilo_read() {
 	local where=""
 	RE_POINTS=()
@@ -657,6 +659,8 @@ root_elilo_file() {
 # kernel of that package with its modules and initrd, RE_FIXABLE to 1 when a copy
 # to the EFI partition would correct all of it, and RE_DIFFER to 1 when one of its
 # files is wrong. RE_REASON is the reason of a good one.
+# shellcheck disable=SC2128,SC2178,SC2179 # found is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 root_elilo_judge() {
 	local package=${RS_ELILO_PACKAGE} initrd names record ver found="" count=0
 	RE_FIXABLE=0 RE_DIFFER=0 RE_REASON=""
@@ -1073,6 +1077,7 @@ root_elilo_check() {
 
 # root_elilo_check_none - the check of an image that follows no package: nothing
 # is offered, and nothing is a failure, as its owner makes the boot files.
+# shellcheck disable=SC2153 # the EI_ variables are set by the elilo_ functions of elilo-common.sh
 root_elilo_check_none() {
 	if ! root_elilo_read; then
 		root_elilo_print unchecked "${RE_POINTS[@]}"
@@ -1809,6 +1814,8 @@ root_forecast_python_new() {
 # ROOT_FORECAST_WHY set when no python3 package is installed, the version of
 # one cannot be read, the installed ones have more than one major.minor, or
 # it is not RUN_PY_VERSION.
+# shellcheck disable=SC2128,SC2178,SC2179 # found is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 root_forecast_python_installed() {
 	local record found="Python ${RUN_PY_VERSION}"
 	local -a versions=()
@@ -2119,6 +2126,8 @@ root_step_blacklist() {
 
 # root_guard_report VERDICT - explain a skip of the guard on standard error
 # and print the skipped records, joined, for the reason.
+# shellcheck disable=SC2128,SC2178,SC2179 # names is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 root_guard_report() {
 	local kind record suggestion names=""
 	printf "slack-update: clean-system was skipped: it would remove packages that are not known to be former stock:\\n" >&2
@@ -2182,6 +2191,7 @@ root_step_clean_system() {
 # kernel check to kernel-by-hand.txt of the run directory, so that it can be pasted
 # and is still there when the session has closed, and say where it is. That it could
 # not be written is said, and changes no result.
+# shellcheck disable=SC2034 # ADVICE_FILE is read by the advice of elilo-common.sh
 root_kernel_by_hand() {
 	local file=${RUN_DIR}/kernel-by-hand.txt
 	ADVICE_FILE=1 ADVICE_FAILED=0
@@ -2234,6 +2244,7 @@ root_kernel_by_hand_text() {
 
 # root_unknown_advice - what to do by hand when the boot loader of the run is not
 # known, as advice_block takes it.
+# shellcheck disable=SC2034 # the ADVICE_ variables are read by the advice of elilo-common.sh
 root_unknown_advice() {
 	advice_text "Check by hand that the boot loader starts an installed kernel, with its modules and initrd."
 	advice_again
@@ -2248,7 +2259,7 @@ root_unknown_advice() {
 # is a warning.
 root_step_kernel() {
 	local out verdict points="" reason iso start line mode="" what="the new kernel is"
-	local elilo=0 sums="" try
+	local elilo=0 sums=""
 	local -a lines=()
 	[ -f "${RUN_DIR}/kernel-before" ] || return 0
 	cycle_state_write step=kernel || true
@@ -2351,7 +2362,7 @@ root_step_kernel() {
 	if [ "${elilo}" -eq 1 ] && [ "${verdict}" = fixed ]; then
 		# What is followed has new files. Without this a later backup of this
 		# kernel would be taken for the package that the image follows.
-		for try in 1 2 3 4 5; do
+		for _ in 1 2 3 4 5; do
 			sums=$(
 				trap '' INT TERM HUP
 				root_elilo_judge
@@ -2393,6 +2404,7 @@ root_flatpak_cancelled() {
 
 # root_flatpak_run - run "flatpak update --system" through script; callback of
 # cycle_flatpak_step. Sets SP_EXIT.
+# shellcheck disable=SC2329 # called through cycle_flatpak_step, by name
 root_flatpak_run() {
 	root_script "${log}" LC_ALL=C "${CY_FLATPAK}" update --system
 }
@@ -2687,6 +2699,7 @@ root_sbo_note_text() {
 # root_sbo_table - print the build set of sbo_build_set: one row per package
 # to build, in build order, with its installed and new VERSION-BUILD and why,
 # then a line for each package that is not built and each note.
+# shellcheck disable=SC2153 # SB_SET and SB_NEW are set by sbo_build_set in sbo-common.sh
 root_sbo_table() {
 	local name wn=4 wo=9 wv=3 old
 	local -a blocked=()
@@ -3044,6 +3057,8 @@ root_sbo_passes() {
 # failed when none is (only a failure, a missing source or what needs them
 # keeps a package of the set from being built); cancelled after a signal and
 # failed when another sbopkg was running.
+# shellcheck disable=SC2128,SC2178,SC2179 # blocked is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 root_sbo_judge() {
 	local stop=$1 where=$2 name text="" result reason d f m s total=${#SB_SET[@]} blocked=${#SB_BLOCKED[@]}
 	for name in "${SB_SET[@]}"; do
@@ -3098,6 +3113,9 @@ root_sbo_judge() {
 # shows it and asks; on a yes, root_sbo_passes downloads, builds and judges
 # each package. Like the Flatpak step, it does not use root_step_begin: a
 # signal cancels this step only.
+# shellcheck disable=SC2128,SC2178,SC2179 # why is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
+# shellcheck disable=SC2034 # SB_RESTART is read by sbo-common.sh
 root_step_sbo() {
 	local why="" iso="" start command="sbopkg -r" code=- changed=0 release rc
 	local log=${RUN_DIR}/sbopkg-sync.log queue=${RUN_DIR}/sbo-queue
@@ -3865,6 +3883,7 @@ root_csb_judge() {
 # installs and judges each package. Like the
 # steps sbo and flatpak-system, it does not use root_step_begin: a signal
 # just before the step cancels this step only.
+# shellcheck disable=SC2034 # SB_DEADLINE and SB_ERR_LOG are read by sbo-common.sh and csb-common.sh
 root_step_csb() {
 	local why="" iso="" start command="git ls-remote" code=- changed=0 release branch free rc
 	ROOT_CSB_BEGAN=0
@@ -4116,6 +4135,7 @@ root_prune() {
 # before this run began): those kernels, and the packages of the record still
 # without files for the running kernel. Both are empty when no package is
 # left.
+# shellcheck disable=SC2153 # the RS_ variables are set by cycle_state_read
 root_modules_record() {
 	local running kernel name found list=""
 	local -a kernels=() newer=() packages=() lacking=()

@@ -1948,6 +1948,8 @@ update_apply() {
 # ST_NOTIFIED to what it becomes when the notification is sent. A due
 # notification is kept in NOTE_SUMMARY and NOTE_BODY (empty when none is due)
 # and the old value of ST_NOTIFIED in NOTE_OLD. Nothing is sent here.
+# shellcheck disable=SC2128,SC2178,SC2179 # names is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 update_notify_rule() {
 	local now=$1
 	NOTE_SUMMARY=""
@@ -2968,6 +2970,8 @@ upgrade_broken() {
 # phase accepts (letters, digits and . _ + -, with at least three - and a
 # package part, the text before the last three -, that is not empty). Called
 # only after a check that finished; one that did not gives "unfinished".
+# shellcheck disable=SC2128,SC2178,SC2179 # names is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 upgrade_python_use() {
 	local line version names="" re_name='^[A-Za-z0-9._+-]+$'
 	local -a lines=()
@@ -3875,6 +3879,7 @@ upgrade_wait_slackpkg() {
 # (which the user cannot write): the seven fields of the root journal and the
 # name of the run directory. The file is private and keeps its last 200 lines.
 # A failure is a warning; it never changes the result of the step.
+# shellcheck disable=SC2329 # called through cycle_flatpak_step, by name
 upgrade_flatpak_journal() {
 	local dir=$1 file=$1/flatpak-journal run=${RS_JOURNAL%/*}
 	run=${run##*/}
@@ -3909,6 +3914,7 @@ upgrade_flatpak_end() {
 # error; an exit code of 130 or 143 is a signal too. The signal is decided
 # before the result of that point is read. Uses
 # the variables dir, iso, start and command of upgrade_flatpak_user.
+# shellcheck disable=SC2329 # called through cycle_flatpak_step, by name
 upgrade_flatpak_cancelled() {
 	if [ -e "${UPGRADE_FP_MARKER}" ]; then
 		UPGRADE_FP_SIGNAL=1
@@ -3928,6 +3934,8 @@ upgrade_flatpak_cancelled() {
 # upgrade_flatpak_user. Sets SP_EXIT. script runs the command with the user's
 # login shell, whose syntax may not know "LC_ALL=C cmd" (csh), so SHELL is
 # set. The shell inside leaves UPGRADE_FP_MARKER when it gets a signal.
+# shellcheck disable=SC2329,SC2153,SC2034 # called through cycle_flatpak_step, by
+# name; CY_FLATPAK is set by cycle_config, and cycle_flatpak_step reads SP_EXIT.
 upgrade_flatpak_run() {
 	local command marker
 	printf -v command '%q ' LC_ALL=C "${CY_FLATPAK}" update --user
@@ -3940,6 +3948,7 @@ upgrade_flatpak_run() {
 # upgrade_flatpak_user_journal EXIT RESULT CHANGED - callback of
 # cycle_flatpak_step. Uses the variables dir, iso, start and command of
 # upgrade_flatpak_user.
+# shellcheck disable=SC2329 # called through cycle_flatpak_step, by name
 upgrade_flatpak_user_journal() {
 	upgrade_flatpak_journal "${dir}" "${iso}" "${command}" "$1" "$((SECONDS - start))" "$2" "$3"
 }

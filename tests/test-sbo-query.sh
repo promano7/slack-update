@@ -280,6 +280,7 @@ assert_equal "damaged: copy rebuilt" "yes" "$(test -d "${cache}/repo/.git" && ec
 # cache directory not usable
 (
 	cd "${fx}" || exit 1
+	# shellcheck disable=SC2030 # the relative directory is for this subshell only
 	XDG_CACHE_HOME=relative/cache
 	q
 	printf '%s:%s\n' "${SB_ANSWER}" "${SB_COUNT}" >"${fx}/rel.out"
@@ -329,6 +330,7 @@ printf 'VERSION_ID=15.0\nVERSION_CODENAME=stable\n' >"${CY_ETC}/os-release"
 sbo_conf REPO_NAME SBo
 sbo_conf REPO_BRANCH 15.0
 sbo_repos_line "SBo 15.0 \"SBo\" _SBo rsync ${sbo15}/ \"\""
+# shellcheck disable=SC2031 # the subshell above changed it for itself only
 cache=${XDG_CACHE_HOME}/slack-update/sbo/SBo-15.0
 q
 assert_equal "rsync: available" "available:1" "${SB_ANSWER}:${SB_COUNT}"

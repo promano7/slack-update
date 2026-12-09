@@ -251,6 +251,7 @@ status_seed state=check-failed reason=mirror-unreachable failures=1 failing_sinc
 run_update status
 assert_equal "modules: failed exits 2" 2 "${STATUS}"
 assert_contains "modules: the line when the check failed" "${MODULES_LINE}" "${OUT}"
+# shellcheck disable=SC2010 # the names are the tool's own and have no blanks
 assert_equal "modules: nothing created" "" \
 	"$(ls "${XDG_STATE_HOME}/slack-update" | grep -v '^status$' || true)"
 rm -f "${XDG_STATE_HOME}/slack-update/status"

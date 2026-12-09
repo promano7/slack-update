@@ -76,6 +76,7 @@ cur() {
 roots=A
 check() {
 	local title=$1 expected=$2
+	# shellcheck disable=SC2086 # the roots are split into names on purpose
 	sbo_build_set ${roots}
 	assert_equal "${title}: set" "${expected}" "${SB_SET[*]}"
 }

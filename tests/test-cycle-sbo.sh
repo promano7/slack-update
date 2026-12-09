@@ -558,6 +558,7 @@ assert_equal "all built: the calls, every -d before the first -i, -i in the buil
 assert_equal "all built: every call had the empty queue directory of the run" 7 \
 	"$(grep -c "${TAB}QUEUEDIR=${dir}/sbo-queue\$" "${FAKE_SBOPKG_DIR}/calls.log")"
 assert_equal "all built: the queue directory is still empty" "" "$(ls -A "${dir}/sbo-queue")"
+# shellcheck disable=SC2012 # the names are the tool's own and have no blanks
 assert_equal "all built: the logs of the packages" "sbo-A.log sbo-B.log sbo-Z.log" \
 	"$(cd "${dir}" && ls sbo-?.log | tr '\n' ' ' | sed 's/ $//')"
 assert_equal "all built: the log of B has both calls" "Downloading B|Building B" \

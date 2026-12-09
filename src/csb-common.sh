@@ -40,6 +40,7 @@ csb_branch() {
 # csb_installed - print NAME<TAB>VERSION<TAB>BUILD for each installed package
 # whose build field is digits followed by exactly _csb (BUILD is the digits),
 # sorted by name.
+# shellcheck disable=SC2153 # the PK_ variables are set by cycle_pkg_split
 csb_installed() {
 	local record
 	for record in "${CY_PKG_DB}"/*; do
@@ -280,6 +281,7 @@ csb_sync() {
 # repository), rsync (CB_SBO_VER holds name -> version from the cache's
 # SLACKBUILDS.TXT.gz: the tree has files only for the packages installed from
 # SBo) or empty (nothing to look up: SBo has no answer).
+# shellcheck disable=SC2153 # SB_ANSWER is set by sbo-common.sh
 csb_sbo_load() {
 	local cache line name="" re_name='^SLACKBUILD NAME:[[:space:]]*(.*[^[:space:]])[[:space:]]*$'
 	local re_version='^SLACKBUILD VERSION:[[:space:]]*(.*[^[:space:]])[[:space:]]*$'

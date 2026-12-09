@@ -15,7 +15,16 @@ disable=SC2016
 
 # The test helpers take optional arguments and are called without them.
 disable=SC2119
+disable=SC2120
 
 # mkdir -p -m is used where only the last directory needs the mode; its
 # parents exist already or keep the default mode on purpose.
 disable=SC2174
+
+# Assignments such as kind=missing-lib or reason=sbo-timeout give a variable
+# a word with a hyphen, a result name; arithmetic is always written $((...)).
+disable=SC2100
+
+# Assignments such as reason=timeout give a variable a word, a result name,
+# never the output of a command.
+disable=SC2209

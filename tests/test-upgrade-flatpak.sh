@@ -399,6 +399,7 @@ run_with "${ANSWERS_OK}" upgrade
 user_case "Ctrl+C inside script, exit 1" cancelled 1
 assert_contains "Ctrl+C inside script: the reason" "during flatpak update" "$(user_row)"
 assert_equal "Ctrl+C inside script: the list after is not read" 1 "$(fp_count list)"
+# shellcheck disable=SC2010 # the names are the tool's own and have no blanks
 assert_equal "Ctrl+C inside script: no marker is left" "" \
 	"$(ls "${USER_STATE}" | grep signal)"
 

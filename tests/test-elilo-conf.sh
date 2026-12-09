@@ -415,6 +415,7 @@ refused_now "the byte ff before a NUL" 2 "${BYTE_FF}"
 printf 'image=vmlinuz\n# \000\n# \377\nlabel=x\n' >"${CONF}"
 refused_now "a NUL before the byte ff" 2 "a NUL character"
 for char in '\002' '\003' '\004' '\005'; do
+	# shellcheck disable=SC2059 # the escape in char must be decoded by printf
 	printf "image=vmlinuz\nlabel=a${char}\n" >"${CONF}"
 	refused_now "the character ${char}" 2 "${CONTROL}"
 done
@@ -657,6 +658,7 @@ label${TAB}one"
 refused_now "a file of 70 kB" "" "it is longer than 64 kB"
 assert_equal "a file of 70 kB: its name" "${CONF}" "${EC_FILE}"
 printf '%s\n' "${MINIMAL}" >"${CONF}"
+# shellcheck disable=SC2094 # the size is read before the pipeline appends to the file
 head -c $((65536 - $(stat -c %s "${CONF}"))) /dev/zero | tr '\0' '#' >>"${CONF}"
 reading
 assert_equal "a file of 64 kB" "0: one,${V},," "${GOT}"

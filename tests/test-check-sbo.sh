@@ -328,11 +328,11 @@ run_update check
 assert_equal "new commit: two" 2 "$(wc -l <"${FAKE_NOTIFY_LOG}" | tr -d ' ')"
 assert_equal "new commit: sbo_notified" "other-repository ${head2} $(clock_now)" "$(status_get sbo_notified)"
 # A marker that cannot be read sends nothing and changes nothing.
-kept=$(status_get sbo_notified)
+kept_marker=$(status_get sbo_notified)
 sbo_repos_line "${BAD_LINE}"
 run_update check
 assert_equal "marker unreadable: still two" 2 "$(wc -l <"${FAKE_NOTIFY_LOG}" | tr -d ' ')"
-assert_equal "marker unreadable: sbo_notified kept" "${kept}" "$(status_get sbo_notified)"
+assert_equal "marker unreadable: sbo_notified kept" "${kept_marker}" "$(status_get sbo_notified)"
 assert_equal "marker unreadable: still unsupported" unsupported "$(status_get sbo)"
 # A supported setting clears it.
 sbo_repos_line "${GOOD_LINE}"

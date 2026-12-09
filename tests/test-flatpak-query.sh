@@ -236,6 +236,7 @@ yes "${PROMPT}" | tr -d '\n' | head -c 5000000 >"${work}/big.log"
 judge_big "the question many times on one line" declined
 
 # A Ctrl+C while the input is discarded stops the step before Flatpak starts.
+# shellcheck disable=SC2329 # the step_ functions are passed to cycle_flatpak_step by name
 assert_equal "flush: a signal during it, the update does not run" "cancelled" "$(
 	cycle_flush_input() { flush_signal=1; }
 	flush_signal=0

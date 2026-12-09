@@ -385,7 +385,7 @@ fp_on
 fp_pending
 fp_program update.system sleep 10
 run_background $'y\n'
-for i in $(seq 1 100); do
+for _ in $(seq 1 100); do
 	[ -f "${FAKE_FLATPAK_DIR}/calls.log" ] && fp_calls | grep -q '^update ' && break
 	sleep 0.1
 done
@@ -410,10 +410,10 @@ assert_equal "SIGINT in flatpak update: the results of slackpkg stay" "done decl
 # to the root phase alone once the Nth call began (the call itself ends
 # normally, as a program that ignores the signal), and set STATUS.
 sig_at() {
-	local key=$1 n=$2 i
+	local key=$1 n=$2
 	fp_program "${key}" sleep 2
 	run_background $'y\n'
-	for i in $(seq 1 100); do
+	for _ in $(seq 1 100); do
 		[ "$(fp_calls | grep -c "^${key%%.*} ")" -ge "${n}" ] && break
 		sleep 0.1
 	done

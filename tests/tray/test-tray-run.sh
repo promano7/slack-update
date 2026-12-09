@@ -47,8 +47,7 @@ now_ms() {
 # wait_for SECONDS COMMAND... - run COMMAND every 0.1 s until it succeeds,
 # for up to SECONDS; 1 when it never did.
 wait_for() {
-	local i
-	for i in $(seq $(($1 * 10))); do
+	for _ in $(seq $(($1 * 10))); do
 		"${@:2}" && return 0
 		sleep 0.1
 	done
@@ -395,6 +394,7 @@ case_state() {
 	# The user phase of a run: upgrade.lock held in the state directory and
 	# no upgrade-exit, as upgrade --in-session leaves them.
 	rm -f "${state_dir}/upgrade-exit"
+	# shellcheck disable=SC2094 # the lock file is opened for the flock, then renamed
 	(
 		flock -x 9 || exit 1
 		mv -f "${state_dir}/upgrade.lock.new" "${state_dir}/upgrade.lock" || exit 1
@@ -523,13 +523,13 @@ trap 'chmod -R u+w "${work}" 2>/dev/null; rm -rf "${work}"' EXIT
 
 # run_case NAME [HOST_WAIT]
 run_case() {
-	local dir=${work}/$1 result name detail i
+	local dir=${work}/$1 result name detail
 	mkdir -p "${dir}"
 	CASE_NAME=$1 CASE_DIR=${dir} HOST_WAIT=${2:-1} \
 		dbus-run-session -- bash "${BASH_SOURCE[0]}" --in-session \
 		>"${dir}/session.out" 2>&1
 	# dbus-run-session returns at once when the case stops the daemon.
-	for i in $(seq 100); do
+	for _ in $(seq 100); do
 		[ -e "${dir}/done" ] && break
 		sleep 0.1
 	done

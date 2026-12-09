@@ -29,7 +29,6 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${SLACK_UPDATE:?SLACK_UPDATE must be the path of the built slack-update}"
 
 CAPTURES=${tests_dir}/slackpkgplus-1.8.4
-NO_UPDATES="Slackpkg: No updated packages since last check."
 UPDATES="Slackpkg: Updated packages are available since last check."
 unset SLACKPKGPLUS
 

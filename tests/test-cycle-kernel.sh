@@ -151,7 +151,7 @@ for code in 'exit 127' 'exit 2' 'kill -KILL $$' 'printf "%s\\0" "${!#}"; kill -K
 	assert_equal "grep with ${code}: the records" "$(records_slow)" "${OUT}"
 	assert_equal "grep with ${code}: it was called" yes "$([ -e "${FIXTURE}/grep.calls" ] && echo yes || echo no)"
 done
-rm -f "${DB}"/*
+rm -f "${DB:?}"/*
 same_records "an empty database" 0
 rm -rf "${DB:?}"
 same_records "no database" 0

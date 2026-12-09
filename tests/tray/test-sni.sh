@@ -31,8 +31,7 @@ tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # wait_for COMMAND... - run COMMAND every 0.1 s until it succeeds, for up to
 # 5 seconds; 1 when it never did.
 wait_for() {
-	local i
-	for i in $(seq 50); do
+	for _ in $(seq 50); do
 		"$@" && return 0
 		sleep 0.1
 	done

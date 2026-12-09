@@ -206,12 +206,14 @@ efi_entry 0004 1 "${EFI_GUID}" '\efi\slackware\elilo.efi'
 loader "upper case on the disk, lower case in the entry" elilo-efi
 elilo_find
 assert_equal "the directory as it is on the disk" "${R}/boot/efi/EFI/Slackware" "${EL_DIR}"
-if locale -a 2>/dev/null | grep -qix 'tr_TR.utf-\?8'; then
+if grep -qix 'tr_TR.utf-\?8' <<<"$(locale -a 2>/dev/null)"; then
+	# shellcheck disable=SC2030 # the locale is set in the subshell only, on purpose
 	assert_equal "the same with the letters of Turkish" elilo-efi \
 		"$(export LC_ALL=tr_TR.UTF-8 && cycle_bootloader)"
 else
 	printf '# skipped: no Turkish locale for the case of the letters\n'
 fi
+# shellcheck disable=SC2031 # the locale is set in the subshell only, on purpose
 assert_equal "a locale that is not installed gives no warning" elilo-efi \
 	"$({ export LC_ALL=xx_XX.UTF-8; } 2>/dev/null && cycle_bootloader 2>&1)"
 fresh

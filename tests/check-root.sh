@@ -652,6 +652,8 @@ cr_check_copy() {
 # cr_start_run NAME - start the test copy in a new session NAME, in a pane
 # script that records its exit code and keeps the pane open. The words of
 # CR_RUN_ARGS go after "run".
+# shellcheck disable=SC2128,SC2178,SC2179 # args is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 cr_start_run() {
 	local name=$1 script=${CR_DIR}/bin/pane-$1 command args="" word
 	cr_copy_words
@@ -998,7 +1000,9 @@ cr_csb_build() {
 		"$(git -C "${state}/csb" rev-parse HEAD 2>/dev/null)"
 	assert_equal "${n}: csb-built records that head" "${head}" \
 		"$(sed -n '1s/ .*//p' "${state}/csb-built" 2>/dev/null)"
+	# shellcheck disable=SC2012 # the names are the tool's own and have no blanks
 	work=$(ls -d "${state}"/csb-work/run-* 2>/dev/null | head -n 1)
+	# shellcheck disable=SC2010 # the names are the tool's own and have no blanks
 	assert_equal "${n}: the work directory is kept, one" 1 \
 		"$(ls -d "${state}"/csb-work/run-* 2>/dev/null | grep -c .)"
 	assert_equal "${n}: the work directory is mode 700, owned by root" "700 root" \

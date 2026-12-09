@@ -802,7 +802,7 @@ backup
 not_owed "a backup of the old kernel"
 outside
 backup
-cp -r "${R}/lib/modules/7.3.4" "${R}/lib/modules/7.3.4a"
+cp -R "${R}/lib/modules/7.3.4" "${R}/lib/modules/7.3.4a"
 cp "${R}/boot/vmlinuz-7.3.4" "${R}/boot/vmlinuz-7.3.4a"
 cp "${R}/boot/initrd-7.3.4.img" "${R}/boot/initrd-7.3.4a.img"
 pkg_add kernel-twin-7.3.4a-x86_64-1 boot/vmlinuz-7.3.4a lib/modules/7.3.4a/

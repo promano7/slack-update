@@ -227,6 +227,7 @@ signal_text() {
 grub_signal() {
 	program upgrade-all run "$(kernel_script 7.4.0 1)
 printf 'linux /vmlinuz-7.3.4 root=/dev/sda2\\n' >'${R}/boot/grub/grub.cfg'"
+	# shellcheck disable=SC2155 # signal_text only prints a fixed script, it cannot fail
 	export FAKE_UPDATE_GRUB_RUN="printf 'linux /vmlinuz-7.4.0 root=/dev/sda2\\n' >'${R}/boot/grub/grub.cfg'
 touch -d '2026-01-02 00:00:00' '${R}/boot/grub/grub.cfg'
 $(signal_text)"
@@ -239,6 +240,7 @@ mkdir -p "${FIXTURE}/out"
 csb_pkg_add muffin-extra 1.0 1 _csb
 "${tests_dir}/fake-upgradepkg.sh" --install-new --reinstall "${FIXTURE}/out/muffin-6.8.6-x86_64-1_csb.txz"
 assert_equal "fake upgradepkg: exit 0" 0 "$?"
+# shellcheck disable=SC2012 # the names are the tool's own and have no blanks
 assert_equal "fake upgradepkg: the new record replaces the old one of the name" \
 	"muffin-6.8.6-x86_64-1_csb muffin-extra-1.0-x86_64-1_csb" \
 	"$(cd "${PKGS}" && ls -d muffin-* | tr '\n' ' ' | sed 's/ $//')"
@@ -649,7 +651,8 @@ assert_contains "reset fails: the reason names git reset and its code" \
 	"git reset in ${CY_CSB_DIR} exited with code 5" "$(state_get reason_csb)"
 assert_equal "reset fails: the journal records git reset and its code" "git reset 5 failed" \
 	"$(awk -F '\t' '$2 == "csb" { print $3, $4, $6 }' "$(run_dirs | tail -n 1)/journal")"
-export FAKE_GIT_ON=clean FAKE_GIT_RUN="$(signal_text)"
+FAKE_GIT_RUN=$(signal_text)
+export FAKE_GIT_ON=clean FAKE_GIT_RUN
 csb_run $'y\nn\n' --tmux-socket="${SOCKET}"
 unset FAKE_GIT_ON FAKE_GIT_RUN
 assert_equal "clean interrupted: cancelled" "cancelled completed-with-warnings" "$(cs_result)"
@@ -758,6 +761,7 @@ assert_equal "all done: csb-built has the BUILD_ORDER of the head" \
 	"cinnamon-desktop muffin xapp cinnamon cinnamon-sounds" \
 	"$(tail -n +2 "${CY_CSB_BUILT}" | tr '\n' ' ' | sed 's/ $//')"
 assert_equal "all done: csb-built is mode 644" 644 "$(stat -c '%a' "${CY_CSB_BUILT}")"
+# shellcheck disable=SC2012 # the names are the tool's own and have no blanks
 assert_equal "all done: no temporary file is left" "csb-built" \
 	"$(cd "${CY_STATE_DIR}" && ls -d csb-built* | tr '\n' ' ' | sed 's/ $//')"
 assert_equal "all done: the log of each package" "yes yes yes" \

@@ -46,7 +46,7 @@ result_line() {
 }
 
 main() {
-	local command code line
+	local command code
 
 	if [[ $# -ne 1 ]]; then
 		usage
@@ -72,7 +72,7 @@ main() {
 	printf '\n'
 	result_line "${command}" "${code}"
 	printf 'Press Enter to close this window.\n'
-	read -r line || true
+	read -r _ || true
 	return "${code}"
 }
 

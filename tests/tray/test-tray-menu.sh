@@ -39,8 +39,7 @@ tray_name=io.github.promano7.SlackUpdate.Tray
 # wait_for SECONDS COMMAND... - run COMMAND every 0.1 s until it succeeds,
 # for up to SECONDS; 1 when it never did.
 wait_for() {
-	local i
-	for i in $(seq $(($1 * 10))); do
+	for _ in $(seq $(($1 * 10))); do
 		"${@:2}" && return 0
 		sleep 0.1
 	done
@@ -313,12 +312,12 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
 run_case() {
-	local dir=${work}/$1 result name detail i
+	local dir=${work}/$1 result name detail
 	mkdir -p "${dir}"
 	CASE_NAME=$1 CASE_DIR=${dir} \
 		dbus-run-session -- bash "${BASH_SOURCE[0]}" --in-session \
 		>"${dir}/session.out" 2>&1
-	for i in $(seq 100); do
+	for _ in $(seq 100); do
 		[ -e "${dir}/done" ] && break
 		sleep 0.1
 	done

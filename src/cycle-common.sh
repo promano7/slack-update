@@ -298,6 +298,7 @@ cycle_grub_files() {
 # cycle_bootloader - print grub-efi, elilo-efi, several (more than one boot
 # loader that may be the one used) or unknown. With an ELILO configuration on
 # the EFI partition elilo_find decides (D36).
+# shellcheck disable=SC2153 # EL_STATE is set by the elilo_ functions of elilo-common.sh
 cycle_bootloader() {
 	elilo_find
 	if [ "${EL_STATE}" != absent ]; then
@@ -865,6 +866,7 @@ cycle_reboot_pending() {
 cycle_kernel_versions() {
 	cycle_kernel_scan ""
 	[ -n "${CY_KERNEL_KNOWN}" ] || return 0
+	# shellcheck disable=SC2086 # the list is split into its versions on purpose
 	printf '%s\n' ${CY_KERNEL_KNOWN} | LC_ALL=C sort -u
 }
 
@@ -931,6 +933,7 @@ cycle_pf_power() {
 # printed before every question, that of the pending reboot among them, and
 # CY_PF_OLD is 1 then. In the mode user nothing is said about files that the user
 # cannot read; the root phase says it.
+# shellcheck disable=SC2153 # EI_STATE is set by the elilo_ functions of elilo-common.sh
 cycle_pf_elilo() {
 	local mode=$1 why
 	elilo_find
@@ -1328,6 +1331,8 @@ cycle_flatpak_log_declined() {
 # the terminal showed; BEFORE and AFTER are lists from cycle_flatpak_commits.
 # Declined means a non-zero exit with no change, after Flatpak's question for
 # this installation and with no sign of work or error after the last one.
+# shellcheck disable=SC2128,SC2178,SC2179 # before (and after) is a local string here; shellcheck does not
+# follow function scope and takes it for an array of the same name elsewhere.
 cycle_flatpak_judge() {
 	local scope=$1 status=$2 log=$3 before=$4 after=$5
 	local changed

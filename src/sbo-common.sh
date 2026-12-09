@@ -484,7 +484,7 @@ sbo_cache_dir() {
 		esac
 	fi
 	case "${SB_REPO_NAME}:${SB_REPO_BRANCH}" in
-	"" | : | :* | *: | */* | .:* | ..:* | *:. | *:..) return 1 ;;
+	: | :* | *: | */* | .:* | ..:* | *:. | *:..) return 1 ;;
 	esac
 	printf '%s/slack-update/sbo/%s-%s\n' "${base}" "${SB_REPO_NAME}" "${SB_REPO_BRANCH}"
 }

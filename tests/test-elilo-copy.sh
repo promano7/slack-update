@@ -1740,6 +1740,7 @@ assert_equal "found: it does not say that the kernel is not known" 0 \
 	"$(printf '%s\n' "${SUMMARY}" "${ERR}" "$(cat "${FILE}")" | grep -c 'does not know the kernel')"
 assert_contains "found: the heading of the root phase" "slack-update: ${HEADING_FOUND}
 ${COMPARED//@R@/"${R}"}" "${ERR}"
+# shellcheck disable=SC2001 # sed removes the indent of every line, which no expansion does
 assert_contains "found: the heading of the file" "# The kernel check says:
 # - ${FOUND//@R@/"${R}"}
 # ${HEADING_FOUND}
@@ -2104,6 +2105,7 @@ OUT=$'failed\nthe kernel check did not finish'
 FILES=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz
 first_then "did not finish, the advice: running it again first" "${SIMPLEST}" "  The default entry of" "$(advice_lines)"
 ADVICE=$(
+	# shellcheck disable=SC1091 # elilo-common.sh is linted on its own
 	. "${tests_dir}/../src/elilo-common.sh"
 	# shellcheck disable=SC2034 # read by elilo_advice
 	ADVICE_UPGRADE="slack-update upgrade --sudo" RS_ELILO_PACKAGE=kernel-generic RS_ELILO_FILES="${FILES}" CY_BOOT="${R}/boot"
