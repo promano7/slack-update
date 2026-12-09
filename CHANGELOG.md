@@ -3,6 +3,21 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
+## Unreleased
+
+- `upgrade` forecasts the breakage of a change of the Python version (D6). After the
+  new ChangeLog entries and before "Continue with the upgrade?", the run compares the
+  Python version that is installed with the one of `python3` in the new package list.
+  When it changes, it names the third-party packages that use the old one, grouped by
+  how each is repaired after the upgrade: `_SBo` packages with the command to rebuild
+  them, `_csb` packages, which the step `csb` of the same run rebuilds when it is
+  started from a text console (tty), and the others, to rebuild from their source.
+  Answer `n` to postpone the upgrade; nothing is installed. Only a change of the
+  Python version is forecast. When `python3` is blacklisted for slackpkg, or the check
+  before the upgrade did not give the data, the block says so. The manual has a
+  section about it. It was tested in `make check` with fakes only; nothing was run for
+  real yet.
+
 ## 0.2.0 - 2026-12-07
 
 `upgrade` also runs on Slackware -current with ELILO on EFI and plain slackpkg. With

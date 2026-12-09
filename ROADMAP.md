@@ -79,7 +79,8 @@ itself does (facts 220 to 228); with them the tool understands more of `elilo.co
 since 2026-12-06 (D40). Version 0.2.0 (ELILO, D40 to D42): its release commit `cd21328`
 was checked on the test machine and on the ELILO clone on 2026-12-07 (facts 238 to 244),
 and published the same day (fact 245). Milestone 12 (the breakage forecast, D6;
-design in `docs/design/milestone-12-breakage-forecast.md`) began on 2026-12-09.
+design in `docs/design/milestone-12-breakage-forecast.md`) was built and documented on
+2026-12-09; the runs of the author on the test machines are still to do.
 
 ## How to read this file
 
@@ -778,10 +779,11 @@ journal, facts 232 and 240 to 244).
       [docs/design/milestone-12-breakage-forecast.md](docs/design/milestone-12-breakage-forecast.md))
 - [x] Write the plan (2026-12-09;
       [2026-12-09-milestone-12.md](docs/superpowers/plans/2026-12-09-milestone-12.md))
-- [ ] Build it, with tests with fakes in `make check`: the record of the user side, the
+- [x] Build it, with tests with fakes in `make check`: the record of the user side, the
       block of the ChangeLog step, and the forecast `_csb` packages in the build set of
-      the step `csb`
-- [ ] README, manual and man page
+      the step `csb` (2026-12-09; commits 5a2c927, 7f9df79, 7f577a4 and c097687)
+- [x] README, manual and man page (2026-12-09; the commit "Document the breakage
+      forecast (D6)"; the README is short by D34 and needed no change)
 - [ ] Author: run `sudo make check-root`
 - [ ] Author: a real run on the ELILO clone restored to its snapshot with Python 3.12,
       from a text console (tty): the forecast before the question, a no that leaves the

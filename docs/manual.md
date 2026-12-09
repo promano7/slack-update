@@ -17,6 +17,7 @@ says what the program is and how to install it.
   - [State directory](#state-directory)
 - [Upgrade](#upgrade)
   - [What it does](#what-it-does)
+  - [The breakage forecast](#the-breakage-forecast)
   - [Every command run as root](#every-command-run-as-root)
   - [Every question it asks](#every-question-it-asks)
   - [Flatpak](#flatpak)
@@ -381,7 +382,7 @@ directory as the files of `broken`.
 | `check.lock` | Lock that keeps two checks from running `slackpkg` at the same time. |
 | `watch.lock` | Lock that keeps one `watch` per user. |
 | `modules-notified` | The kernel for which `check` or `watch` last sent the notification about SBo kernel modules to rebuild (see "The summary" under "Upgrade"). |
-| `upgrade-exit`, `upgrade-summary.txt`, `upgrade.lock`, `upgrade-broken-before`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
+| `upgrade-exit`, `upgrade-summary.txt`, `upgrade.lock`, `upgrade-broken-before`, `upgrade-python-use`, `upgrade-broken-after`, `flatpak-journal`, `flatpak-user.log` | Files of the last `upgrade` run, described under "Upgrade". |
 
 The locks are released by the system when the process ends, so a killed check
 leaves none behind. Deleting `status` is safe: the state becomes `unknown`
@@ -445,8 +446,8 @@ The steps of the root phase, in order:
 
 1. `update`: `slackpkg update`, then `slackpkg check-updates`. The step is done
    only when `check-updates` says that the local copy matches the mirror.
-   Then the new ChangeLog entries are shown, and you are asked whether to
-   continue. Until a run finishes `upgrade-all`, `check` and the tray keep
+   Then the new ChangeLog entries are shown, then the breakage forecast (see
+   "The breakage forecast"), and you are asked whether to continue. Until a run finishes `upgrade-all`, `check` and the tray keep
    saying that updates are available. On a system where no run could finish it
    any more (slackpkg+ or another plug-in was installed, the release is not
    -current, or more than one boot loader may be the one used), the packages are
@@ -470,6 +471,78 @@ After the root phase, as you, comes `flatpak-user`: `flatpak update --user`.
 
 After the package steps the tool compares `/etc/slackpkg/blacklist` with the
 copy taken before the run, and reports every line that is gone.
+
+### The breakage forecast
+
+The forecast is a block of text in the step `update`. It appears after the new
+ChangeLog entries (when you leave `less` with `q`) and right before the question
+`Continue with the upgrade? [y/n]`, so that you can read it before you decide. It
+is made by the root phase from two things: the version of Python that is installed,
+and the version of `python3` in the package list that `slackpkg update` has just
+fetched. The first is the "Python data" that the breakage check before the upgrade
+(`slack-update broken`) found as you: the version of the system `python3` and the
+third-party packages that have files in its directory (`/usr/lib64/python3.12`, for
+example) or a program or library that needs its `libpython3.12` library.
+
+Why it matters: when Python goes from 3.12 to 3.14, a third-party package that
+installed its Python files under `python3.12` stops working, and nothing in the
+upgrade rebuilds it. Without the forecast you see that only after the upgrade, in the
+breakage check. With it you can say `n` and postpone the upgrade until you are ready
+to rebuild.
+
+**Only a change of the Python version is forecast.** A library that the new packages
+no longer ship, or any other breakage, is not: the breakage check after the upgrade
+still finds those. The forecast makes no time estimate and has no part in `check`,
+`watch` or the tray.
+
+If the version of `python3` in the new package list is the same, or if
+`python3` is blacklisted in `/etc/slackpkg/blacklist` (slackpkg does not upgrade
+it), one line says so. If Python changes and no third-party package uses the old
+version, one line says that too. Otherwise the block names the old and the new
+version, says how many packages are expected to break, and lists them in up to three
+groups, each with what you do after the upgrade:
+
+- **SBo** (tag `_SBo`, from SlackBuilds.org): "To rebuild by hand after the upgrade
+  (SBo)", with the command to run as root when sbopkg is installed, and the names
+  alone when it cannot be given.
+- **csb** (tag `_csb`, from Cinnamon SlackBuilds): "Rebuilt by the step csb of this
+  run (from a text console (tty))": when you answer `y`, the step `csb` of the
+  same run rebuilds them, with the other csb packages, after a `y` of its own to
+  `Build and install these packages? [y/n]`. It runs only from a text console (tty):
+  the full-screen text login that `Ctrl+Alt+F2` opens (in a virtual machine the keys
+  may be taken by the host; the README says how). When the run was started from a
+  graphical session the group says "Not rebuilt by this run, started from a graphical
+  session: run slack-update upgrade again from a text console (tty) after it".
+- **Others** (any other tag, or none): "To rebuild from their source after the
+  upgrade". slack-update does not build them.
+
+An example, for a run from a text console (tty):
+
+```
+Breakage forecast: python3 goes from 3.12 to 3.14 if it is upgraded.
+These 2 third-party packages use Python 3.12 and are expected to break.
+
+To rebuild by hand after the upgrade (SBo):
+  libpeas
+
+Rebuilt by the step csb of this run (from a text console (tty)):
+  cinnamon
+
+Only a change of the Python version is forecast; libraries that the new packages
+no longer ship are not.
+```
+
+Answering `n` ends the run as cancelled at the step `update` with nothing installed;
+the new ChangeLog entries stay pending, so `status` and the tray still say that
+updates are available, and the next `slack-update upgrade` shows the forecast
+again. The forecast `_csb` packages join the build set of the step `csb` only after a
+`y`. The block is also saved as `breakage-forecast` in the run directory.
+
+When no forecast could be made, one line says why, and the question follows as
+before: "not made" with the reason that the front end gave no Python data, that the
+breakage check before the upgrade did not finish or its Python data could not be
+read, that the package list has no `python3` or its version cannot be read, or that
+the package list cannot be read.
 
 ### Every command run as root
 
@@ -518,7 +591,7 @@ What the root phase writes itself: `/var/lib/slack-update/run.lock` and
 `run-state`, and the run directory under `/var/log/slack-update`. In the run
 directory it copies three files (`blacklist`, `mirrors` and `slackpkg.conf` of
 `/etc/slackpkg`) and writes `packages-before`, `kernel-before`,
-`ChangeLog-first-line`, the journal and the logs, and `kernel-by-hand.txt` when the kernel
+`ChangeLog-first-line`, `breakage-forecast`, the journal and the logs, and `kernel-by-hand.txt` when the kernel
 check needs something from you. After the run it removes the
 oldest `run-*` directories of `/var/log/slack-update` beyond the last 50, and
 nothing else there. With ELILO, and after your yes, it replaces the kernel and the
@@ -542,7 +615,7 @@ missing.
 | `Continue without the comparison? [y/N]` | you | The breakage check before the upgrade did not finish | The run does not start (exit 3). |
 | The root password (`su`) or your password (`sudo`) | su, sudo | Once, when the root phase starts | |
 | `Continue anyway? [y/N]` | root phase | A warning that only the root phase found, or found after slackpkg upgraded itself | The run does not start; after a self-upgrade it ends as cancelled. |
-| `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown, and just after the breakage forecast | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
+| `Continue with the upgrade? [y/n]` | root phase | After `update`, once the new ChangeLog entries were shown, and just after the breakage forecast (see "The breakage forecast") | With `n`, the run ends as cancelled at step `update`, and nothing was installed yet. There is no default: anything but `y` or `n` asks again. |
 | Whether to take the Slackware key from the mirror (when slackpkg cannot reach www.slackware.com) | slackpkg | In `update`, only when root's keyring lacks the key | slackpkg does not import the key; see slackpkg's own message. |
 | slackpkg's own dialogs and prompts | slackpkg | In `install-new`, `upgrade-all` and `clean-system` | See "Skipping a step, and stopping". |
 | `Build and install these packages? [y/n]` | root phase | In `sbo`, after the table of the packages, when at least one can be built | With `n`, the step is "declined" and the SBo updates stay pending. There is no default: anything but `y` or `n` asks again. |
@@ -1535,6 +1608,7 @@ example, is not covered.
 | `/var/lib/slack-update/csb-work/run-<time>/` | root, 0700 | The build and output directories of one csb step. Removed when every package was built; kept after a failure until the next csb step. |
 | `/var/lib/slack-update/csb-built` | root, 0644 | The commit of the last csb step that built something, the time, and the names of `BUILD_ORDER` at that commit, less the new names that were not built. Read by the check, as you, to tell which names are new. |
 | `~/.local/state/slack-update/upgrade-broken-before` and `-after` | you | The breakage check before and after the last run, tab-separated, as `broken --tsv` prints it. They are rewritten by each run. |
+| `~/.local/state/slack-update/upgrade-python-use` | you | The Python data of the breakage check before the last run: the line `python=X.Y`, then the full names of the third-party packages that use that version. The root phase gets it from the command line, and the breakage forecast uses it. Rewritten by each run. |
 
 `check` and `watch` try to take the run lock without waiting. While a run holds
 it, `slack-update check` makes no check, says `A run of slack-update upgrade is

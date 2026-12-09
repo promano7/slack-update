@@ -77,6 +77,16 @@ that entry boots, and gives the
 commands that show it (when one of those paths has a blank, it says only that this
 system was not booted from the default entry, with the general rule).
 A breakage check runs before and after, and a summary ends the run.
+After the new ChangeLog entries and before the question that confirms the upgrade,
+it forecasts which third-party packages a change of the Python version in the new
+package list would break, and how each is rebuilt; answer
+.I n
+to postpone the upgrade, with nothing installed. Only a change of the Python version
+is forecast. The forecast
+.I _csb
+packages are rebuilt by the step
+.I csb
+of the same run, from a text console (tty) only.
 The summary is saved, and after a kernel check that needs something from you the
 commands are in a file that can be copied from (see
 .BR FILES ).
