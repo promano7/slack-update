@@ -776,7 +776,8 @@ journal, facts 232 and 240 to 244).
 
 - [x] Settle D6, and write the design (2026-12-09;
       [docs/design/milestone-12-breakage-forecast.md](docs/design/milestone-12-breakage-forecast.md))
-- [ ] Write the plan
+- [x] Write the plan (2026-12-09;
+      [2026-12-09-milestone-12.md](docs/superpowers/plans/2026-12-09-milestone-12.md))
 - [ ] Build it, with tests with fakes in `make check`: the record of the user side, the
       block of the ChangeLog step, and the forecast `_csb` packages in the build set of
       the step `csb`
