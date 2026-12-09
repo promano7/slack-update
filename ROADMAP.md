@@ -8,7 +8,7 @@ it, and [docs/manual.md](docs/manual.md) is its manual.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-12-07):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
+**Status (2026-12-09):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -78,13 +78,14 @@ GRUB unchanged (facts 211 to 219). Nine variants of `elilo.conf` showed what ELI
 itself does (facts 220 to 228); with them the tool understands more of `elilo.conf`
 since 2026-12-06 (D40). Version 0.2.0 (ELILO, D40 to D42): its release commit `cd21328`
 was checked on the test machine and on the ELILO clone on 2026-12-07 (facts 238 to 244),
-and published the same day (fact 245).
+and published the same day (fact 245). Milestone 12 (the breakage forecast, D6;
+design in `docs/design/milestone-12-breakage-forecast.md`) began on 2026-12-09.
 
 ## How to read this file
 
 - Milestones are done in order, and the first public version contains Milestones 1
   to 9 (D33). Milestones 10 and 11 are the exception: what is left of 10 waits for
-  Slackware 16.0, 11 is built meanwhile, and neither holds the other back (D35). A
+  Slackware 16.0, 11 and 12 are built meanwhile, and none holds another back (D35). A
   waiting period inside one milestone, such as "five real upgrades", does not block
   building the next one.
 - A decision is settled by the author before the first task that depends on it.
@@ -765,6 +766,28 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
 
 The exit criteria are those of the design. The row is added only after a real run.
 
+## Milestone 12 - Breakage forecast
+
+Goal: before the upgrade of a run is confirmed, say which third-party packages it is
+expected to break and how each would be repaired, so that the user can postpone an
+upgrade that leaves rebuilds to do by hand. Only a change of the Python version is
+forecast (D6). The case that asked for it: Python 3.12 to 3.14 on 2026-12-07 (breakage
+journal, facts 232 and 240 to 244).
+
+- [x] Settle D6, and write the design (2026-12-09;
+      [docs/design/milestone-12-breakage-forecast.md](docs/design/milestone-12-breakage-forecast.md))
+- [ ] Write the plan
+- [ ] Build it, with tests with fakes in `make check`: the record of the user side, the
+      block of the ChangeLog step, and the forecast `_csb` packages in the build set of
+      the step `csb`
+- [ ] README, manual and man page
+- [ ] Author: run `sudo make check-root`
+- [ ] Author: a real run on the ELILO clone restored to its snapshot with Python 3.12,
+      from a text console (tty): the forecast before the question, a no that leaves the
+      upgrade pending, then a yes; record the facts and a breakage journal entry
+
+The exit criteria are those of the design.
+
 ## Support matrix
 
 The table has one row per configuration. The last column lists the milestones
@@ -795,9 +818,7 @@ Planned row: Slackware 16.0 (Milestone 10), not started. slackpkg+ has no row
 The author settles each decision before the first task that depends on it. A
 settled decision moves to the decision log.
 
-| # | Needed by | Decision |
-| --- | --- | --- |
-| D6 | not scheduled | Is breakage also predicted before the upgrade, from the ChangeLog and the libraries that third-party files need? Revisit when Milestone 1 closes. |
+No decision is open.
 
 ## Decision log
 
@@ -882,3 +903,4 @@ settled decision moves to the decision log.
 | 2026-12-06 | D42 (fact 214): fixed now, and released with the next version (not as a 0.1.1). When the breakage check after the upgrade does not finish, the warning of the summary says that it did not finish, and "Next" says to run `slack-update broken`, as which packages the upgrade broke is not known yet; it no longer says that the check found problems or tells to rebuild them. The run stays completed with warnings (exit 1). |
 | 2026-12-06 | D41 (option A): with versions in the names of `elilo.conf`, a run after the copy and the edit that slack-update gave, before a restart, checks the files of the edited entry: `ok` when they are right, `failed` when a line or a file is not. The entry still follows the package of `run-state` when each of its files is the old name or the new name of the advice (the directory of the old file, the name of the installed kernel or `initrd-VERSION.img`), and an old name had a version; a restart is not needed for that, as the package is in `run-state` only after an entry that followed it was seen booted, so `elilo.conf` was already read as ELILO reads it on this machine. Other names, or a new file that is not there, stay `unchecked`. Texts and tests now; a real run on the clone is the author's (done on 2026-12-07: fact 237). |
 | 2026-12-06 | D40 (yes): the tool understands of `elilo.conf` what ELILO 3.16 was seen to do. An `elilo-x86_64.conf` alone is read as `elilo.conf` (fact 220; with both, `elilo.conf`, fact 206); an image without an `append` of its own has the global one, for its `root=` (fact 223); the initrd of the image wins over a global one (fact 224); CRLF line ends are read when they are on every line (fact 225), and a file that mixes them stays not understood (the author's option A). The texts that name the file name the one that was read (option A, the real name). Texts and tests now; a real run on the clone with one of these files is the author's (done on 2026-12-07: facts 230 to 236). |
+| 2026-12-09 | D6: yes, inside a run. After `slackpkg update` and before "Continue with the upgrade?", the run forecasts the third-party packages that a change of the Python version in the new `pkglist` breaks (files under `pythonX.Y`, or a need of `libpythonX.Y`), grouped by how they are repaired, so that the user can postpone the upgrade. Libraries that the new packages no longer ship, the text of the ChangeLog, the tray and `check` are left out (the author chose this over the other two approaches of the design). The forecast `_csb` packages join the build set of the step `csb` of the same run. Design in `docs/design/milestone-12-breakage-forecast.md`; Milestone 12. |
