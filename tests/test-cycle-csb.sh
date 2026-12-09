@@ -992,4 +992,45 @@ assert_equal "a name with a dash: done" "done completed" "$(cs_result)"
 assert_equal "a name with a dash: built and installed" "-|1.0-1|new|done|-|csb--dash.log" "$(res -dash)"
 assert_equal "a name with a dash: in the package database" "-dash-1.0-x86_64-1_csb" "$(pkgs -dash)"
 
+# The forecast _csb packages join the build set of the same run, after the
+# answer y, once, and only when the Python version really changes.
+# py_lists OLD NEW - the stock list has python3 OLD.x now, and the programmed
+# update replaces it by one with python3 NEW.x.
+py_lists() {
+	local f="${R}/var/lib/slackpkg/pkglist"
+	printf 'slackware64 python3 %s.1 x86_64 1 python3-%s.1-x86_64-1 ./slackware64/d txz\n' "$1" "$1" >"${f}"
+	printf 'slackware64 python3 %s.1 x86_64 1 python3-%s.1-x86_64-1 ./slackware64/d txz\n' "$2" "$2" \
+		>"${FIXTURE}/pkglist.new"
+	program update run "{ printf 'Fri Nov 13 20:00:00 UTC 2026\\n%s\\n+----+\\n' '${NEW_ENTRY}'
+cat '${CHANGELOG}'; } >'${FIXTURE}/cl.tmp' && mv '${FIXTURE}/cl.tmp' '${CHANGELOG}'
+cp '${FIXTURE}/pkglist.new' '${f}'"
+}
+CIN_LINE='^  cinnamon +6\.8\.3-1 +-> +6\.8\.3-1 +broken$'
+csb_new
+py_lists 3.12 3.14
+csb_run $'y\n' --tmux-socket="${SOCKET}" --python-use=3.12:cinnamon-6.8.3-x86_64-1_csb
+assert_equal "forecast: cinnamon is rebuilt as broken" 1 "$(table | grep -cE "${CIN_LINE}")"
+
+csb_new
+py_lists 3.12 3.14
+csb_run $'y\n' --tmux-socket="${SOCKET}" --python-use=3.12:cinnamon-6.8.3-x86_64-1_csb --csb-broken=cinnamon
+assert_equal "forecast and --csb-broken: once" 1 "$(table | grep -cE '^  cinnamon ')"
+
+csb_new
+py_lists 3.14 3.14
+csb_run $'y\n' --tmux-socket="${SOCKET}" --python-use=3.14:
+assert_equal "no forecast, no rebuild" 0 "$(table | grep -cE '^  cinnamon ')"
+
+csb_new
+py_lists 3.12 3.14
+csb_repo_pkg "${CSB}" cinnamon 6.8.3 2
+csb_repo_commit "${CSB}" "Raise cinnamon"
+csb_run $'y\n' --tmux-socket="${SOCKET}" --python-use=3.12:cinnamon-6.8.3-x86_64-1_csb
+assert_equal "newer in csb wins" 1 "$(table | grep -cE '^  cinnamon +6\.8\.3-1 +-> +6\.8\.3-2 +update$')"
+
+csb_new
+py_lists 3.12 3.14
+csb_run $'n\n' --tmux-socket="${SOCKET}" --python-use=3.12:cinnamon-6.8.3-x86_64-1_csb
+assert_equal "forecast, answer n: no csb step" 0 "$(table | grep -cE '^  cinnamon ')"
+
 finish

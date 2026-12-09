@@ -1953,7 +1953,7 @@ ROOT_LESS_PROMPT='?e(END) q\: continue:Lines %lt-%lb of %L - Space\: next page, 
 # and cancelled the run. New entries mark the upgrade as pending before they
 # are shown, so that a run stopped from here on leaves it marked.
 root_step_changelog() {
-	local file=${RUN_DIR}/changelog-new
+	local file=${RUN_DIR}/changelog-new name
 	[ -z "${RUN_STOP}" ] || return 1
 	root_changelog_new "${file}"
 	if [ -s "${file}" ]; then
@@ -1975,6 +1975,14 @@ root_step_changelog() {
 		fi
 		return 1
 	fi
+	# The forecast _csb packages join the build set of the step csb, as the
+	# names of --csb-broken do (after the answer y only, each name once).
+	for name in "${ROOT_FORECAST_CSB[@]}"; do
+		case " ${RUN_CSB_BROKEN[*]} " in
+		*" ${name} "*) ;;
+		*) RUN_CSB_BROKEN+=("${name}") ;;
+		esac
+	done
 	if root_signal_seen; then
 		root_stop cancelled update "stopped by a signal"
 		return 1
