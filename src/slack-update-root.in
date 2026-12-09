@@ -1156,8 +1156,9 @@ RUN_TMUX_SOCKET=""
 declare -a RUN_CSB_BROKEN=()
 # From the front end, for the breakage forecast (D6): RUN_PY_STATE is none
 # (no --python-use=), unfinished (the breakage check before the run did not
-# finish) or given; when given, RUN_PY_VERSION is the installed Python X.Y and
-# RUN_PY_USERS the full names of the third-party packages that use it.
+# finish), unreadable (its Python data could not be read) or given; when
+# given, RUN_PY_VERSION is the installed Python X.Y and RUN_PY_USERS the full
+# names of the third-party packages that use it.
 RUN_PY_STATE=none
 RUN_PY_VERSION=""
 declare -a RUN_PY_USERS=()
@@ -1227,10 +1228,11 @@ ROOT_CSB_CMD=""
 ROOT_CSB_COUNTS=""
 
 # root_python_use VALUE - read the value of --python-use= into RUN_PY_STATE,
-# RUN_PY_VERSION and RUN_PY_USERS: "unfinished", or X.Y: (X.Y two numbers
-# separated by a dot) followed by full package names separated by commas, each
-# of letters, digits and . _ + - with at least three -, possibly none. Return
-# 1 for anything else. The names are only shown and compared, never opened.
+# RUN_PY_VERSION and RUN_PY_USERS: "unfinished", "unreadable", or X.Y: (X.Y
+# two numbers separated by a dot) followed by full package names separated by
+# commas, each of letters, digits and . _ + - with at least three -, possibly
+# none. Return 1 for anything else. The names are only shown and compared,
+# never opened.
 root_python_use() {
 	local value=$1 name version list
 	local re_value='^([0-9]+\.[0-9]+):([A-Za-z0-9._+-]+(,[A-Za-z0-9._+-]+)*)?$'
@@ -1238,8 +1240,8 @@ root_python_use() {
 	# A newline would end the read below: refuse it first.
 	case "${value}" in
 	*$'\n'*) return 1 ;;
-	unfinished)
-		RUN_PY_STATE=unfinished
+	unfinished | unreadable)
+		RUN_PY_STATE=${value}
 		RUN_PY_VERSION=""
 		RUN_PY_USERS=()
 		return 0
@@ -1798,20 +1800,39 @@ root_forecast_python_new() {
 	return 0
 }
 
+# root_forecast_python3_lines - print the lines that slackpkg 15's
+# mkregex_blacklist (/usr/libexec/slackpkg/core-functions.sh) matches the
+# blacklist against, for the name python3: every line of pkglist whose second
+# field is python3, whatever its first field (a repository of slackpkg+ too),
+# and one line per installed python3 package, as pkglist.awk renders a record
+# of ${ROOT}/var/log/packages: "local python3 VERSION ARCH BUILD FULLNAME
+# ${ROOT}/var/log/packages tgz", ROOT being CY_ROOT here. Only the records of
+# the package database are read, by name; none is opened.
+root_forecast_python3_lines() {
+	local record
+	awk '$2 == "python3"' "${CY_SLACKPKG_LIB}/pkglist" 2>/dev/null
+	for record in "${CY_PKG_DB}"/python3-*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		[ "${PK_NAME}" = python3 ] || continue
+		printf 'local %s %s %s %s %s %s tgz\n' "${PK_NAME}" "${PK_VERSION}" \
+			"${PK_ARCH}" "${PK_BUILD}" "${record##*/}" "${CY_ROOT}/var/log/packages"
+	done
+}
+
 # root_forecast_blacklisted - succeed when /etc/slackpkg/blacklist blacklists
-# python3, read as mkregex_blacklist of slackpkg 15 reads it
-# (/usr/libexec/slackpkg/core-functions.sh): each line trimmed, blank lines and
-# # lines dropped, the rest wrapped in single spaces, a mirror directory such
-# as slackware64/ made "^DIR ", any other NAME/ (a series) made
-# " \./slackware64/NAME$", and the result matched with grep -E against fields
-# 1 to 7 of the stock lines of python3 in pkglist. A blacklist that is missing
-# or cannot be read blacklists nothing; so does one that grep cannot read as
-# regular expressions, as in slackpkg.
+# python3, read as mkregex_blacklist of slackpkg 15 reads it: each line
+# trimmed, blank lines and # lines dropped, the rest wrapped in single spaces,
+# a mirror directory such as slackware64/ made "^DIR ", any other NAME/ (a
+# series) made " \./slackware64/NAME$", and the result matched with grep -E
+# against fields 1 to 7 of the lines of root_forecast_python3_lines. A line
+# that matches blacklists the name python3 entirely, as in slackpkg. A
+# blacklist that is missing or cannot be read blacklists nothing; so does one
+# that grep cannot read as regular expressions, as in slackpkg.
 root_forecast_blacklisted() {
 	local blacklist=${CY_ETC}/slackpkg/blacklist
 	[ -f "${blacklist}" ] && [ -r "${blacklist}" ] || return 1
-	awk -v first="${CY_STOCK_FIRST}" '$1 ~ first && $2 == "python3"' \
-		"${CY_SLACKPKG_LIB}/pkglist" 2>/dev/null | cut -d ' ' -f 1-7 |
+	root_forecast_python3_lines | cut -d ' ' -f 1-7 |
 		grep -q -E -f <(sed -E 's,(^[[:blank:]]+|[[:blank:]]+$),,
 			/(^#|^$)/d
 			s,^, ,
@@ -1841,12 +1862,13 @@ root_forecast_names() {
 # error. Set ROOT_FORECAST_CSB to the package names of the forecast _csb
 # packages, empty unless a change is forecast. Always return 0.
 root_forecast() {
-	local out=$1 block="" group full old=${RUN_PY_VERSION} count
+	local out=$1 block="" group full old=${RUN_PY_VERSION} count rc
 	local -a sbo=() csb=() other=() names=()
 	ROOT_FORECAST_CSB=()
 	case "${RUN_PY_STATE}" in
 	none) block="Breakage forecast: not made (the front end gave no Python data)." ;;
 	unfinished) block="Breakage forecast: not made (the breakage check before the upgrade did not finish)." ;;
+	unreadable) block="Breakage forecast: not made (the Python data of the breakage check before the upgrade could not be read)." ;;
 	*)
 		if root_forecast_blacklisted; then
 			block="Breakage forecast: none (python3 is blacklisted in /etc/slackpkg/blacklist, so slackpkg does not upgrade it)."
@@ -1882,8 +1904,15 @@ root_forecast() {
 				# The advice sets the SB_ variables: in a command substitution,
 				# as broken_advice calls it. Its status says only what it printed.
 				mapfile -t names < <(printf '%s\n' "${sbo[@]}" | LC_ALL=C sort -u)
+				rc=0
 				group=$(sbo_advice_block "To rebuild by hand after the upgrade (SBo), run as root:" \
-					0 1 "${names[@]}") || true
+					0 1 "${names[@]}") || rc=$?
+				# An unusable copy gives no command: no header that reads
+				# like one, the names as in the other groups, and the reason
+				# (the last line of the block).
+				if [ "${rc}" -eq 1 ] && [ -n "${group}" ]; then
+					group="To rebuild by hand after the upgrade (SBo):"$'\n'"$(root_forecast_names "${sbo[@]}")"$'\n'"${group##*$'\n'}"
+				fi
 			fi
 			[ -n "${group}" ] ||
 				group="To rebuild by hand after the upgrade (SBo):"$'\n'"$(root_forecast_names "${sbo[@]}")"

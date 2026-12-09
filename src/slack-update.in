@@ -2963,9 +2963,10 @@ upgrade_broken() {
 
 # upgrade_python_use FILE - print the value of --python-use= from the Python
 # file of the breakage check before the upgrade (see broken_scan): X.Y: and
-# the full package names separated by commas, or "unfinished" when FILE is
-# missing, its first line is not python=X.Y, or a name is not one the root
-# phase accepts (letters, digits and . _ + -, with at least three -).
+# the full package names separated by commas; "unfinished" when FILE is
+# missing or its first line is not python=X.Y; "unreadable" when a name is
+# not one the root phase accepts (letters, digits and . _ + -, with at least
+# three -).
 upgrade_python_use() {
 	local line version names="" re_name='^[A-Za-z0-9._+-]+$'
 	local -a lines=()
@@ -2977,7 +2978,7 @@ upgrade_python_use() {
 	version=${BASH_REMATCH[1]}
 	for line in "${lines[@]:1}"; do
 		if [[ ! "${line}" =~ ${re_name} ]] || [[ "${line}" != *-*-*-* ]]; then
-			printf 'unfinished\n'
+			printf 'unreadable\n'
 			return 0
 		fi
 		names+=${names:+,}${line}

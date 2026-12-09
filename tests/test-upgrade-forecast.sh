@@ -210,6 +210,16 @@ run_with $'y\ny\n\n' upgrade
 assert_contains "a check that did not finish: the question" "Continue without the comparison?" "${OUT}"
 assert_equal "a check that did not finish" "--python-use=unfinished" "$(python_use)"
 
+# --- a record whose name is not a full package name: unreadable ---
+new_upgrade
+pkg_add xapp_SBo usr/lib64/python3.12/xapp/__init__.py
+# No line of the blacklist covers the odd tag: the pre-flight asks first.
+run_with $'y\n'"${ANSWERS_OK}" upgrade
+assert_equal "a name the root phase would refuse: unreadable" "--python-use=unreadable" "$(python_use)"
+assert_contains "a name the root phase would refuse: the root phase says so" \
+	"Breakage forecast: not made (the Python data of the breakage check before the upgrade could not be read)." \
+	"${OUT}"
+
 # --- python3 cannot be run: the check did not finish ---
 new_upgrade
 printf 'exit 1\n' >"${FIXTURE}/bin/python3"

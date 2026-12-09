@@ -183,13 +183,15 @@ assert_equal "change: names sorted and joined" "  libpeas, xapp" \
 # --- an _SBo package with sbopkg, and a local copy that cannot be used ---
 new_run
 export SLACK_UPDATE_SBOPKG="${tests_dir}/fake-sbopkg.sh"
-run_with $'n\n' "--python-use=3.12:libpeas-1.38.1-x86_64-1_SBo"
+pkg_add xapp-3.4.3-x86_64-1_SBo usr/lib64/python3.12/xapp/__init__.py
+run_with $'n\n' "--python-use=3.12:xapp-3.4.3-x86_64-1_SBo,libpeas-1.38.1-x86_64-1_SBo"
 unset SLACK_UPDATE_SBOPKG
-assert_contains "change: SBo with sbopkg: the header" \
-	"To rebuild by hand after the upgrade (SBo), run as root:" "${OUT}"
-assert_equal "change: SBo with sbopkg, no copy: the name stays" "  libpeas" \
-	"$(after "To rebuild by hand after the upgrade (SBo), run as root:")"
-assert_contains "change: SBo with sbopkg, no copy: the reason" "No rebuild command: " "${OUT}"
+assert_equal "change: SBo with sbopkg, no copy: no header of a command" 0 \
+	"$(printf '%s\n' "${OUT}" | grep -c 'run as root:')"
+assert_equal "change: SBo with sbopkg, no copy: the names stay" "  libpeas, xapp" \
+	"$(after "To rebuild by hand after the upgrade (SBo):")"
+assert_equal "change: SBo with sbopkg, no copy: the reason follows" "No rebuild command: " \
+	"$(after "  libpeas, xapp" | cut -c 1-20)"
 
 # --- an _SBo package with sbopkg and a local copy: the command of broken ---
 new_run
@@ -230,6 +232,13 @@ run_with $'n\n' --python-use=unfinished
 assert_equal "unfinished" \
 	"Breakage forecast: not made (the breakage check before the upgrade did not finish)." \
 	"$(forecast_of)"
+
+new_run
+run_with $'n\n' --python-use=unreadable
+assert_equal "unreadable" \
+	"Breakage forecast: not made (the Python data of the breakage check before the upgrade could not be read)." \
+	"$(forecast_of)"
+assert_equal "unreadable: no still cancels" "cancelled update" "$(state_get state) $(state_get step)"
 
 new_run
 run_with $'n\n'
@@ -288,13 +297,31 @@ for line in python '#python3' a/ patches/ 'python3-3\.14.*-x86_64-2' '  python3	
 	assert_equal "not blacklisted: '${line}'" "${CHANGE}" "$(forecast_of)"
 done
 
+# The installed record counts, as pkglist.awk renders it for slackpkg.
+new_run
+pkg_add python3-3.12.16-x86_64-1 usr/lib64/python3.12/os.py
+printf '%s\n' 'python3-3\.12\.16-x86_64-1' >>"${R}/etc/slackpkg/blacklist"
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "blacklisted: the installed package" "${BLACKLISTED}" "$(forecast_of)"
+
+new_run
+printf '%s\n' 'python3-3\.12\.16-x86_64-1' >>"${R}/etc/slackpkg/blacklist"
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "not blacklisted: the installed version, not installed" "${CHANGE}" "$(forecast_of)"
+
+# A line of a repository of slackpkg+ that matches blacklists the name too.
+new_run "${PY314}" "myrepo python3 3.15.0 x86_64 1 python3-3.15.0-x86_64-1 ./myrepo txz"
+printf '%s\n' 'python3-3\.15\.0-x86_64-1' >>"${R}/etc/slackpkg/blacklist"
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "blacklisted: a slackpkg+ line" "${BLACKLISTED}" "$(forecast_of)"
+
 # --- bad arguments ---
 for arg in --python-use=3.12 --python-use= --python-use=:a-1-x86_64-1 \
 	--python-use=3:a-1-x86_64-1 --python-use=3.12.1:a-1-x86_64-1 \
 	"--python-use=3.12:a b-1-x86_64-1" --python-use=3.12:a/b-1-x86_64-1 \
 	$'--python-use=3.12:a-1-x86_64-1\nb' $'--python-use=3.12\n:a-1-x86_64-1' \
 	--python-use=3.12:a-1-x86_64 --python-use=3.12:a-1-x86_64-1,,b-1-x86_64-1 \
-	--python-use=Unfinished; do
+	--python-use=Unfinished --python-use=unreadable:; do
 	new_run
 	run_with $'n\n' "${arg}"
 	assert_equal "bad argument: ${arg//$'\n'/\\n}" 64 "${STATUS}"
