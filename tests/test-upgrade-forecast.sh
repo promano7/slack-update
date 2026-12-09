@@ -220,6 +220,12 @@ assert_contains "a name the root phase would refuse: the root phase says so" \
 	"Breakage forecast: not made (the Python data of the breakage check before the upgrade could not be read)." \
 	"${OUT}"
 
+# --- a record whose package part is empty: unreadable ---
+new_upgrade
+pkg_add -1-x86_64-1_csb usr/lib64/python3.12/x/__init__.py
+run_with "${ANSWERS_OK}" upgrade
+assert_equal "an empty package part: unreadable" "--python-use=unreadable" "$(python_use)"
+
 # --- python3 cannot be run: the check did not finish ---
 new_upgrade
 printf 'exit 1\n' >"${FIXTURE}/bin/python3"

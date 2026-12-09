@@ -994,10 +994,11 @@ assert_equal "a name with a dash: in the package database" "-dash-1.0-x86_64-1_c
 
 # The forecast _csb packages join the build set of the same run, after the
 # answer y, once, and only when the Python version really changes.
-# py_lists OLD NEW - the stock list has python3 OLD.x now, and the programmed
-# update replaces it by one with python3 NEW.x.
+# py_lists OLD NEW - python3 OLD.1 is installed, the stock list has it now,
+# and the programmed update replaces it by one with python3 NEW.1.
 py_lists() {
 	local f="${R}/var/lib/slackpkg/pkglist"
+	pkg_add "python3-$1.1-x86_64-1" usr/lib64/python3/os.py
 	printf 'slackware64 python3 %s.1 x86_64 1 python3-%s.1-x86_64-1 ./slackware64/d txz\n' "$1" "$1" >"${f}"
 	printf 'slackware64 python3 %s.1 x86_64 1 python3-%s.1-x86_64-1 ./slackware64/d txz\n' "$2" "$2" \
 		>"${FIXTURE}/pkglist.new"

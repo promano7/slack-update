@@ -1230,9 +1230,10 @@ ROOT_CSB_COUNTS=""
 # root_python_use VALUE - read the value of --python-use= into RUN_PY_STATE,
 # RUN_PY_VERSION and RUN_PY_USERS: "unfinished", "unreadable", or X.Y: (X.Y
 # two numbers separated by a dot) followed by full package names separated by
-# commas, each of letters, digits and . _ + - with at least three -, possibly
-# none. Return 1 for anything else. The names are only shown and compared,
-# never opened.
+# commas, each of letters, digits and . _ + - with at least three - and a
+# package part (the text before the last three -) that is not empty,
+# possibly none. Return 1 for anything else. The names are only shown and
+# compared, never opened.
 root_python_use() {
 	local value=$1 name version list
 	local re_value='^([0-9]+\.[0-9]+):([A-Za-z0-9._+-]+(,[A-Za-z0-9._+-]+)*)?$'
@@ -1252,7 +1253,7 @@ root_python_use() {
 	list=${BASH_REMATCH[2]}
 	[ -z "${list}" ] || IFS=, read -r -a names <<<"${list}"
 	for name in "${names[@]}"; do
-		[[ ${name} == *-*-*-* ]] || return 1
+		[[ ${name} == *-*-*-* ]] && [ -n "${name%-*-*-*}" ] || return 1
 	done
 	RUN_PY_STATE=given
 	RUN_PY_VERSION=${version}
@@ -1800,6 +1801,45 @@ root_forecast_python_new() {
 	return 0
 }
 
+# root_forecast_python_installed - check the Python X.Y that the breakage
+# check before the upgrade found (RUN_PY_VERSION) against the major.minor of
+# the installed python3 package: the breakage check runs the python3 of the
+# user's PATH, which may not be the system's. Only the names of the records
+# of the package database are read; none is opened. Return 1 with
+# ROOT_FORECAST_WHY set when no python3 package is installed, the version of
+# one cannot be read, the installed ones have more than one major.minor, or
+# it is not RUN_PY_VERSION.
+root_forecast_python_installed() {
+	local record found="Python ${RUN_PY_VERSION}"
+	local -a versions=()
+	ROOT_FORECAST_WHY=""
+	for record in "${CY_PKG_DB}"/python3-*; do
+		[ -f "${record}" ] || continue
+		cycle_pkg_split "${record##*/}"
+		[ "${PK_NAME}" = python3 ] || continue
+		if [[ ! ${PK_VERSION} =~ ^([0-9]+\.[0-9]+) ]]; then
+			ROOT_FORECAST_WHY="the breakage check found ${found}, but the version of the installed python3 package cannot be read"
+			return 1
+		fi
+		versions+=("${BASH_REMATCH[1]}")
+	done
+	if [ "${#versions[@]}" -eq 0 ]; then
+		ROOT_FORECAST_WHY="the breakage check found ${found}, but no python3 package is installed"
+		return 1
+	fi
+	mapfile -t versions < <(printf '%s\n' "${versions[@]}" | LC_ALL=C sort -u -V)
+	if [ "${#versions[@]}" -gt 1 ]; then
+		printf -v record '%s, ' "${versions[@]}"
+		ROOT_FORECAST_WHY="the breakage check found ${found}, but python3 is installed at more than one version: ${record%, }"
+		return 1
+	fi
+	if [ "${versions[0]}" != "${RUN_PY_VERSION}" ]; then
+		ROOT_FORECAST_WHY="the breakage check found ${found}, but the installed python3 package is ${versions[0]}"
+		return 1
+	fi
+	return 0
+}
+
 # root_forecast_python3_lines - print the lines that slackpkg 15's
 # mkregex_blacklist (/usr/libexec/slackpkg/core-functions.sh) matches the
 # blacklist against, for the name python3: every line of pkglist whose second
@@ -1832,6 +1872,9 @@ root_forecast_python3_lines() {
 root_forecast_blacklisted() {
 	local blacklist=${CY_ETC}/slackpkg/blacklist
 	[ -f "${blacklist}" ] && [ -r "${blacklist}" ] || return 1
+	# In the last line of the sed, which rewrites a series NAME/ as
+	# " \./slackware64/NAME$", slackware64 stands for slackpkg's $PKGMAIN,
+	# which is slackware64 on the x86_64 systems this tool supports.
 	root_forecast_python3_lines | cut -d ' ' -f 1-7 |
 		grep -q -E -f <(sed -E 's,(^[[:blank:]]+|[[:blank:]]+$),,
 			/(^#|^$)/d
@@ -1852,8 +1895,9 @@ root_forecast_names() {
 }
 
 # root_forecast OUT - the breakage forecast (D6): compare the Python version
-# that the front end found installed (RUN_PY_VERSION) with the one of python3
-# in the new pkglist, and when it changes name the third-party packages that
+# that the breakage check of the front end found (RUN_PY_VERSION), once it
+# matches the installed python3 package, with the one of python3 in the new
+# pkglist, and when it changes name the third-party packages that
 # use it (RUN_PY_USERS), grouped by how they are repaired after the upgrade:
 # the rebuild advice of broken for _SBo packages, the step csb for _csb
 # packages, and a rebuild from their source for the others. Otherwise one
@@ -1872,6 +1916,8 @@ root_forecast() {
 	*)
 		if root_forecast_blacklisted; then
 			block="Breakage forecast: none (python3 is blacklisted in /etc/slackpkg/blacklist, so slackpkg does not upgrade it)."
+		elif ! root_forecast_python_installed; then
+			block="Breakage forecast: not made (${ROOT_FORECAST_WHY})."
 		elif ! root_forecast_python_new; then
 			block="Breakage forecast: not made (${ROOT_FORECAST_WHY})."
 		elif [ "${ROOT_FORECAST_NEW}" = "${old}" ]; then
@@ -1913,6 +1959,12 @@ root_forecast() {
 				if [ "${rc}" -eq 1 ] && [ -n "${group}" ]; then
 					group="To rebuild by hand after the upgrade (SBo):"$'\n'"$(root_forecast_names "${sbo[@]}")"$'\n'"${group##*$'\n'}"
 				fi
+				# A usable copy with no command for any of them: the same
+				# header without "run as root", then "No command for:" and
+				# the names with their reasons.
+				if [ "${rc}" -eq 2 ] && [ -n "${group}" ]; then
+					group="To rebuild by hand after the upgrade (SBo):"$'\n'"${group#*$'\n'}"
+				fi
 			fi
 			[ -n "${group}" ] ||
 				group="To rebuild by hand after the upgrade (SBo):"$'\n'"$(root_forecast_names "${sbo[@]}")"
@@ -1948,10 +2000,13 @@ ROOT_LESS_PROMPT='?e(END) q\: continue:Lines %lt-%lb of %L - Space\: next page, 
 
 # root_step_changelog - show the new ChangeLog entries, with less when
 # standard output is a terminal (LESSSECURE=1: no shell escape as root),
-# and ask whether to continue. Succeed when the user says yes. Only q leaves
-# less: with -e a Space or Enter too many at the end went on to the question
-# and cancelled the run. New entries mark the upgrade as pending before they
-# are shown, so that a run stopped from here on leaves it marked.
+# then the breakage forecast (root_forecast, also kept in the run directory
+# as breakage-forecast), and ask whether to continue. Succeed when the user
+# says yes; after a yes the forecast _csb packages (ROOT_FORECAST_CSB) are
+# appended to RUN_CSB_BROKEN, each once, so that the step csb rebuilds them.
+# Only q leaves less: with -e a Space or Enter too many at the end went on to
+# the question and cancelled the run. New entries mark the upgrade as pending
+# before they are shown, so that a run stopped from here on leaves it marked.
 root_step_changelog() {
 	local file=${RUN_DIR}/changelog-new name
 	[ -z "${RUN_STOP}" ] || return 1

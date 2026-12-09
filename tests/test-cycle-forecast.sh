@@ -44,7 +44,8 @@ QUESTION="Continue with the upgrade? [y/n]"
 
 # new_run [LINE...] - a fresh fixture whose pkglist has python3 3.12.16, and
 # whose update brings one ChangeLog entry and a pkglist of the LINEs (by
-# default python3 3.14.10). The packages of USERS are installed.
+# default python3 3.14.10). The packages of USERS and python3 3.12.16 are
+# installed.
 new_run() {
 	cycle_fixture_new
 	PKGS="${R}/var/lib/pkgtools/packages"
@@ -57,6 +58,7 @@ new_run() {
 	pkg_add libpeas-1.38.1-x86_64-1_SBo usr/lib64/libpeas-1.0.so.0
 	pkg_add cinnamon-6.8.4-x86_64-1_csb usr/lib/python3.12/site-packages/cinnamon.py
 	pkg_add mytool-1.0-x86_64-1 usr/bin/mytool
+	pkg_add python3-3.12.16-x86_64-1 usr/lib64/python3.12/os.py
 	export FAKE_SLACKPKG_DIR="${FIXTURE}/fake"
 	rm -rf "${FAKE_SLACKPKG_DIR}"
 	mkdir -p "${FAKE_SLACKPKG_DIR}"
@@ -70,6 +72,16 @@ cat '${CHANGELOG}'; } >'${FIXTURE}/cl.tmp' && mv '${FIXTURE}/cl.tmp' '${CHANGELO
 cp '${FIXTURE}/pkglist.new' '${PKGLIST}'"
 	program clean-system.1 stdout $'Looking for packages to remove. Please wait... DONE\n\nNo packages match the pattern for clean-system\n'
 	program clean-system.1 status 20
+}
+
+# py_installed RECORD... - the installed python3 packages are the RECORDs
+# (none without one).
+py_installed() {
+	local record
+	rm -f "${PKGS}"/python3-*
+	for record in "$@"; do
+		pkg_add "${record}" usr/lib64/python3/os.py
+	done
 }
 
 # program SUB EXT CONTENT - write a file of the programmed fake.
@@ -213,6 +225,7 @@ assert_equal "change: SBo with sbopkg: no error" "" "${ERR}"
 # --- the same version ---
 new_run "${PY314}"
 printf '%s\n' "${PY314}" >"${PKGLIST}"
+py_installed python3-3.14.10-x86_64-1
 run_with $'n\n' "--python-use=3.14:cinnamon-6.8.4-x86_64-1_csb"
 assert_equal "same version" \
 	"Breakage forecast: none (python3 stays at 3.14; only a change of the Python version is forecast)." \
@@ -305,9 +318,10 @@ run_with $'n\n' "--python-use=3.12:${USERS}"
 assert_equal "blacklisted: the installed package" "${BLACKLISTED}" "$(forecast_of)"
 
 new_run
+py_installed python3-3.12.18-x86_64-1
 printf '%s\n' 'python3-3\.12\.16-x86_64-1' >>"${R}/etc/slackpkg/blacklist"
 run_with $'n\n' "--python-use=3.12:${USERS}"
-assert_equal "not blacklisted: the installed version, not installed" "${CHANGE}" "$(forecast_of)"
+assert_equal "not blacklisted: a version that is not installed" "${CHANGE}" "$(forecast_of)"
 
 # A line of a repository of slackpkg+ that matches blacklists the name too.
 new_run "${PY314}" "myrepo python3 3.15.0 x86_64 1 python3-3.15.0-x86_64-1 ./myrepo txz"
@@ -315,13 +329,92 @@ printf '%s\n' 'python3-3\.15\.0-x86_64-1' >>"${R}/etc/slackpkg/blacklist"
 run_with $'n\n' "--python-use=3.12:${USERS}"
 assert_equal "blacklisted: a slackpkg+ line" "${BLACKLISTED}" "$(forecast_of)"
 
+# --- the Python of the breakage check against the installed python3 ---
+# The breakage check runs the python3 of the user's PATH, which may not be
+# the system's (conda, pyenv, ~/.local/bin).
+new_run
+run_with $'n\n' "--python-use=3.11:"
+assert_equal "another Python: a change" \
+	"Breakage forecast: not made (the breakage check found Python 3.11, but the installed python3 package is 3.12)." \
+	"$(forecast_of)"
+assert_equal "another Python: a change: kept in the run directory" "$(forecast_of)" \
+	"$(cat "$(run_dirs)/breakage-forecast")"
+
+new_run "${PY314}"
+run_with $'n\n' "--python-use=3.14:"
+assert_equal "another Python: no change" \
+	"Breakage forecast: not made (the breakage check found Python 3.14, but the installed python3 package is 3.12)." \
+	"$(forecast_of)"
+
+new_run
+py_installed
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "no python3 installed" \
+	"Breakage forecast: not made (the breakage check found Python 3.12, but no python3 package is installed)." \
+	"$(forecast_of)"
+
+new_run
+py_installed
+pkg_add python3-pyinotify-0.9.6-x86_64-2_csb usr/lib64/python3.12/pyinotify.py
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "no python3 installed: another name that starts with python3-" \
+	"Breakage forecast: not made (the breakage check found Python 3.12, but no python3 package is installed)." \
+	"$(forecast_of)"
+
+new_run
+py_installed python3-3.12.16-x86_64-1 python3-3.14.10-x86_64-1
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "python3 installed at two versions" \
+	"Breakage forecast: not made (the breakage check found Python 3.12, but python3 is installed at more than one version: 3.12, 3.14)." \
+	"$(forecast_of)"
+
+new_run
+py_installed python3-3.12.16-x86_64-1 python3-3.12.18-x86_64-1
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "python3 installed twice at one major.minor" "${CHANGE}" "$(forecast_of)"
+
+new_run
+py_installed python3-3-x86_64-1
+run_with $'n\n' "--python-use=3.12:${USERS}"
+assert_equal "an installed version that cannot be read" \
+	"Breakage forecast: not made (the breakage check found Python 3.12, but the version of the installed python3 package cannot be read)." \
+	"$(forecast_of)"
+
+# A blacklisted python3 is not upgraded, whatever the breakage check found.
+new_run
+printf 'python3\n' >>"${R}/etc/slackpkg/blacklist"
+run_with $'n\n' "--python-use=3.11:"
+assert_equal "another Python, python3 blacklisted" "${BLACKLISTED}" "$(forecast_of)"
+
+# --- an _SBo package that the local copy has no SlackBuild for ---
+new_run
+mkdir -p "${R}/etc/sbopkg/repos.d"
+: >"${R}/etc/sbopkg/blacklist"
+printf 'REPO_NAME=${REPO_NAME:-SBo-git}\nREPO_BRANCH=${REPO_BRANCH:-current}\n' \
+	>"${R}/etc/sbopkg/sbopkg.conf"
+printf '%s\n' 'SBo-git current "SBo git repository" _SBo git https://github.com/Ponce/slackbuilds.git@current ""' \
+	>"${R}/etc/sbopkg/repos.d/60-test.repo"
+sbo_repo_pkg "${R}/var/lib/sbopkg/SBo-git" libraries libpeas 1.38.1 1
+sbo_git_repo "${R}/var/lib/sbopkg/SBo-git" current
+pkg_add xapp-3.4.3-x86_64-1_SBo usr/lib64/python3.12/xapp/__init__.py
+export SLACK_UPDATE_SBOPKG="${tests_dir}/fake-sbopkg.sh"
+run_with $'n\n' "--python-use=3.12:xapp-3.4.3-x86_64-1_SBo"
+unset SLACK_UPDATE_SBOPKG
+assert_equal "SBo, no command: no header of a command" 0 \
+	"$(printf '%s\n' "${OUT}" | grep -c 'run as root:')"
+assert_equal "SBo, no command: the header" "No command for:" \
+	"$(after "To rebuild by hand after the upgrade (SBo):")"
+assert_contains "SBo, no command: the name and its reason" "  xapp: " "$(after "No command for:")"
+assert_equal "SBo, no command: no error" "" "${ERR}"
+
 # --- bad arguments ---
 for arg in --python-use=3.12 --python-use= --python-use=:a-1-x86_64-1 \
 	--python-use=3:a-1-x86_64-1 --python-use=3.12.1:a-1-x86_64-1 \
 	"--python-use=3.12:a b-1-x86_64-1" --python-use=3.12:a/b-1-x86_64-1 \
 	$'--python-use=3.12:a-1-x86_64-1\nb' $'--python-use=3.12\n:a-1-x86_64-1' \
 	--python-use=3.12:a-1-x86_64 --python-use=3.12:a-1-x86_64-1,,b-1-x86_64-1 \
-	--python-use=Unfinished --python-use=unreadable:; do
+	--python-use=Unfinished --python-use=unreadable: --python-use=3.12:-1-x86_64-1_csb \
+	--python-use=3.12:a-1-x86_64-1,-1-x86_64-1; do
 	new_run
 	run_with $'n\n' "${arg}"
 	assert_equal "bad argument: ${arg//$'\n'/\\n}" 64 "${STATUS}"
