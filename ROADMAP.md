@@ -727,6 +727,10 @@ make targets of its own. The design is
       test machine and on the ELILO clone (2026-12-07, facts 238 to 244)
 - [x] Author: tag `v0.2.0` and push it (2026-12-07, at `0dd91b0`); clone the public
       repository at the tag, build it and install it in a staging directory (fact 245)
+- [ ] Check the release commit of 0.3.0 (Milestone 12, D6) as "Making a release" says,
+      on the test machine and on the ELILO clone
+- [ ] Author: tag `v0.3.0` and push it; clone the public repository at the tag, build
+      it and install it in a staging directory
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
@@ -765,6 +769,12 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       built on 2026-12-06
 - [x] Add the ELILO row to the gate (`cycle_gate`) and to the support matrix (the gate on
       2026-12-01, Task 8; the row on 2026-12-05)
+- [ ] Later (the author, 2026-12-12): with versions in the names of `elilo.conf`, the
+      edit made before the copy. When the user edits `elilo.conf`, runs slack-update and
+      only then copies the files, `run-state` loses the package that the entry followed,
+      so no run says `ok` before a restart; the `cmp` commands of the advice still check
+      the copy. D41 left it so, as the advice says to copy first. Doing it means taking
+      the new names of the advice as followed before the files they name are copied
 
 The exit criteria are those of the design. The row is added only after a real run.
 
