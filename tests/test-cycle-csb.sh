@@ -1018,8 +1018,13 @@ assert_equal "forecast: cinnamon is rebuilt as broken" 1 "$(table | grep -cE "${
 
 csb_new
 py_lists 3.12 3.14
-csb_run $'y\n' --tmux-socket="${SOCKET}" --python-use=3.12:cinnamon-6.8.3-x86_64-1_csb --csb-broken=cinnamon
-assert_equal "forecast and --csb-broken: once" 1 "$(table | grep -cE '^  cinnamon ')"
+csb_run $'y\ny\n' --tmux-socket="${SOCKET}" --python-use=3.12:cinnamon-6.8.3-x86_64-1_csb --csb-broken=cinnamon
+# The build set holds each name once whatever RUN_CSB_BROKEN has, so this guards
+# what the user sees: one line, as broken, and one build after the second yes.
+assert_equal "forecast and --csb-broken: one line" 1 "$(table | grep -cE '^  cinnamon ')"
+assert_equal "forecast and --csb-broken: as broken" 1 "$(table | grep -cE "${CIN_LINE}")"
+assert_equal "forecast and --csb-broken: one build" "6.8.3-1|6.8.3-1|broken|done|-|csb-cinnamon.log" \
+	"$(res cinnamon)"
 
 csb_new
 py_lists 3.14 3.14

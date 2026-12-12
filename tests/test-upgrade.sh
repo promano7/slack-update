@@ -996,6 +996,38 @@ summary=1" "$(cat "${USER_STATE}/upgrade-exit" 2>/dev/null)"
 assert_equal "Ctrl+C in the breakage check after: exit 1" 1 "${STATUS}"
 assert_equal "Ctrl+C in the breakage check after: the check still runs" 2 \
 	"$(cat "${FAKE_SLACKPKG_DIR}/check-updates.count")"
+# The same in a cancelled run (D42): the summary says the run was cancelled and that
+# the check did not finish, and claims no problems.
+new_upgrade
+program install-new status 1
+program install-new stdout $'DIALOG ERROR\n'
+program install-new run "printf 'kill -INT 0\\n' >'$(ldd_key /usr/bin/foo).run'"
+printf '%s' "${ANSWERS_OK}" >"${FIXTURE}/answers"
+set -m
+"${SLACK_UPDATE}" upgrade <"${FIXTURE}/answers" >"${FIXTURE}/bg.out" 2>"${FIXTURE}/bg.err" &
+BG=$!
+set +m
+wait "${BG}"
+STATUS=$?
+OUT=$(cat "${FIXTURE}/bg.out")
+assert_equal "cancelled, and Ctrl+C in the breakage check after: the hook ran" yes \
+	"$([ -f "$(ldd_key /usr/bin/foo).run" ] && echo yes || echo no)"
+assert_equal "cancelled, and Ctrl+C in the breakage check after: exit 2" "2 cancelled" \
+	"${STATUS} $(state_get state)"
+assert_contains "cancelled, and Ctrl+C in the breakage check after: the step is named" \
+	"cancelled at step install-new" "$(summary)"
+assert_contains "cancelled, and Ctrl+C in the breakage check after: it did not finish" \
+	"breakage check after the upgrade did not finish" "$(summary)"
+assert_contains "cancelled, and Ctrl+C in the breakage check after: Next says to run broken" \
+	"run slack-update broken: the breakage check after the upgrade did not finish, so which packages the upgrade broke is not known yet" \
+	"$(summary)"
+assert_equal "cancelled, and Ctrl+C in the breakage check after: no problems are claimed" 0 \
+	"$(count 'found problems' "$(summary)")"
+assert_equal "cancelled, and Ctrl+C in the breakage check after: no rebuild is asked" 0 \
+	"$(count 'rebuild' "$(summary)")"
+assert_equal "cancelled, and Ctrl+C in the breakage check after: the code is recorded" "format=1
+exit=2
+summary=1" "$(cat "${USER_STATE}/upgrade-exit" 2>/dev/null)"
 
 # --- replacing the programs during a run ---
 # Copies of both built programs run; while a step sleeps, each copy is
