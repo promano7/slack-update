@@ -3,25 +3,25 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
-## Unreleased
+## 0.3.0 - 2026-12-12
+
+`upgrade` forecasts, before you confirm it, which third-party packages a change of the
+Python version would break, so that you can postpone the upgrade until you have time
+to rebuild them. Tested with GRUB and with ELILO on VirtualBox machines of the author.
 
 - `upgrade` forecasts the breakage of a change of the Python version (D6). After the
   new ChangeLog entries and before "Continue with the upgrade?", the run compares the
   Python version that is installed with the one of `python3` in the new package list.
   When it changes, it names the third-party packages that use the old one, grouped by
   how each is repaired after the upgrade: `_SBo` packages with the command to rebuild
-  them, `_csb` packages, which the step `csb` of the same run rebuilds when it is
-  started from a text console (tty), and the others, to rebuild from their source.
-  Answer `n` to postpone the upgrade; nothing is installed. Only a change of the
-  Python version is forecast. When `python3` is blacklisted for slackpkg, or the check
-  before the upgrade did not give the data, the block says so. The manual has a
-  section about it. Tested in `make check` with fakes, and in real runs on a test
+  them, `_csb` packages, which the step `csb` of the same run rebuilds when every
+  terminal attached to it is a text console (tty), and the others, to rebuild from
+  their source. Answer `n` to postpone the upgrade; nothing is installed. Only a
+  change of the Python version is forecast. When `python3` is blacklisted for
+  slackpkg, or the check before the upgrade did not give the data, the block says
+  so. The manual has a section about it. Tested in `make check` with fakes, and in real runs on a test
   machine with GRUB and on a VirtualBox clone with ELILO, where it forecast the 13
   packages that the upgrade from Python 3.12 to 3.14 breaks.
-- In a run from an ssh login, or with a terminal of the desktop attached, the forecast
-  no longer says that the step `csb` of the run rebuilds the `_csb` packages, as that
-  step is skipped there: it says to run `slack-update upgrade` again from a text
-  console (tty) after it.
 - With ELILO, a Ctrl+C at the start of a run no longer can make the kernel step say
   that what ELILO boots is not the installed kernel, when the comparison of the files
   was cut short.
