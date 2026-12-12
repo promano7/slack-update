@@ -447,7 +447,8 @@ The steps of the root phase, in order:
 1. `update`: `slackpkg update`, then `slackpkg check-updates`. The step is done
    only when `check-updates` says that the local copy matches the mirror.
    Then the new ChangeLog entries are shown, then the breakage forecast (see
-   "The breakage forecast"), and you are asked whether to continue. Until a run finishes `upgrade-all`, `check` and the tray keep
+   "The breakage forecast"), and you are asked whether to continue. Until a
+   run finishes `upgrade-all`, `check` and the tray keep
    saying that updates are available. On a system where no run could finish it
    any more (slackpkg+ or another plug-in was installed, the release is not
    -current, or more than one boot loader may be the one used), the packages are
@@ -529,6 +530,9 @@ groups, each with what you do after the upgrade:
   may be taken by the host; the README says how). When the run was started from a
   graphical session the group says "Not rebuilt by this run, started from a graphical
   session: run slack-update upgrade again from a text console (tty) after it".
+  When a terminal attached to the run is not a text console, such as an ssh
+  login, it says "Not rebuilt by this run, as a terminal attached to it is not a
+  text console (tty)", as the step `csb` is then skipped at its question.
 - **Others** (any other tag, or none): "To rebuild from their source after the
   upgrade". slack-update does not build them.
 
@@ -614,8 +618,9 @@ What the root phase writes itself: `/var/lib/slack-update/run.lock` and
 `run-state`, and the run directory under `/var/log/slack-update`. In the run
 directory it copies three files (`blacklist`, `mirrors` and `slackpkg.conf` of
 `/etc/slackpkg`) and writes `packages-before`, `kernel-before`,
-`ChangeLog-first-line`, `breakage-forecast`, the journal and the logs, and `kernel-by-hand.txt` when the kernel
-check needs something from you. After the run it removes the
+`ChangeLog-first-line`, `breakage-forecast`, the journal and the logs, and
+`kernel-by-hand.txt` when the kernel check needs something from you. After the
+run it removes the
 oldest `run-*` directories of `/var/log/slack-update` beyond the last 50, and
 nothing else there. With ELILO, and after your yes, it replaces the kernel and the
 initrd of the default entry on the EFI partition, those that differ. It never

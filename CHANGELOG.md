@@ -18,6 +18,13 @@ numbered.
   section about it. Tested in `make check` with fakes, and in real runs on a test
   machine with GRUB and on a VirtualBox clone with ELILO, where it forecast the 13
   packages that the upgrade from Python 3.12 to 3.14 breaks.
+- In a run from an ssh login, or with a terminal of the desktop attached, the forecast
+  no longer says that the step `csb` of the run rebuilds the `_csb` packages, as that
+  step is skipped there: it says to run `slack-update upgrade` again from a text
+  console (tty) after it.
+- With ELILO, a Ctrl+C at the start of a run no longer can make the kernel step say
+  that what ELILO boots is not the installed kernel, when the comparison of the files
+  was cut short.
 - The advice for SBo kernel-module packages in the summary of a run no longer ends its
   header in ", as root:" when no command follows it (no package has a command, or the
   local copy of the repository cannot be used).

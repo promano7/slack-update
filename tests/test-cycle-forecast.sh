@@ -89,12 +89,15 @@ program() {
 	printf '%s' "$3" >"${FAKE_SLACKPKG_DIR}/$1.$2"
 }
 
-# run_with ANSWERS ARGS... - run "run ARGS" with ANSWERS on standard input.
+# run_with ANSWERS ARGS... - run "run ARGS" with ANSWERS on standard input, inside
+# the run's tmux server, whose one client is on the text console /dev/tty2 unless
+# FAKE_TMUX_CLIENTS says other.
 run_with() {
 	local answers=$1
 	shift
 	printf '%s' "${answers}" >"${FIXTURE}/answers"
-	run_root run "$@" <"${FIXTURE}/answers"
+	FAKE_TMUX_CLIENTS=${FAKE_TMUX_CLIENTS-/dev/tty2} \
+		run_root run --tmux-socket="${FIXTURE}/tmux.socket" "$@" <"${FIXTURE}/answers"
 }
 
 # state_get KEY - the value of KEY in run-state.
@@ -184,6 +187,20 @@ assert_equal "change: csb graphical: the name" "  cinnamon" \
 	"$(after "Not rebuilt by this run, started from a graphical session: run slack-update upgrade again from a text console (tty) after it:")"
 assert_equal "change: csb graphical: no other group" 0 \
 	"$(printf '%s\n' "${OUT}" | grep -c -e '^To rebuild' -e '^Rebuilt by')"
+
+# --- one package, a run over ssh ---
+# A pseudo-terminal is an ssh login or a terminal of the desktop, and the step
+# csb is skipped at its question then: the forecast does not promise it.
+NOT_TTY="Not rebuilt by this run, as a terminal attached to it is not a text console (tty) (an ssh login or a terminal of the desktop): run slack-update upgrade again from a text console (tty) after it:"
+new_run
+FAKE_TMUX_CLIENTS=/dev/pts/3 run_with $'n\n' "--python-use=3.12:cinnamon-6.8.4-x86_64-1_csb"
+assert_contains "change: csb over ssh" "${NOT_TTY}" "${OUT}"
+assert_equal "change: csb over ssh: the name" "  cinnamon" "$(after "${NOT_TTY}")"
+assert_equal "change: csb over ssh: no promise" 0 \
+	"$(printf '%s\n' "${OUT}" | grep -c -e '^Rebuilt by')"
+new_run
+FAKE_TMUX_CLIENTS=$'/dev/tty2\n/dev/pts/3' run_with $'n\n' "--python-use=3.12:cinnamon-6.8.4-x86_64-1_csb"
+assert_contains "change: csb on a console and over ssh" "${NOT_TTY}" "${OUT}"
 
 # --- several names in a group: sorted, joined with a comma ---
 new_run

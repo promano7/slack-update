@@ -1005,8 +1005,12 @@ state_get() {
 }
 
 # begin NAME BOOTLOADER PACKAGE SUMS - begin a run, and assert the four keys.
+# OWED is why the kernel check of the run is owed, from the line "owed: WHY" of the
+# test command, empty when it is not owed.
 begin() {
 	run_root --elilo-begin
+	OWED=$(sed -n 's/^owed: //p' <<<"${OUT}")
+	OUT=$(grep -v '^owed: ' <<<"${OUT}")
 	assert_equal "begin, $1: status" 0 "${STATUS}${OUT}${ERR}"
 	assert_equal "begin, $1" "$2|$3|$4|${3:+${FILES}}" \
 		"$(state_get bootloader)|$(state_get elilo_package)|$(state_get elilo_sums)|$(state_get elilo_files)"
@@ -1076,8 +1080,11 @@ begin "elilo.conf is not understood" elilo-efi "" ""
 # read that was cut short would say that nothing is followed. The fake command
 # signals the whole group of the root phase (setsid makes it one), as Ctrl+C does.
 # sig_begin NAME COMMAND [SKIP] - the fake signals from its call number SKIP + 1 on,
-# so that a call of the test command itself, before the trap, is not hit.
+# so that a call of the test command itself, before the trap, is not hit. A case
+# proves something only when the fake was called after SKIP and the root phase was
+# not ended by the signal (130), so both are asserted.
 sig_begin() {
+	local calls
 	mkdir -p "${FIXTURE}/bin"
 	rm -f "${FIXTURE}/calls"
 	printf '#!/bin/bash\necho x >>"%s/calls"\n[ "$(wc -l <"%s/calls")" -le %s ] || kill -INT 0\nexec %s "$@"\n' \
@@ -1086,25 +1093,42 @@ sig_begin() {
 	OUT=$(PATH="${FIXTURE}/bin:${PATH}" setsid -w "${SLACK_UPDATE_ROOT_PHASE_BUILT}" --elilo-begin 2>"${FIXTURE}/stderr")
 	STATUS=$?
 	ERR=$(cat "${FIXTURE}/stderr")
+	calls=0
+	[ ! -e "${FIXTURE}/calls" ] || calls=$(wc -l <"${FIXTURE}/calls")
 	rm -f "${FIXTURE}/bin/$2"
+	assert_equal "a signal at $1: the signal was sent" yes "$([ "${calls}" -gt "${3:-0}" ] && echo yes)"
+	assert_equal "a signal at $1: after the trap" yes "$([ "${STATUS}" -ne 130 ] && echo yes)"
 	assert_equal "a signal at $1: the keys" "kernel-generic|${SUMS}|${FILES}" \
 		"$(state_get elilo_package)|$(state_get elilo_sums)|$(state_get elilo_files)"
 	assert_equal "a signal at $1: the run goes on" "in-progress prepare" "$(state_get state) $(state_get step)"
 	assert_equal "a signal at $1: no false word about the boot loader" 0 "$(grep -c 'changed while the run began' <<<"${ERR}")"
 }
-for command in sha256sum grep readlink cmp head tr od stat; do
+for command in sha256sum grep cmp head tr; do
 	fresh_follow
 	begin "before a signal at ${command}" elilo-efi kernel-generic "${SUMS}"
 	sig_begin "${command}" "${command}"
 done
-# A signal while the boot loader is found again, at the start of root_elilo_begin.
-for command in od readlink stat; do
-	for skip in 1 2 3; do
-		fresh_follow
-		begin "before a signal at ${command} ${skip}" elilo-efi kernel-generic "${SUMS}"
-		sig_begin "${command}, call $((skip + 1))" "${command}" "${skip}"
-	done
+# A signal while the boot loader is found again, at the start of root_elilo_begin:
+# the first calls of od and readlink come before the trap (the gate, and the test
+# command that reads the boot loader), so they are passed over. stat is run by its
+# full path, which the fake cannot take.
+for case in "od 3" "readlink 2" "readlink 3"; do
+	command=${case% *} skip=${case#* }
+	fresh_follow
+	begin "before a signal at ${command} ${skip}" elilo-efi kernel-generic "${SUMS}"
+	sig_begin "${command}, call $((skip + 1))" "${command}" "${skip}"
 done
+# A signal while elilo_outdated compares: a cut cmp of the initrd of the backup would
+# say that what ELILO boots is old. What was read after a signal is not trusted, so
+# the check is not owed for it (the next run decides again). Without the signal it
+# is not owed either.
+fresh_follow
+begin "before a backup and a signal" elilo-efi kernel-generic "${SUMS}"
+backup_kept
+begin "a backup, before a signal" elilo-efi kernel-generic "${SUMS}"
+assert_equal "a backup, before a signal: not owed" "" "${OWED}"
+sig_begin "cmp, call 5, with a backup" cmp 4
+assert_equal "a signal at cmp, call 5, with a backup: not owed" 0 "$(grep -c '^owed: ' <<<"${OUT}")"
 fresh_follow
 printf '%s\n' "${STATE_010}" "bootloader=elilo-efi" "elilo_package=kernel-generic" \
 	"elilo_sums=${SUMS}" "elilo_files=${FILES}" >"${STATE}"

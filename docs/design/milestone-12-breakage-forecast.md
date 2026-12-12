@@ -178,7 +178,9 @@ Continue with the upgrade?
 - The `csb` line reads "Rebuilt by the step csb of this run (from a text
   console (tty))". When the run was started from a graphical session the step
   `csb` is skipped: the line says so, and that a run from a text console
-  (tty) rebuilds them.
+  (tty) rebuilds them. The same when a terminal attached to the run is not a
+  text console, such as an ssh login, as the step `csb` checks that at its
+  question (found in the final review, 2026-12-09; fixed 2026-12-12).
 - Every user text that says "text console" follows it with "(tty)", as in
   the rest of the tool (author's rule, 2026-12-09).
 - Each package appears once, even when it has both a Python directory and a
