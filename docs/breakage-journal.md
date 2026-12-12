@@ -435,3 +435,25 @@ from a text console. Recorded as facts 240, 241, 243 and 244 of
 
 What this entry shows: started from a text console, one run repairs the csb packages
 that its own upgrade breaks, and leaves only the SBo ones, with the command for them.
+
+### 2026-12-12 - Python 3.12 to 3.14 forecast before the upgrade (Milestone 12)
+
+The same upgrade once more, on the ELILO clone from the snapshot with kernel 7.3.6,
+with the build `f3a3c3a` of the breakage forecast (D6), both runs from a text console
+(tty). Recorded as facts 249 to 251 of [verified-facts.md](verified-facts.md).
+
+- Before "Continue with the upgrade?" the forecast said that `python3` goes from 3.12
+  to 3.14 and named the 13 packages of the first entry for this upgrade: `libpeas` and
+  `xapp` with `sbopkg -i "libpeas xapp"` to run by hand, and the eleven `_csb` ones as
+  rebuilt by the step `csb` of the run. The author answered `n`, and nothing was
+  upgraded.
+- In the next run the same forecast, answered `y`. The step `csb` rebuilt the eleven.
+  The step `sbo` updated `xapp` from 3.4.3 to 3.4.4, a new version on SlackBuilds.org,
+  after the upgrade, so it was built for Python 3.14. The breakage check after the run
+  named only `libpeas`, and gave `sbopkg -i libpeas`.
+- After that command `slack-update broken` found no breakage (the author's report).
+
+What this entry shows: the forecast named, before the upgrade, every package that the
+earlier runs found broken after it. An SBo package that the step `sbo` updates in the
+same run is repaired by it, although the forecast lists it to rebuild by hand: the
+SBo updates are known only at that step, after the upgrade.

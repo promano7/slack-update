@@ -15,8 +15,9 @@ numbered.
   Answer `n` to postpone the upgrade; nothing is installed. Only a change of the
   Python version is forecast. When `python3` is blacklisted for slackpkg, or the check
   before the upgrade did not give the data, the block says so. The manual has a
-  section about it. It was tested in `make check` with fakes only; nothing was run for
-  real yet.
+  section about it. Tested in `make check` with fakes, and in real runs on a test
+  machine with GRUB and on a VirtualBox clone with ELILO, where it forecast the 13
+  packages that the upgrade from Python 3.12 to 3.14 breaks.
 - The advice for SBo kernel-module packages in the summary of a run no longer ends its
   header in ", as root:" when no command follows it (no package has a command, or the
   local copy of the repository cannot be used).

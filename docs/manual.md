@@ -517,7 +517,10 @@ groups, each with what you do after the upgrade:
 
 - **SBo** (tag `_SBo`, from SlackBuilds.org): "To rebuild by hand after the upgrade
   (SBo)", with the command to run as root when sbopkg is installed, and the names
-  alone when it cannot be given.
+  alone when it cannot be given. When SlackBuilds.org has a new version of one of
+  them, the step `sbo` of the same run updates it after the upgrade, and that
+  repairs it: the summary at the end of the run then leaves it out of its command.
+  The forecast still lists it, because the SBo updates are known only at that step.
 - **csb** (tag `_csb`, from Cinnamon SlackBuilds): "Rebuilt by the step csb of this
   run (from a text console (tty))": when you answer `y`, the step `csb` of the
   same run rebuilds them, with the other csb packages, after a `y` of its own to

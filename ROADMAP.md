@@ -80,7 +80,8 @@ since 2026-12-06 (D40). Version 0.2.0 (ELILO, D40 to D42): its release commit `c
 was checked on the test machine and on the ELILO clone on 2026-12-07 (facts 238 to 244),
 and published the same day (fact 245). Milestone 12 (the breakage forecast, D6;
 design in `docs/design/milestone-12-breakage-forecast.md`) was built and documented on
-2026-12-09; the runs of the author on the test machines are still to do.
+2026-12-09, and its build `f3a3c3a` was checked by the author on the test machine and on
+the ELILO clone on 2026-12-11 and 2026-12-12 (facts 246 to 251).
 
 ## How to read this file
 
@@ -784,10 +785,12 @@ journal, facts 232 and 240 to 244).
       the step `csb` (2026-12-09; commits 5a2c927, 7f9df79, 7f577a4 and c097687)
 - [x] README, manual and man page (2026-12-09; the commit "Document the breakage
       forecast (D6)"; the README is short by D34 and needed no change)
-- [ ] Author: run `sudo make check-root`
-- [ ] Author: a real run on the ELILO clone restored to its snapshot with Python 3.12,
+- [x] Author: run `sudo make check-root` (2026-12-11 and 2026-12-12, on both machines:
+      facts 246 and 248)
+- [x] Author: a real run on the ELILO clone restored to its snapshot with Python 3.12,
       from a text console (tty): the forecast before the question, a no that leaves the
       upgrade pending, then a yes; record the facts and a breakage journal entry
+      (2026-12-12; facts 249 to 251, and the breakage journal)
 
 The exit criteria are those of the design.
 
@@ -799,19 +802,20 @@ to run commands as root on it.
 
 | Slackware | Bootloader | slackpkg | Desktop | Milestones tested |
 | --- | --- | --- | --- | --- |
-| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27), 7 (2026-11-27), 8 (2026-11-28) |
+| -current | GRUB (EFI) | plain | Cinnamon (X11) | 1 (2026-11-18), 2 (2026-11-14), 3 (2026-11-18), 4 (2026-11-21), 6 (2026-11-27), 7 (2026-11-27), 8 (2026-11-28), 12 (2026-12-11) |
 | -current | GRUB (EFI) | plain | Cinnamon (Wayland), Muffin 6.8.0 or later | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | KDE Plasma (X11) | 4 (2026-11-21), 6 (2026-11-27) |
 | -current | GRUB (EFI) | plain | KDE Plasma (Wayland) | 4 (2026-11-21) |
 | -current | GRUB (EFI) | plain | Xfce (X11) | 4 (2026-11-21), 5 (2026-11-24) |
 | -current | GRUB (EFI) | plain | Xfce (Wayland) | 4 (2026-11-21), 5 (2026-11-24) |
-| -current | ELILO (EFI) | plain | Cinnamon (X11) | 11 (2026-12-05) |
+| -current | ELILO (EFI) | plain | Cinnamon (X11) | 11 (2026-12-05), 12 (2026-12-12) |
 
 The bootloader and the slackpkg variant matter from Milestone 3 on. The desktop
 matters only for the tray; Milestones 5 to 8 are listed on the desktops of
 their real runs that have the desktop recorded (runs 16 to 19 for Milestone 5,
 runs 21 and 26 for Milestone 6, the exit run for Milestone 7; for Milestone 8
-the desktop that runs 27 and 28 rebuilt; for Milestone 11 the desktop of the clone).
+the desktop that runs 27 and 28 rebuilt; for Milestones 11 and 12 the desktop of each
+machine, although the runs of Milestone 12 were started from a text console (tty)).
 The ELILO row was tested on a VirtualBox clone with ELILO 3.16, not on other hardware.
 Planned row: Slackware 16.0 (Milestone 10), not started. slackpkg+ has no row
 (D32): the tool refuses to run as root there.

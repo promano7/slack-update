@@ -47,6 +47,10 @@ decision: continue now, or postpone.
   stock library which itself needs `libpythonX.Y` (such as `liblldb.so.23`) is
   forecast broken, although that library keeps its soname when Slackware
   rebuilds it for the new Python (found in the final review, 2026-12-09).
+- An `_SBo` package with a new version on SlackBuilds.org is updated by the step
+  `sbo` of the same run, after the upgrade, which repairs it; the forecast still
+  lists it to rebuild by hand, because the SBo updates are known only after
+  `sbopkg -r` in that step (`xapp` 3.4.3 to 3.4.4 in the real run of 2026-12-12).
 
 ## Anti-goals
 

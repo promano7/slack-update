@@ -484,6 +484,25 @@ the output of `check-root`, the directory of the run, `run-state`, the saved sum
 | 244 | After fact 243 the author repaired the SBo packages as the summary said, and `slack-update broken` printed what fact 241 shows. After a restart, `uname -r` printed 7.3.8 and `/proc/cmdline` began with `BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz  root=/dev/sda2 vga=normal ro`. | run (ELILO clone) |
 | 245 | 0.2.0 published on 2026-12-07: the author pushed `v0.2.0` (an annotated tag on `0dd91b0`, the commit of facts 238 to 244, tagger with the noreply address; `git var GIT_COMMITTER_IDENT` on the machine that pushes gave that address before the tag). Read from this machine without credentials: `git ls-remote` gives `main` at `0dd91b0`, `v0.1.0` and `v0.2.0` and nothing else; a clone at `v0.2.0` has only the noreply address as author and committer (368 commits); `make`, `make tray` and `make install install-tray DESTDIR=...` exit 0, `slack-update --version` prints `slack-update 0.2.0`, and the four programs and the two man pages are the same as the installed ones of fact 239 (`cmp`). The tarball that GitHub makes of the tag has the directory `slack-update-0.2.0` and the same files as a clone (`diff -r`). | run |
 
+## Milestone 12, the real runs
+
+The build `f3a3c3a` (2026-12-10), the last of Milestone 12, run by the author on the
+test machine (GRUB, already with Python 3.14) and on the ELILO clone restored to the
+snapshot with kernel 7.3.6 and Python 3.12. On the clone the author kept the output of
+`check-root`, the forecast of the first run and the directories of both runs with
+`run-state`, the saved summary and `upgrade-python-use`, in pCloud
+(`TEMP/slack-update/elilo/`, `check-root-m12.txt`, `forecast-n.txt` and `run-m12.zip`);
+these facts were written from them, and from what the author reported, which says so.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 246 | On the test machine, `sudo make check-root` of `f3a3c3a` on 2026-12-11: 137 checks, 0 failed. | run |
+| 247 | Then, on the same machine, a run from a text console (tty), answered `n`: before the question the block was the one line "Breakage forecast: none (python3 stays at 3.14; only a change of the Python version is forecast).", and the file `breakage-forecast` of the run had the same line. | run |
+| 248 | On the ELILO clone, `sudo make check-root` of `f3a3c3a` on 2026-12-12: 137 checks, 0 failed. Then `sudo make install install-tray`. | run (ELILO clone) |
+| 249 | Real run `run-2026-12-12T10-06-02` on the clone, from a text console (tty), answered `n`: the forecast said "python3 goes from 3.12 to 3.14 if it is upgraded" and named 13 packages: `sbopkg -i "libpeas xapp"` for the two `_SBo` ones, and the eleven `_csb` ones of fact 232 as "Rebuilt by the step csb of this run (from a text console (tty))". `forecast-n.txt` and the file `breakage-forecast` of the run are the same. The journal has only `update` done and `kernel` none: nothing was upgraded. `upgrade-python-use` had `python=3.12` and the 13 full package names, `python3` installed was 3.12.16. | run (ELILO clone) |
+| 250 | Real run `run-2026-12-12T10-08-27` (10:08 to 11:22), from a text console (tty), answered `y`: the same forecast, byte for byte. `install-new` done, 4 packages; `upgrade-all` done, 576 packages, among them `python3` 3.12.16 to 3.14.10 and `kernel-generic` 7.3.6 to 7.3.8; `clean-system` done, 1; with a yes to the copy, `kernel` fixed, ELILO boots 7.3.8; `sbo` done, 4 of 4: `pCloudDrive` and `sbo-maintainer-tools` updated, `xapp` updated from 3.4.3 to 3.4.4 (a new version on SlackBuilds.org) and `libgnomekbd` rebuilt as its dependency; `flatpak-system` done, 13 refs; `csb` done, 15 of 15: the eleven of the forecast, each with a new build in csb (for example `cinnamon` 6.8.4-1 to 6.8.6-1, `polib` 1.2.0-3 to 1.2.0-4), and `cinnamon-desktop`, `cinnamon-settings-daemon`, `muffin` and `mint-themes`; `flatpak-user` done, 11 refs. The breakage check after the run named only `libpeas` (`libpython3loader.so` needs `libpython3.12.so.1.0`) and gave `sbopkg -i libpeas`: `xapp`, built by the step `sbo` after the upgrade, was no longer broken. Completed with warnings (52 `.new` files, a restart). | run (ELILO clone) |
+| 251 | After fact 250 the author ran `sbopkg -i libpeas`; then `slack-update broken` found no breakage, and after a restart `uname -r` printed 7.3.8 (the author's report). | run (ELILO clone) |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -514,3 +533,7 @@ outside source. Each names the milestone of the roadmap that will check it.
   question. (The next csb updates)
 - The stop at the first failed csb build in a real run. It is shown in
   `make check` and `make check-root`. (The next csb build that fails)
+- A forecast `_csb` package rebuilt by the step `csb` only because the forecast named
+  it, with no newer build in csb. In fact 250 each of the eleven had a new build in
+  csb, so the step would have built them anyway; the join is shown in `make check`.
+  (The next Python change whose csb packages have no new build)
