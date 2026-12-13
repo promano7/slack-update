@@ -503,6 +503,24 @@ these facts were written from them, and from what the author reported, which say
 | 250 | Real run `run-2026-12-12T10-08-27` (10:08 to 11:22), from a text console (tty), answered `y`: the same forecast, byte for byte. `install-new` done, 4 packages; `upgrade-all` done, 576 packages, among them `python3` 3.12.16 to 3.14.10 and `kernel-generic` 7.3.6 to 7.3.8; `clean-system` done, 1; with a yes to the copy, `kernel` fixed, ELILO boots 7.3.8; `sbo` done, 4 of 4: `pCloudDrive` and `sbo-maintainer-tools` updated, `xapp` updated from 3.4.3 to 3.4.4 (a new version on SlackBuilds.org) and `libgnomekbd` rebuilt as its dependency; `flatpak-system` done, 13 refs; `csb` done, 15 of 15: the eleven of the forecast, each with a new build in csb (for example `cinnamon` 6.8.4-1 to 6.8.6-1, `polib` 1.2.0-3 to 1.2.0-4), and `cinnamon-desktop`, `cinnamon-settings-daemon`, `muffin` and `mint-themes`; `flatpak-user` done, 11 refs. The breakage check after the run named only `libpeas` (`libpython3loader.so` needs `libpython3.12.so.1.0`) and gave `sbopkg -i libpeas`: `xapp`, built by the step `sbo` after the upgrade, was no longer broken. Completed with warnings (52 `.new` files, a restart). | run (ELILO clone) |
 | 251 | After fact 250 the author ran `sbopkg -i libpeas`; then `slack-update broken` found no breakage, and after a restart `uname -r` printed 7.3.8 (the author's report). | run (ELILO clone) |
 
+## The release of 0.3.0
+
+The release commit `4074caa` (2026-12-12), checked as "Making a release" in `BUILD.md`
+says, on the test machine (GRUB) and on the ELILO clone, both with Python 3.14 and
+kernel 7.3.8 from the runs of Milestone 12. On the clone the author kept the output of
+`check-root`, the directory of the run, `run-state` and the saved summary in pCloud
+(`TEMP/slack-update/elilo/`, `check-root-0.3.0.txt` and `run-0.3.0.zip`); on the test
+machine they were read in place. These facts were written from them, and from what the
+author reported, which says so.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 252 | On the test machine, as a user, after `make clean`: `make check` exit 0, 8217 checks, none failed (51 test files and the 8 of the tray), with shellcheck 0.11.0; the same in the tarball of `4074caa`, extracted in a new directory with no `.git`, whose `slack-update --version` prints `slack-update 0.3.0`. On Arch, `make lint` of `4074caa` with shellcheck 0.12.0 printed no finding (the author's paste). | run |
+| 253 | On the test machine, `sudo make check-root` of `4074caa`, run by the author from a system terminal on 2026-12-13: 137 checks, 0 failed. Then `sudo make install install-tray`: the installed `/usr/bin/slack-update` is the same as `build/` (`cmp`) and prints `slack-update 0.3.0`. | run |
+| 254 | Real run `run-2026-12-13T13-18-40` on the test machine (13:18 to 14:00), started by the author from a text console (tty). The forecast was "Breakage forecast: none (python3 stays at 3.14; only a change of the Python version is forecast).", in the file of the run too. `update` done; `install-new` done, 2 packages; `upgrade-all` done, 374; `clean-system` done, 1; `kernel` none; `sbo` done, 2 of 2 (`xapp` 3.4.3 to 3.4.4, and `libgnomekbd` with it); `flatpak-system` done, 8 refs; `csb` done, 5 of 5 (`setproctitle`, `cinnamon-desktop`, `cinnamon-settings-daemon`, `muffin`, `cinnamon`), with `libgnomekbd` and `xapp` left as `_SBo`; `flatpak-user` done, 6 refs. Completed with warnings (52 `.new` files in `/etc`); "No new breakage found by the breakage check." After a restart (14:12), `uname -r` printed 7.3.8, Cinnamon started, and `slack-update-tray` and `slack-update watch` ran, with the icon in the tray (the author's report). The test sheet sent the author to a section "The breakage forecast" of `man slack-update`, which the man page does not have (it is a section of the manual; the man page has a paragraph in the description of `upgrade`), and the author did not find it there. | run |
+| 255 | On the ELILO clone, `4074caa` pulled from the bundle, `make clean` and `make`, and `sudo make check-root` on 2026-12-13: 137 checks, 0 failed. Then `sudo make install install-tray`. | run (ELILO clone) |
+| 256 | Real run `run-2026-12-13T16-03-54` on the clone (16:03 to 16:06), from a text console (tty): the forecast "none", as in fact 254; `update` done; `install-new` nothing; `upgrade-all` done, 12 packages; `clean-system` nothing; `kernel` none; `sbo` nothing after `sbopkg -r`; `flatpak-system` done, 3 refs; `csb` nothing; `flatpak-user` nothing. Completed with warnings (52 `.new` files); "No new breakage found by the breakage check."; no restart needed. `run-state` still follows `kernel-generic` with the `elilo_sums` and `elilo_files` of fact 250. The forecast over ssh (the optional step of the test sheet) was not tried. | run (ELILO clone) |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
@@ -537,3 +555,6 @@ outside source. Each names the milestone of the roadmap that will check it.
   it, with no newer build in csb. In fact 250 each of the eleven had a new build in
   csb, so the step would have built them anyway; the join is shown in `make check`.
   (The next Python change whose csb packages have no new build)
+- The forecast in a run from an ssh login: the line "Not rebuilt by this run, as a
+  terminal attached to it is not a text console (tty)". It is shown in `make check`
+  only. (The next Python change, on a machine with an ssh server)
