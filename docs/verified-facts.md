@@ -522,6 +522,15 @@ author reported, which says so.
 | 256 | Real run `run-2026-12-13T16-03-54` on the clone (16:03 to 16:06), from a text console (tty): the forecast "none", as in fact 254; `update` done; `install-new` nothing; `upgrade-all` done, 12 packages; `clean-system` nothing; `kernel` none; `sbo` nothing after `sbopkg -r`; `flatpak-system` done, 3 refs; `csb` nothing; `flatpak-user` nothing. Completed with warnings (52 `.new` files); "No new breakage found by the breakage check."; no restart needed. `run-state` still follows `kernel-generic` with the `elilo_sums` and `elilo_files` of fact 250. The forecast over ssh (the optional step of the test sheet) was not tried. | run (ELILO clone) |
 | 257 | 0.3.0 published on 2026-12-13: the author pushed `v0.3.0` (an annotated tag on `8dcef1a`, the commit of facts 252 to 256, tagger with the noreply address). Read from this machine without credentials: `git ls-remote` gives `main` at `8dcef1a`, `v0.1.0`, `v0.2.0` and `v0.3.0` and nothing else; a clone at `v0.3.0` has only the noreply address as author and committer (387 commits); `make`, `make tray` and `make install install-tray DESTDIR=...` exit 0, `slack-update --version` prints `slack-update 0.3.0`, and the 13 files installed in the staging directory (the four programs, the two man pages, the two autostart files and the five icons) are the same as the installed ones of fact 253 (`cmp`). The tarball that GitHub makes of the tag was not fetched. | run |
 
+## D43, the edit before the copy
+
+The commit `30f1b7c` (2026-12-13), which follows the new names of ELILO when `elilo.conf`
+was edited before the copy (D43).
+
+| # | Fact | How |
+| --- | --- | --- |
+| 258 | On the test machine, as a user, `make check` of `30f1b7c`: exit 0, 8092 checks, none failed (51 test files and the 8 of the tray). Without shellcheck in the PATH there, so `make lint` checked only the syntax. `make check` of `b6fd09a`, the commit before, in a separate worktree on the same machine the same day: 8080 checks, none failed; the files differ only in `test-elilo-follow.sh` (427 to 435) and `test-elilo-copy.sh` (1131 to 1135). Where the 8217 of fact 252 differ was not found. On Arch, after `git pull --ff-only` of the bundle, `make lint` of `30f1b7c` with shellcheck 0.12.0 printed no finding, exit 0 (the author's paste). | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
