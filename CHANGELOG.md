@@ -3,6 +3,16 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
+## Unreleased
+
+- With ELILO and a version in the names of its files, the order of the copy by hand
+  and the edit of `elilo.conf` no longer matters (D43). When you edited `elilo.conf`
+  first and ran `slack-update upgrade` before the copy, the run after the copy said
+  `unchecked` until a restart; now it says `ok` when the copy and the edit are right.
+  The run made before the copy says `failed`, as the new files are not there yet,
+  where it said `unchecked`. The man page no longer says that such a run says
+  `unchecked` when the copy and the edit are right.
+
 ## 0.3.0 - 2026-12-12
 
 `upgrade` forecasts, before you confirm it, which third-party packages a change of the

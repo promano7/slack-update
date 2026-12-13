@@ -1944,8 +1944,7 @@ assert_contains "versions, only the initrd: what the next run can tell" \
 # What the next run says when it was all done (test E2 on the clone), when the edit
 # was forgotten, when the copy was, and when only the image= line was edited. The
 # names that the advice gave are followed before the restart (D41): ok when it was
-# all done, failed when the edit is half done; a file that is not there leaves the
-# image followed by none, unchecked.
+# all done, failed when the edit is half done or a file is not there yet (D43).
 for edit in yes no copy-no half wrong half-wrong; do
 	new_run
 	sed -i -e "s/=vmlinuz$/=vmlinuz-7.3.4/" -e "s/=initrd\.gz/=initrd-7.3.4.img/" "${CONF}"
@@ -2019,20 +2018,32 @@ upgrade_kernel 7.3.8"
 			"$(cat "${FILE}")"
 		assert_equal "versions, half, the kernel copied wrong: no name replaced by itself" 0 \
 			"$(grep -c 'replace vmlinuz-7.3.7 with' "${FILE}")"
+	elif [ "${edit}" = copy-no ]; then
+		# The edit before the copy (D43): the new names are followed though their
+		# files are not there yet, and the run after the copy says ok.
+		assert_equal "versions, the edit before the copy: the run" "2 failed kernel failed 0" "$(result)"
+		assert_equal "versions, the edit before the copy: the new names followed" \
+			"kernel-generic /EFI/Slackware/vmlinuz-7.3.7:/EFI/Slackware/initrd-7.3.7.img" \
+			"$(state_get elilo_package) $(state_get elilo_files)"
+		assert_contains "versions, the copy forgotten: what it says" \
+			"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.7" "$(state_get reason_kernel)"
+		# The entry names the new files already: the copy, and no edit.
+		assert_contains "versions, the edit before the copy: the copy" \
+			"cp ${R}/boot/vmlinuz-7.3.7 ${DIR}/vmlinuz-7.3.7" "$(cat "$(by_hand)")"
+		assert_equal "versions, the edit before the copy: no edit" 0 \
+			"$(grep -c -i 'edit ' "$(by_hand)")"
+		paste_file "versions, the edit before the copy: the commands of the first run"
+		next_run
+		run_with $'y\ny\n' --accepted=reboot-pending
+		assert_equal "versions, the copy after the edit: the next run" "1 completed-with-warnings  ok 1" "$(result)"
+		assert_equal "versions, the copy after the edit: the kernel that it boots" \
+			"ELILO boots the installed kernel 7.3.7, with its modules and initrd" \
+			"$(state_get reason_kernel)"
 	elif [ "${edit}" = half ]; then
 		assert_equal "versions, half: the next run" "2 failed kernel failed 0" "$(result)"
 		assert_contains "versions, half: the initrd still to copy" \
 			"${DIR}/initrd-7.3.4.img is not a copy of ${INITRD_NEW}" "$(state_get reason_kernel)"
-	else
-		# Unchecked as well, for another reason.
-		assert_equal "versions, ${edit}: the next run" "1 completed-with-warnings  unchecked 1" "$(result)"
-		assert_contains "versions, ${edit}: why" \
-			"what the default entry of ${CONF} boots is not the kernel of an installed package" "$(state_get reason_kernel)"
-		assert_equal "versions, ${edit}: not that it was not booted" 0 \
-			"$(state_get reason_kernel | grep -c 'this system was not booted from the default entry')"
 	fi
-	[ "${edit}" != copy-no ] || assert_contains "versions, the copy forgotten: what it says" \
-		"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.7" "$(state_get reason_kernel)"
 done
 
 unfollowed

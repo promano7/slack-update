@@ -1183,9 +1183,11 @@ When the names have a version in them, so that `elilo.conf` was edited too, a ru
 the restart checks the new names too, when they are the ones that the texts gave (the same
 directory, with the name of the new kernel and `initrd-VERSION.img`): it ends `ok` when the
 copy and the edit are right, so only the restart is left, and `failed` when they are not,
-for example when only the `image=` line was edited, or a file was not copied whole. With
-names of your own, or when a new file is not there (the edit was made and the copy was
-not), it ends `unchecked`: when the files of the entry are those of an installed kernel,
+for example when only the `image=` line was edited, a file was not copied whole, or a new
+file is not there yet. The order does not matter: when you edit `elilo.conf` first and run
+slack-update before the copy, that run ends `failed`, as the new files are missing, and the
+run after the copy ends `ok`. With names of your own it ends `unchecked`: when the files of
+the entry are those of an installed kernel,
 the point says "this system was not booted from the default entry", names the files and
 that kernel, and the texts give the `cmp` commands that show it (when one of these paths
 has a blank, the point is the short one, "this system was not booted from the default
@@ -1256,8 +1258,8 @@ The copy is **not** offered, and the result is `failed`, when for example
   and the new names and their lines, before the commands: without the edit ELILO starts
   the old kernel, whose modules are gone, and the machine may not start properly. A run
   after the copy and the edit, before the restart, ends `ok` when both are right: then
-  restart. When the copy or the edit is missing it ends `failed`, or `unchecked` when a
-  new file is not there: run the `cmp` commands again;
+  restart. When the copy or the edit is missing it ends `failed`, also when the edit was
+  made first and a new file is not there yet: run the `cmp` commands again;
 - another entry of `elilo.conf` names one of the files together with a different one;
 - `NAME.slack-update` is a directory, or an entry of `elilo.conf` names it;
 - the package that it follows is not installed any more, is installed twice, or its

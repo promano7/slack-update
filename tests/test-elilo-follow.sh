@@ -825,11 +825,44 @@ follow "renamed, a new name with other content" kernel-generic \
 renamed_entry VMLINUZ-7.3.6 initrd-7.3.6.img
 # The names of the files are those of the partition, in their case.
 follow "renamed, in another case" kernel-generic "${SUMS_NEW}" "${FILES_NEW}"
+# The edit before the copy (D43): the new names are followed before their files
+# are there, without sums, so that the run after the copy still knows the package.
 renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
 rm "${ESP:?}/EFI/Slackware/vmlinuz-7.3.6"
-follow "renamed, the new kernel is not there" ""
-assert_contains "follow, the reason of a new kernel that is not there" \
+follow "renamed, the new kernel is not there" kernel-generic "" "${FILES_NEW}"
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+rm "${ESP:?}/EFI/Slackware/initrd-7.3.6.img"
+follow "renamed, the new initrd is not there" kernel-generic "" "${FILES_NEW}"
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+rm "${ESP:?}/EFI/Slackware/vmlinuz-7.3.6" "${ESP:?}/EFI/Slackware/initrd-7.3.6.img"
+follow "renamed, neither new file is there" kernel-generic "" "${FILES_NEW}"
+# Then the copy, and the next run before a restart: the package of run-state.
+RS_ELILO_PACKAGE=${EF_PACKAGE} RS_ELILO_SUMS=${EF_SUMS} RS_ELILO_FILES=${EF_FILES}
+esp_file EFI/Slackware/vmlinuz-7.3.6 'kernel 7.3.6'
+esp_file EFI/Slackware/initrd-7.3.6.img 'initrd 7.3.6'
+follow "renamed, the copy after the edit" kernel-generic "${SUMS_NEW}" "${FILES_NEW}"
+# The copy makes only the new names: an old one that is gone is not to come.
+renamed_entry vmlinuz-7.3.6 initrd-7.3.4.img
+rm "${ESP:?}/EFI/Slackware/vmlinuz-7.3.6" "${ESP:?}/EFI/Slackware/initrd-7.3.4.img"
+follow "renamed, an old name that is not there" ""
+assert_contains "follow, the reason of an old name that is not there" \
 	"cannot be read" "${EF_WHY}"
+# A file that is there and cannot be read, or a link that leads nowhere, is not one
+# that the copy will make.
+renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+rm "${ESP:?}/EFI/Slackware/vmlinuz-7.3.6"
+ln -s nowhere "${ESP}/EFI/Slackware/vmlinuz-7.3.6"
+follow "renamed, a link that leads nowhere" ""
+assert_contains "follow, the reason of a link that leads nowhere" \
+	"cannot be read" "${EF_WHY}"
+if [ "$(id -u)" -ne 0 ]; then
+	renamed_entry vmlinuz-7.3.6 initrd-7.3.6.img
+	chmod 000 "${ESP}/EFI/Slackware/vmlinuz-7.3.6"
+	follow "renamed, a new kernel that cannot be read" ""
+	assert_contains "follow, the reason of a new kernel that cannot be read" \
+		"cannot be read" "${EF_WHY}"
+	chmod 644 "${ESP}/EFI/Slackware/vmlinuz-7.3.6"
+fi
 renamed_entry /vmlinuz-7.3.6 initrd-7.3.6.img
 esp_file vmlinuz-7.3.6 'kernel 7.3.6'
 follow "renamed, another directory" ""

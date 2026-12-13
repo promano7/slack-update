@@ -1106,10 +1106,44 @@ elilo_follow() {
 		return 0
 	fi
 	if [ -z "${sums}" ]; then
+		# The edit made before the copy (D43): the new names are followed before
+		# their files are there, without sums, so that the run after the copy
+		# still knows the package; the check of this run says what is missing.
+		if [ "${renamed}" -eq 1 ] && elilo_to_copy "${files}"; then
+			EF_PACKAGE=${package} EF_FILES=${files}
+			return 0
+		fi
 		EF_WHY="its files cannot be read"
 		return 0
 	fi
 	EF_PACKAGE=${package} EF_SUMS=${sums} EF_FILES=${files}
+}
+
+# elilo_to_copy FILES - after elilo_renamed with FILES: succeed when at least one
+# of them is not there, each of those has a new name and not its old one of
+# RS_ELILO_FILES, as only the copy of the advice makes them, and each of the
+# others is a regular file that can be read. A link is there, even when it leads
+# nowhere.
+elilo_to_copy() {
+	local which name old absent=0
+	for which in image initrd; do
+		if [ "${which}" = image ]; then
+			name=${1%%:*} old=${RS_ELILO_FILES%%:*}
+		else
+			name=${1#*:} old=${RS_ELILO_FILES#*:}
+		fi
+		[ "${name}" != - ] || continue
+		if [ ! -e "${CY_BOOT}/efi${name}" ] && [ ! -L "${CY_BOOT}/efi${name}" ]; then
+			elilo_fold "${name}"
+			name=${EL_FOLDED}
+			elilo_fold "${old}"
+			[ "${name}" != "${EL_FOLDED}" ] || return 1
+			absent=1
+		elif [ ! -f "${CY_BOOT}/efi${name}" ] || [ ! -r "${CY_BOOT}/efi${name}" ]; then
+			return 1
+		fi
+	done
+	[ "${absent}" -eq 1 ]
 }
 
 # elilo_renamed PACKAGE FILES - succeed when FILES, the names of the files of the
@@ -1636,7 +1670,8 @@ elilo_advice_text() {
 		advice_again
 		# The next run follows these names before the restart (elilo_renamed, D41):
 		# ok when the copy and the edit are right, failed when a file or a line is
-		# not, unchecked when a file is not there or the entry names other files.
+		# not, also when the edit came first and a new file is not there yet (D43),
+		# unchecked when the entry names other files.
 		ADVICE_AFTER="When you are done, and before you restart the machine, run ${ADVICE_AGAIN}. If it says ok, the copy and the edit are right, and only the restart is left. If it says failed or unchecked, the copy or the edit is missing: run the cmp commands above again, which must print nothing, and check that the ${EL_LINES} of the default entry of ${conf} ${EL_VERB} ${EL_TEXT}."
 		ADVICE_KIND=edit
 	fi
