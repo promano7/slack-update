@@ -781,6 +781,14 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
 - [ ] Author: a real run on the clone of D43: edit `elilo.conf` to the new names, run
       `slack-update upgrade` (it ends `failed`), copy the files, and run it again before
       the restart (it ends `ok`)
+- [ ] Next (the author, 2026-12-13): the texts of a file that is not there yet. In the run
+      between the edit and the copy of D43, a new file of the default entry that is not
+      on the EFI partition yet is named as "... is not a copy of ..." and "slack-update
+      does not copy the files: vmlinuz-7.3.8 is not a file of the EFI partition", and the
+      advice warns to move it away "When vmlinuz-7.3.8 on the EFI partition is a link or
+      a directory". Say instead that the file is not there yet, and leave out that
+      warning when it is not there; the advice (`elilo_advice_text`) reads these points,
+      so its parsing and its tests change with them
 
 The exit criteria are those of the design. The row is added only after a real run.
 
