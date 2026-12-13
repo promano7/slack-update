@@ -83,7 +83,7 @@ design in `docs/design/milestone-12-breakage-forecast.md`) was built and documen
 2026-12-09, and its build `f3a3c3a` was checked by the author on the test machine and on
 the ELILO clone on 2026-12-11 and 2026-12-12 (facts 246 to 251). Version 0.3.0 (the
 forecast): its release commit `4074caa` was checked on both on 2026-12-13 (facts 252 to
-256).
+256), and published the same day (fact 257).
 
 ## How to read this file
 
@@ -732,8 +732,8 @@ make targets of its own. The design is
 - [x] Check the release commit of 0.3.0 (Milestone 12, D6), `4074caa`, as "Making a
       release" says, on the test machine and on the ELILO clone (2026-12-13, facts 252
       to 256)
-- [ ] Author: tag `v0.3.0` and push it; clone the public repository at the tag, build
-      it and install it in a staging directory
+- [x] Author: tag `v0.3.0` and push it (2026-12-13, at `8dcef1a`); clone the public
+      repository at the tag, build it and install it in a staging directory (fact 257)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
