@@ -8,7 +8,7 @@ it, and [docs/manual.md](docs/manual.md) is its manual.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-12-09):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
+**Status (2026-12-15):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -83,7 +83,9 @@ design in `docs/design/milestone-12-breakage-forecast.md`) was built and documen
 2026-12-09, and its build `f3a3c3a` was checked by the author on the test machine and on
 the ELILO clone on 2026-12-11 and 2026-12-12 (facts 246 to 251). Version 0.3.0 (the
 forecast): its release commit `4074caa` was checked on both on 2026-12-13 (facts 252 to
-256), and published the same day (fact 257).
+256), and published the same day (fact 257). D43 (with versions in the names of
+`elilo.conf`, the edit made before the copy) was built on 2026-12-13 (fact 258) and
+run by the author on the ELILO clone on 2026-12-15 (facts 259 to 263).
 
 ## How to read this file
 
@@ -778,15 +780,15 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       so no run says `ok` before a restart; the `cmp` commands of the advice still check
       the copy. D41 left it so, as the advice says to copy first. Doing it means taking
       the new names of the advice as followed before the files they name are copied
-- [ ] Author: a real run on the clone of D43: edit `elilo.conf` to the new names, run
+- [x] Author: a real run on the clone of D43: edit `elilo.conf` to the new names, run
       `slack-update upgrade` (it ends `failed`), copy the files, and run it again before
-      the restart (it ends `ok`)
+      the restart (it ends `ok`) (2026-12-15, facts 259 to 263)
 - [ ] Next (the author, 2026-12-13): the texts of a file that is not there yet. In the run
       between the edit and the copy of D43, a new file of the default entry that is not
       on the EFI partition yet is named as "... is not a copy of ..." and "slack-update
       does not copy the files: vmlinuz-7.3.8 is not a file of the EFI partition", and the
       advice warns to move it away "When vmlinuz-7.3.8 on the EFI partition is a link or
-      a directory". Say instead that the file is not there yet, and leave out that
+      a directory" (seen in the real run too, with 7.3.9: fact 261). Say instead that the file is not there yet, and leave out that
       warning when it is not there; the advice (`elilo_advice_text`) reads these points,
       so its parsing and its tests change with them
 
@@ -935,4 +937,4 @@ No decision is open.
 | 2026-12-06 | D41 (option A): with versions in the names of `elilo.conf`, a run after the copy and the edit that slack-update gave, before a restart, checks the files of the edited entry: `ok` when they are right, `failed` when a line or a file is not. The entry still follows the package of `run-state` when each of its files is the old name or the new name of the advice (the directory of the old file, the name of the installed kernel or `initrd-VERSION.img`), and an old name had a version; a restart is not needed for that, as the package is in `run-state` only after an entry that followed it was seen booted, so `elilo.conf` was already read as ELILO reads it on this machine. Other names, or a new file that is not there, stay `unchecked`. Texts and tests now; a real run on the clone is the author's (done on 2026-12-07: fact 237). |
 | 2026-12-06 | D40 (yes): the tool understands of `elilo.conf` what ELILO 3.16 was seen to do. An `elilo-x86_64.conf` alone is read as `elilo.conf` (fact 220; with both, `elilo.conf`, fact 206); an image without an `append` of its own has the global one, for its `root=` (fact 223); the initrd of the image wins over a global one (fact 224); CRLF line ends are read when they are on every line (fact 225), and a file that mixes them stays not understood (the author's option A). The texts that name the file name the one that was read (option A, the real name). Texts and tests now; a real run on the clone with one of these files is the author's (done on 2026-12-07: facts 230 to 236). |
 | 2026-12-09 | D6: yes, inside a run. After `slackpkg update` and before "Continue with the upgrade?", the run forecasts the third-party packages that a change of the Python version in the new `pkglist` breaks (files under `pythonX.Y`, or a need of `libpythonX.Y`), grouped by how they are repaired, so that the user can postpone the upgrade. Libraries that the new packages no longer ship, the text of the ChangeLog, the tray and `check` are left out (the author chose this over the other two approaches of the design). The forecast `_csb` packages join the build set of the step `csb` of the same run. Design in `docs/design/milestone-12-breakage-forecast.md`; Milestone 12. |
-| 2026-12-13 | D43 (option B): with versions in the names of `elilo.conf`, the edit made before the copy. When the default entry names the new names of the advice (elilo_renamed) and a file of it is not there yet, the run follows those names without sums, with the package of `run-state`, instead of following none (`elilo_to_copy`): only a file that is not there and has a new name counts, and a file that is there must be a regular file that can be read. That run ends `failed`, as the new files are missing (it was `unchecked`), and the run after the copy, before a restart, ends `ok` when the copy and the edit are right (it was `unchecked` until a restart). A copy with other content then is `unchecked`, not `failed`. Option A, keeping `run-state` as it was, would have needed the check of the run to know the new names too. Texts and tests now; `make check` and `make lint`: fact 258; a real run on the clone is the author's. |
+| 2026-12-13 | D43 (option B): with versions in the names of `elilo.conf`, the edit made before the copy. When the default entry names the new names of the advice (elilo_renamed) and a file of it is not there yet, the run follows those names without sums, with the package of `run-state`, instead of following none (`elilo_to_copy`): only a file that is not there and has a new name counts, and a file that is there must be a regular file that can be read. That run ends `failed`, as the new files are missing (it was `unchecked`), and the run after the copy, before a restart, ends `ok` when the copy and the edit are right (it was `unchecked` until a restart). A copy with other content then is `unchecked`, not `failed`. Option A, keeping `run-state` as it was, would have needed the check of the run to know the new names too. Texts and tests now; `make check` and `make lint`: fact 258; the real run on the clone, on 2026-12-15: facts 259 to 263. |
