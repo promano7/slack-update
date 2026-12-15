@@ -647,7 +647,12 @@ root_elilo_file() {
 		elilo_quote "$2"
 		dest=${EL_QUOTED}
 		elilo_quote "$1"
-		RE_POINTS+=("${dest} is not a copy of ${EL_QUOTED}")
+		# A file that is not there yet, as when elilo.conf was edited first (D43).
+		if [ ! -e "$2" ] && [ ! -L "$2" ]; then
+			RE_POINTS+=("${dest} is not there yet: it must be a copy of ${EL_QUOTED}")
+		else
+			RE_POINTS+=("${dest} is not a copy of ${EL_QUOTED}")
+		fi
 		RE_DIFFER=1
 		return 0
 	fi

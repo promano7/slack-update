@@ -1279,8 +1279,10 @@ commands"). The last point of the reason says what happened:
 - A reason that begins with "slack-update does not copy the files:" can come instead of
   the question and also after a yes, when something changed meanwhile. Nothing was replaced
   then either. What follows is one of these: "/boot/efi is mounted read-only", "it is not
-  known whether /boot/efi can be written", "FILE is not a file of the EFI partition", "FILE
-  has a version in its name, so ELILO.CONF must name the new ones", "another entry of
+  known whether /boot/efi can be written", "FILE is not a file of the EFI partition" (a
+  link, a directory, or a file on another device), "FILE is not there yet: slack-update
+  only replaces files that are there", "FILE has a version in its name, so ELILO.CONF
+  must name the new ones", "another entry of
   NAME has one of its files with another one", "FILE changed since the beginning of
   this run", "FILE cannot be read", "FILE is in the way", "an entry of NAME names
   FILE", "the kernel and the initrd are one file". NAME is `elilo.conf` or

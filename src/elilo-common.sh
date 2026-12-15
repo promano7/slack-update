@@ -1305,10 +1305,17 @@ elilo_copy_possible() {
 	device=$(stat -c %d -- "${CY_BOOT}/efi" 2>/dev/null)
 	for file in "${image}" "${initrd}"; do
 		[ -n "${file}" ] || continue
-		if [ ! -f "${file}" ] || [ -L "${file}" ] || [ -z "${device}" ] ||
-			[ "$(stat -c %d -- "${file}" 2>/dev/null)" != "${device}" ]; then
-			EF_WHY="${file##*/} is not a file of the EFI partition"
+		# A file that is not there yet is no link or directory to warn of. With a
+		# version in its name the version is the reason: the copy is to a new name.
+		if [ ! -e "${file}" ] && [ ! -L "${file}" ] && ! elilo_has_version "${file}"; then
+			EF_WHY="${file##*/} is not there yet: slack-update only replaces files that are there"
 			return 1
+		elif [ -e "${file}" ] || [ -L "${file}" ]; then
+			if [ ! -f "${file}" ] || [ -L "${file}" ] || [ -z "${device}" ] ||
+				[ "$(stat -c %d -- "${file}" 2>/dev/null)" != "${device}" ]; then
+				EF_WHY="${file##*/} is not a file of the EFI partition"
+				return 1
+			fi
 		fi
 		# The ELILO directory stays, so a version in its name is no matter.
 		if elilo_has_version "${file}"; then
@@ -1613,6 +1620,9 @@ elilo_advice_text() {
 			word=${point% is not a file of the EFI partition*}
 			plain+=("${word#slack-update does not copy the files: }")
 			;;
+		# Not there: no link or directory to move away.
+		*" is not there yet: slack-update only replaces files that are there" | \
+			*" is not there yet: slack-update only replaces files that are there ("*) ;;
 		# The name of the file read: elilo.conf or elilo-x86_64.conf.
 		*": another entry of "*" has one of its files with another one"*)
 			word=${point#*": another entry of "}
@@ -1641,6 +1651,10 @@ elilo_advice_text() {
 		*" is not a copy of "*)
 			dests+=("${point%% is not a copy of *}")
 			sources+=("${point#* is not a copy of }")
+			;;
+		*" is not there yet: it must be a copy of "*)
+			dests+=("${point%% is not there yet: it must be a copy of *}")
+			sources+=("${point#* is not there yet: it must be a copy of }")
 			;;
 		*) unknown=$((unknown + 1)) ;;
 		esac

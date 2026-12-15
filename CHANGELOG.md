@@ -12,6 +12,13 @@ numbered.
   The run made before the copy says `failed`, as the new files are not there yet,
   where it said `unchecked`. The man page no longer says that such a run says
   `unchecked` when the copy and the edit are right.
+- With ELILO, a file of the default entry that is not on the EFI partition yet is said
+  to be so: "FILE is not there yet: it must be a copy of SOURCE", where it said "is not
+  a copy of", and the reason not to copy no longer calls it "not a file of the EFI
+  partition". The texts to fix it by hand no longer warn of a link or a directory in
+  its place. With a version in its name the reason is the version, so the texts copy
+  the new kernel under its new name and ask for the edit of `elilo.conf`, where they
+  copied it under the old name.
 
 ## 0.3.0 - 2026-12-12
 

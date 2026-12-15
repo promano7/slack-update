@@ -185,12 +185,12 @@ ${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7
 the copy cannot be made"
 rm "${IMAGE:?}"
 check "no kernel on the EFI partition" yes "failed
-${IMAGE} is not a copy of ${R}/boot/vmlinuz-7.3.7
+${IMAGE} is not there yet: it must be a copy of ${R}/boot/vmlinuz-7.3.7
 the copy cannot be made"
 copied 7.3.7
 rm "${INITRD:?}"
 check "no initrd on the EFI partition" yes "failed
-${INITRD} is not a copy of ${R}/boot/initrd-7.3.7.img
+${INITRD} is not there yet: it must be a copy of ${R}/boot/initrd-7.3.7.img
 the copy cannot be made"
 copied 7.3.7
 other_booted

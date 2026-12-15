@@ -944,6 +944,9 @@ label=one
 initrd=initrd.gz'
 esp_file EFI/Slackware/vmlinuz-7.3.4 'kernel 7.3.4'
 copy "a version in the name of the kernel" "vmlinuz-7.3.4 ${VERSION}"
+# Not there: the version is the reason, as a copy goes to the new name.
+rm "${ESP:?}/EFI/Slackware/vmlinuz-7.3.4"
+copy "a version in the name of a kernel that is not there" "vmlinuz-7.3.4 ${VERSION}"
 conf 'image=vmlinuz
 label=one
 initrd=/kernels/7.3/initrd.gz'
@@ -960,9 +963,17 @@ mv "${ESP}/EFI/Slackware" "${ESP}/EFI/Slackware-15.0"
 efi_entry 0004 1 "${EFI_GUID}" '\EFI\Slackware-15.0\elilo.efi'
 copy "a version in the ELILO directory" ""
 
+# A file that is not there is said so, not that it is not a file of the partition.
+NOT_THERE="is not there yet: slack-update only replaces files that are there"
 fresh
 rm "${ESP:?}/EFI/Slackware/initrd.gz"
-copy "no initrd" "initrd.gz is not a file of the EFI partition"
+copy "no initrd" "initrd.gz ${NOT_THERE}"
+assert_equal "copy, no initrd: no file of the EFI partition" 0 \
+	"$(grep -c 'not a file of the EFI partition' <<<"${EF_WHY}")"
+ln -s nowhere "${ESP}/EFI/Slackware/initrd.gz"
+copy "an initrd that is a link that leads nowhere" "initrd.gz is not a file of the EFI partition"
+fresh
+rm "${ESP:?}/EFI/Slackware/initrd.gz"
 ln -s "${R}/boot/initrd-7.3.4.img" "${ESP}/EFI/Slackware/initrd.gz"
 copy "an initrd that is a link" "initrd.gz is not a file of the EFI partition"
 fresh

@@ -291,9 +291,23 @@ owing
 rm "${INITRD:?}"
 mkdir "${INITRD}"
 refused "a directory as the initrd" "${NO_COPY} initrd.gz is not a file of the EFI partition"
+# A file that is not there is not a link or a directory: neither point nor advice
+# says so.
+NOT_THERE="is not there yet: slack-update only replaces files that are there"
 owing
 rm "${IMAGE:?}"
-refused "no kernel on the EFI partition" "${NO_COPY} vmlinuz is not a file of the EFI partition"
+check $'y\n'
+output_is "no kernel on the EFI partition: not offered" "failed
+@R@/boot/efi/EFI/Slackware/vmlinuz is not there yet: it must be a copy of @R@/boot/vmlinuz-7.3.7
+${POINT_INITRD}
+${NO_COPY} vmlinuz ${NOT_THERE}"
+assert_equal "no kernel on the EFI partition: not asked" no "$(asked)"
+unchanged "no kernel on the EFI partition"
+NOT_THERE_OUT=${OUT} NOT_THERE_R=${R}
+owing
+rm "${IMAGE:?}"
+ln -s nowhere "${IMAGE}"
+refused "a link that leads nowhere as the kernel" "${NO_COPY} vmlinuz is not a file of the EFI partition"
 owing
 printf 'mine\n' >"${IMAGE}"
 refused "a kernel that changed" "${NO_COPY} @R@/boot/efi/EFI/Slackware/vmlinuz changed since the beginning of this run"
@@ -752,6 +766,33 @@ for dir in "My  line 3 (x) boots is" "a is not a file of the EFI partition (b"; 
 	assert_contains "${dir}, a link before the renames: the advice" \
 		"  When vmlinuz on the EFI partition is a link or a directory, move it away first." "$(advice_lines)"
 done
+# The advice of a kernel that is not there (above): the copy, and no word of a
+# link or a directory.
+ADVICE=$(OUT=${NOT_THERE_OUT} R=${NOT_THERE_R} VERDICT=failed FILES=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz advice_lines)
+assert_contains "no kernel on the EFI partition: the copy" \
+	"  cp ${NOT_THERE_R}/boot/vmlinuz-7.3.7 ${NOT_THERE_R}/boot/efi/EFI/Slackware/vmlinuz"$'\n' "${ADVICE}"
+assert_contains "no kernel on the EFI partition: the copy of the initrd" \
+	"  cp ${NOT_THERE_R}/boot/initrd-7.3.7.img ${NOT_THERE_R}/boot/efi/EFI/Slackware/initrd.gz"$'\n' "${ADVICE}"
+assert_equal "no kernel on the EFI partition: no link or directory" 0 \
+	"$(grep -c 'link or a directory' <<<"${ADVICE}")"
+# With a version in the name, a kernel that is not there is no copy to make under
+# that name: the reason is the version, and the advice copies to the new names and
+# asks for the edit.
+versioned
+rm "${DIR:?}/vmlinuz-7.3.4"
+check $'y\n'
+output_is "a version in the names, no kernel there" "failed
+@R@/boot/efi/EFI/Slackware/vmlinuz-7.3.4 is not there yet: it must be a copy of @R@/boot/vmlinuz-7.3.7
+@R@/boot/efi/EFI/Slackware/initrd-7.3.4.img is not a copy of @R@/boot/initrd-7.3.7.img
+${NO_COPY} vmlinuz-7.3.4 has a version in its name, so @R@/boot/efi/EFI/Slackware/elilo.conf must name the new ones"
+unchanged "a version in the names, no kernel there"
+ADVICE=$(FILES=/EFI/Slackware/vmlinuz-7.3.4:/EFI/Slackware/initrd-7.3.4.img advice_lines)
+assert_contains "a version in the names, no kernel there: the edit" \
+	"replace vmlinuz-7.3.4 with vmlinuz-7.3.7 (image= line) and initrd-7.3.4.img with initrd-7.3.7.img (initrd= line)" "${ADVICE}"
+assert_contains "a version in the names, no kernel there: the copy" \
+	"  cp ${KERNEL_NEW} ${DIR}/"$'\n' "${ADVICE}"
+assert_equal "a version in the names, no kernel there: no link or directory" 0 \
+	"$(grep -c 'link or a directory' <<<"${ADVICE}")"
 owing
 check ''
 VERDICT=failed FILES=/EFI/Slackware/vmlinuz:/EFI/Slackware/initrd.gz
@@ -1418,6 +1459,20 @@ advice "unchecked, a version in a name" "${CASE}" "  cp @R@/boot/vmlinuz-7.3.7 @
 ${CMP_PRINTS}
   Then edit @R@/boot/efi/EFI/Slackware/elilo.conf"
 
+# A file of the entry that is not there is no more wrong than one that differs: it
+# is not in the list, and the advice copies it, with no word of a link.
+unfollowed
+rm "${INITRD:?}"
+summary_of
+assert_equal "unchecked, an initrd that is not there: the result" unchecked "$(state_get result_kernel)"
+assert_contains "unchecked, an initrd that is not there: the reason" \
+	"; ${INITRD} is not there yet: it must be a copy of ${INITRD_NEW}" "$(state_get reason_kernel)"
+assert_equal "unchecked, an initrd that is not there: the list" 0 \
+	"$(printf '%s\n' "${SUMMARY}" | grep -c -e '^  - .*is not there yet' -e '^  - slack-update does not copy')"
+advice "unchecked, an initrd that is not there" "${CASE}" "${CP_KERNEL}
+${CP_INITRD}"
+assert_equal "unchecked, an initrd that is not there: no link or directory" 0 \
+	"$(printf '%s\n' "${ADVICE}" | grep -c 'link or a directory')"
 unfollowed
 sed -i '/initrd/d' "${CONF}"
 summary_of
@@ -2026,7 +2081,16 @@ upgrade_kernel 7.3.8"
 			"kernel-generic /EFI/Slackware/vmlinuz-7.3.7:/EFI/Slackware/initrd-7.3.7.img" \
 			"$(state_get elilo_package) $(state_get elilo_files)"
 		assert_contains "versions, the copy forgotten: what it says" \
-			"${DIR}/vmlinuz-7.3.7 is not a copy of ${R}/boot/vmlinuz-7.3.7" "$(state_get reason_kernel)"
+			"${DIR}/vmlinuz-7.3.7 is not there yet: it must be a copy of ${R}/boot/vmlinuz-7.3.7; ${DIR}/initrd-7.3.7.img is not there yet: it must be a copy of ${R}/boot/initrd-7.3.7.img" \
+			"$(state_get reason_kernel)"
+		# The reason not to copy is the version, which the entry names already.
+		assert_contains "versions, the edit before the copy: why no copy" \
+			"; slack-update does not copy the files: vmlinuz-7.3.7 has a version in its name" \
+			"$(state_get reason_kernel)"
+		assert_equal "versions, the edit before the copy: no file of the EFI partition" 0 \
+			"$(state_get reason_kernel | grep -c 'not a file of the EFI partition')"
+		assert_equal "versions, the edit before the copy: no link or directory" 0 \
+			"$(grep -c 'link or a directory' "$(by_hand)")"
 		# The entry names the new files already: the copy, and no edit.
 		assert_contains "versions, the edit before the copy: the copy" \
 			"cp ${R}/boot/vmlinuz-7.3.7 ${DIR}/vmlinuz-7.3.7" "$(cat "$(by_hand)")"
