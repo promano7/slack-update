@@ -85,7 +85,8 @@ the ELILO clone on 2026-12-11 and 2026-12-12 (facts 246 to 251). Version 0.3.0 (
 forecast): its release commit `4074caa` was checked on both on 2026-12-13 (facts 252 to
 256), and published the same day (fact 257). D43 (with versions in the names of
 `elilo.conf`, the edit made before the copy) was built on 2026-12-13 (fact 258) and
-run by the author on the ELILO clone on 2026-12-15 (facts 259 to 263).
+run by the author on the ELILO clone on 2026-12-15 (facts 259 to 263). The texts of a
+file of the EFI partition that is not there yet were changed the same day (fact 264).
 
 ## How to read this file
 
@@ -783,14 +784,19 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
 - [x] Author: a real run on the clone of D43: edit `elilo.conf` to the new names, run
       `slack-update upgrade` (it ends `failed`), copy the files, and run it again before
       the restart (it ends `ok`) (2026-12-15, facts 259 to 263)
-- [ ] Next (the author, 2026-12-13): the texts of a file that is not there yet. In the run
+- [x] Later (the author, 2026-12-13; done on 2026-12-15): the texts of a file that is not there yet. In the run
       between the edit and the copy of D43, a new file of the default entry that is not
       on the EFI partition yet is named as "... is not a copy of ..." and "slack-update
       does not copy the files: vmlinuz-7.3.8 is not a file of the EFI partition", and the
       advice warns to move it away "When vmlinuz-7.3.8 on the EFI partition is a link or
       a directory" (seen in the real run too, with 7.3.9: fact 261). Say instead that the file is not there yet, and leave out that
       warning when it is not there; the advice (`elilo_advice_text`) reads these points,
-      so its parsing and its tests change with them
+      so its parsing and its tests change with them. Now the point is "FILE is not there
+      yet: it must be a copy of SOURCE" and, without a version in the name, the reason is
+      "FILE is not there yet: slack-update only replaces files that are there"; with a
+      version in it the reason is the version, so the advice copies to the new name and
+      asks for the edit when the entry has the old one. No warning of a link or a
+      directory then (fact 264)
 
 The exit criteria are those of the design. The row is added only after a real run.
 

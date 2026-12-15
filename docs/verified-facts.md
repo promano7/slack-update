@@ -548,6 +548,15 @@ were written from them. The mirror had kernel 7.3.9, so the new names were
 | 262 | After the copy, the two files of the EFI partition have the sums of `/boot/vmlinuz-7.3.9` and `/boot/initrd-7.3.9.img`. Real run `run-2026-12-15T14-28-55` (14:28 to 14:31), still on 7.3.6 (`uname -r`), from a graphical session: `kernel` ok, "ELILO boots the installed kernel 7.3.9, with its modules and initrd" (before D43 it was `unchecked` until a restart), `restart_needed=1`, and `run-state` with the sums of the copied files; `sbo` done, 4 of 4 (`pCloudDrive`, `sbo-maintainer-tools`, `libgnomekbd`, and `xapp` 3.4.3 to 3.4.4); `flatpak-system` done, 13 refs; `csb` skipped (graphical session); `flatpak-user` done, 13 refs. Completed with warnings (53 `.new` files, a restart). | run (ELILO clone) |
 | 263 | After a restart, `uname -r` printed 7.3.9 and `/proc/cmdline` had `BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz-7.3.9`. Real run `run-2026-12-15T14-36-00` (14:36 to 14:42), from a text console (tty): `kernel` none; `sbo` and `flatpak-system` nothing; `csb` done, 15 of 15 (the eleven of fact 260 and `cinnamon-desktop`, `cinnamon-settings-daemon`, `muffin` and `mint-themes`), with `libgnomekbd` and `xapp` left as `_SBo`. Completed with warnings (53 `.new` files); "No new breakage found by the breakage check." The author reported that everything went as the test sheet said. | run (ELILO clone) |
 
+## A file of ELILO that is not there yet
+
+The commit `41dbad0` (2026-12-15), whose texts say that a file of the default entry of
+`elilo.conf` is not on the EFI partition yet (milestone 11).
+
+| # | Fact | How |
+| --- | --- | --- |
+| 264 | On the test machine, as a user, `make check` of `41dbad0`: exit 0, 8117 checks, none failed (51 test files and the 8 of the tray). Without shellcheck in the PATH there, so `make lint` checked only the syntax. The 25 checks more than the 8092 of fact 258 are in `test-elilo-follow.sh` (435 to 438) and `test-elilo-copy.sh` (1135 to 1157). Before the code changed, the new tests of these two files failed: 3 and 14 checks, on the old texts; 2 of the 14 failed also as the test compared the advice with the paths of another fixture, which was then corrected. In `test-elilo-check.sh` two checks expected the old point of a kernel and of an initrd that are not there, and were changed to the new one. | run |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
