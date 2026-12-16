@@ -89,7 +89,7 @@ run by the author on the ELILO clone on 2026-12-15 (facts 259 to 263). The texts
 file of the EFI partition that is not there yet were changed the same day (fact 264), and
 run by the author on the clone on 2026-12-16 (facts 265 to 269). Version 0.3.1 (D43 and
 those texts): its release commit `3af3393` was checked on both on 2026-12-16 (facts 270
-to 273).
+to 273), and published the same day (fact 274).
 
 ## How to read this file
 
@@ -743,8 +743,8 @@ make targets of its own. The design is
 - [x] Check the release commit of 0.3.1 (D43, and the texts of a file that is not there
       yet), `3af3393`, as "Making a release" says, on the test machine and on the ELILO
       clone (2026-12-16, facts 270 to 273)
-- [ ] Author: tag `v0.3.1` and push it; clone the public repository at the tag, build it
-      and install it in a staging directory
+- [x] Author: tag `v0.3.1` and push it (2026-12-16, at `edeae74`); clone the public
+      repository at the tag, build it and install it in a staging directory (fact 274)
 - [ ] Test the published milestones on Slackware 16.0, and add its row to the gate
       (`cycle_gate`). This needs the 16.0 release and a second machine, and it comes
       before the SlackBuilds.org submission. csb has no 16.0 branch (fact 159).
