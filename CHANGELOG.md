@@ -3,7 +3,12 @@
 Newest version first. [BUILD.md](BUILD.md#making-a-release) says how versions are
 numbered.
 
-## Unreleased
+## 0.3.1 - 2026-12-16
+
+Corrections for ELILO with a version in the names of its files: the edit of
+`elilo.conf` may come before the copy by hand, and the texts say when a file is not on
+the EFI partition yet. Tested with GRUB and with ELILO on VirtualBox machines of the
+author.
 
 - With ELILO and a version in the names of its files, the order of the copy by hand
   and the edit of `elilo.conf` no longer matters (D43). When you edited `elilo.conf`
