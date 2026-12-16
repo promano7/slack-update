@@ -574,6 +574,23 @@ facts were written from them. The mirror had kernel 7.3.9, as on 2026-12-15.
 | 268 | After the copy (the two files of the EFI partition dated 17:25), they have the sums of `/boot/vmlinuz-7.3.9` and `/boot/initrd-7.3.9.img`. Real run `run-2026-12-16T17-26-52` (17:26 to 17:35), still on 7.3.6 (`uname -r`): `kernel` ok, "ELILO boots the installed kernel 7.3.9, with its modules and initrd", `restart_needed=1`, and `run-state` with the sums of the copied files; `sbo` done, 4 of 4 (`pCloudDrive` 2.3.1 to 2.4.0, `sbo-maintainer-tools` 0.9.10 to 0.9.11, `libgnomekbd`, and `xapp` 3.4.3 to 3.4.4); `flatpak-system` done, 18 refs; `csb` done, 15 of 15, with `libgnomekbd` and `xapp` left as `_SBo`; `flatpak-user` done, 18 refs. Completed with warnings (53 `.new` files, a restart); "No new breakage found by the breakage check." | run (ELILO clone) |
 | 269 | After a restart, at 17:42, `uname -r` printed 7.3.9 and `/proc/cmdline` had `BOOT_IMAGE=dev000:\EFI\Slackware\vmlinuz-7.3.9`. The desktop started (the author's report). | run (ELILO clone) |
 
+## The release of 0.3.1
+
+The release commit `3af3393` (2026-12-16), checked as "Making a release" in `BUILD.md`
+says, on the test machine (GRUB) and on the ELILO clone. Since 0.3.0 it changes only D43
+and the texts of a file that is not there yet (facts 258 to 269). On the clone the author
+kept the output of `check-root` and a capture of the run in pCloud
+(`TEMP/slack-update/elilo/`, `check-root-0.3.1.txt` and `d40/r031`, made by
+`capture-d40.sh`); on the test machine they were read in place. These facts were written
+from them, and from what the author reported, which says so.
+
+| # | Fact | How |
+| --- | --- | --- |
+| 270 | On the test machine, as a user, after `make clean`: `make check` of `3af3393`, exit 0, 8117 checks, none failed (51 test files and the 8 of the tray), without shellcheck in the PATH there, so that `make lint` checked only the syntax; the same in the tarball of `3af3393` (`git archive`), extracted in a new directory with no `.git`, whose `slack-update --version` prints `slack-update 0.3.1`. On Arch, `git pull --ff-only` of the bundle went from `54c06a6` to `3af3393`, and `make lint` printed no finding (the author's paste; the shellcheck there was 0.12.0 on 2026-12-15, fact 264). | run |
+| 271 | On the test machine, `sudo make check-root` of `3af3393`, run by the author from a system terminal on 2026-12-16: 137 checks, 0 failed (`check-root-0.3.1-grub.txt`). Then `sudo make install install-tray`: the installed `slack-update` and `slack-update-root` have the sums of `build/`, and `slack-update --version` prints `slack-update 0.3.1`. After the author logged out and in again, the icon was in the tray (the author's report). In `man slack-update` the paragraph of `upgrade` says that, with ELILO and a version in the names, the run before the restart checks the new names also when `elilo.conf` was edited before the copy, and says `ok` or `failed` (the author's paste). | run |
+| 272 | Real run `run-2026-12-16T19-03-31` on the test machine (19:03 to 19:15): `update` done; `install-new` nothing; `upgrade-all` done, 30 packages, among them `kernel-generic` 7.3.8 to 7.3.9; `clean-system` nothing; `kernel` ok, "the new kernel is in grub.cfg, with its modules and initrd"; `sbo` nothing; `flatpak-system` done, 7 refs; `csb` nothing; `flatpak-user` done, 8 refs. Completed with warnings (53 `.new` files, a restart); "No new breakage found by the breakage check." After a restart, `uname -r` printed 7.3.9 and the desktop started (the author's report). | run |
+| 273 | On the ELILO clone, as left by facts 265 to 269 (kernel 7.3.9, versions in the names of `elilo.conf`): `3af3393` pulled from the bundle with nothing changed (`git status --short` printed nothing), `make clean` and `make`, `sudo make check-root` at 19:27: 137 checks, 0 failed (`check-root-0.3.1.txt`). Then `sudo make install install-tray`: the installed `slack-update` and `slack-update-root` have the sums of `build/`, the same as on the test machine. Real run `run-2026-12-16T19-30-58` (19:30 to 19:31): `update` done; `install-new`, `upgrade-all` and `clean-system` nothing; `kernel` none, "no kernel package changed"; `sbo`, `flatpak-system` and `csb` nothing; `flatpak-user` done, 1 ref. Completed with warnings (53 `.new` files); "No new breakage found by the breakage check."; no restart needed. `run-state` still follows `kernel-generic` with the names and the sums of the 7.3.9 files of fact 268; `uname -r` printed 7.3.9. | run (ELILO clone) |
+
 ## Not yet verified
 
 These need a password typed by the user, a real upgrade, a graphical test or an
