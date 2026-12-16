@@ -8,7 +8,7 @@ it, and [docs/manual.md](docs/manual.md) is its manual.
 This file is the ordered plan. It records what is done and what comes next. It
 is written for a reader who administers a Slackware system.
 
-**Status (2026-12-15):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
+**Status (2026-12-16):** Milestones 0 to 9 and 11 are closed. Milestone 1 closed
 on 2026-11-18: `slack-update broken` exists, five real upgrades are recorded
 in the breakage journal with no breakage, and a removed library was reported
 with the program that needs it. Milestone 2 (`check`, `status` and `watch`)
@@ -86,7 +86,8 @@ forecast): its release commit `4074caa` was checked on both on 2026-12-13 (facts
 256), and published the same day (fact 257). D43 (with versions in the names of
 `elilo.conf`, the edit made before the copy) was built on 2026-12-13 (fact 258) and
 run by the author on the ELILO clone on 2026-12-15 (facts 259 to 263). The texts of a
-file of the EFI partition that is not there yet were changed the same day (fact 264).
+file of the EFI partition that is not there yet were changed the same day (fact 264), and
+run by the author on the clone on 2026-12-16 (facts 265 to 269).
 
 ## How to read this file
 
@@ -796,7 +797,9 @@ LILO is out of scope: it normally means BIOS, and would need another machine.
       "FILE is not there yet: slack-update only replaces files that are there"; with a
       version in it the reason is the version, so the advice copies to the new name and
       asks for the edit when the entry has the old one. No warning of a link or a
-      directory then (fact 264)
+      directory then (fact 264). Run by the author on the ELILO clone on 2026-12-16, with
+      the sequence of D43: the run between the edit and the copy gave the new texts
+      (facts 265 to 269)
 
 The exit criteria are those of the design. The row is added only after a real run.
 
